@@ -27929,7 +27929,9 @@
         if (m.overridden) {
           const ov = document.createElement('span');
           ov.className = 'sethot__tag';
-          ov.textContent = `已热更 v${m.installedVersion || m.effectiveVersion}`;
+          ov.textContent = (m.installedVersion && m.installedVersion !== (st.appVersion || '1.2.0'))
+            ? `已热更 v${m.installedVersion}`
+            : '已同步热补丁';
           title.appendChild(ov);
         }
         info.appendChild(title);
@@ -27937,7 +27939,9 @@
         const meta = document.createElement('div');
         meta.className = 'sethot__meta';
         const verStr = m.hasUpdate
-          ? `当前 v${m.effectiveVersion} → 最新 v${m.remoteVersion}`
+          ? (m.remoteVersion && m.remoteVersion !== m.effectiveVersion
+              ? `当前 v${m.effectiveVersion} → 最新 v${m.remoteVersion}`
+              : `有新热补丁（v${m.effectiveVersion}）`)
           : `当前 v${m.effectiveVersion}（${m.compatible ? '最新' : (m.compatReason || '不兼容')}）`;
         meta.textContent = m.notes ? `${verStr} · ${m.notes}` : `${verStr} · ${m.fileCount || 0} 个文件`;
         info.appendChild(meta);
@@ -27951,7 +27955,7 @@
           btn.type = 'button';
           btn.className = 'sethot__btn sethot__btn--primary';
           btn.disabled = busy;
-          btn.textContent = busy ? '更新中…' : `热更 v${m.remoteVersion}`;
+          btn.textContent = busy ? '同步中…' : (m.remoteVersion && m.remoteVersion !== m.effectiveVersion ? `热更 v${m.remoteVersion}` : '立即同步');
           btn.addEventListener('click', () => runUpdate(m.id));
           ops.appendChild(btn);
         }

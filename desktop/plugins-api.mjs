@@ -17,14 +17,59 @@ import http from 'node:http';
 import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_VERSION = (() => {
   try {
-    const dir = path.dirname(fileURLToPath(import.meta.url));
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, '..', 'package.json'), 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(MODULE_DIR, '..', 'package.json'), 'utf8'));
     if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch { /* ignore */ }
   return '1.2.0';
 })();
+
+let bundledHotBaselineCache = null;
+function loadBundledHotBaseline() {
+  if (bundledHotBaselineCache) return bundledHotBaselineCache;
+  try {
+    const raw = fs.readFileSync(path.join(MODULE_DIR, 'hot-baseline.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && parsed.modules && typeof parsed.modules === 'object') {
+      bundledHotBaselineCache = parsed;
+      return bundledHotBaselineCache;
+    }
+  } catch { /* ignore */ }
+  bundledHotBaselineCache = { appVersion: APP_VERSION, modules: {} };
+  return bundledHotBaselineCache;
+}
+
+function computeModuleContentHash(files) {
+  if (!Array.isArray(files) || !files.length) return '';
+  const lines = files
+    .filter((f) => f && f.target && f.sha256)
+    .map((f) => `${String(f.target).replace(/\\/g, '/').replace(/^\/+/, '')}:${String(f.sha256).toLowerCase()}`)
+    .sort();
+  if (!lines.length) return '';
+  return crypto.createHash('sha256').update(lines.join('\n'), 'utf8').digest('hex');
+}
+
+function getRemoteModuleHash(mod) {
+  if (!mod) return '';
+  if (typeof mod.contentHash === 'string' && mod.contentHash.trim()) {
+    return mod.contentHash.trim().toLowerCase();
+  }
+  return computeModuleContentHash(mod.files);
+}
+
+function moduleNeedsUpdate(mod, local, baseline) {
+  const curVer = (local && local.version) ? local.version : APP_VERSION;
+  const remoteVer = (mod && mod.version) || APP_VERSION;
+  if (compareSemver(remoteVer, curVer) > 0) return true;
+  const remoteHash = getRemoteModuleHash(mod);
+  if (!remoteHash) return false;
+  const localHash = (local && typeof local.contentHash === 'string' && local.contentHash)
+    ? local.contentHash.toLowerCase()
+    : String((baseline && baseline.modules && baseline.modules[mod.id]) || '').toLowerCase();
+  return !localHash || remoteHash !== localHash;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -1054,6 +1099,7 @@ async function applyHotModuleUpdate(mod, cfg) {
     minAppVersion: mod.minAppVersion || '',
     maxAppVersion: mod.maxAppVersion || '',
     version: mod.version || APP_VERSION,
+    contentHash: getRemoteModuleHash(mod),
     notes: mod.notes || '',
     files: writtenFiles,
     via: lastVia || 'remote',
@@ -1389,6 +1435,7 @@ export async function handlePlugins(req, res, url) {
       }
 
       const hotState = loadHotState();
+      const baseline = loadBundledHotBaseline();
       const byId = new Map();
       for (const m of remoteModules) {
         if (!m || !m.id) continue;
@@ -1397,7 +1444,7 @@ export async function handlePlugins(req, res, url) {
         const remoteVer = m.version || APP_VERSION;
         const compat = checkHotCompat(m);
         const scope = inferModuleScope(m);
-        const hasUpdate = compat.ok && compareSemver(remoteVer, curVer) > 0;
+        const hasUpdate = compat.ok && moduleNeedsUpdate(m, local, baseline);
         byId.set(m.id, {
           id: m.id,
           name: m.name || m.id,
@@ -1410,6 +1457,7 @@ export async function handlePlugins(req, res, url) {
           remoteVersion: remoteVer,
           installedVersion: local ? local.version : null,
           effectiveVersion: curVer,
+          contentHash: getRemoteModuleHash(m),
           overridden: !!local,
           hasUpdate,
           notes: m.notes || '',
@@ -1470,6 +1518,7 @@ export async function handlePlugins(req, res, url) {
       }
 
       const hotState = loadHotState();
+      const baseline = loadBundledHotBaseline();
       const filterScope = body.scope ? String(body.scope).trim() : '';
       const targets = [];
       const skipped = [];
@@ -1483,8 +1532,7 @@ export async function handlePlugins(req, res, url) {
             continue;
           }
           const local = hotState[m.id];
-          const curVer = (local && local.version) ? local.version : APP_VERSION;
-          if (body.force || compareSemver(m.version || APP_VERSION, curVer) > 0) {
+          if (body.force || moduleNeedsUpdate(m, local, baseline)) {
             targets.push(m);
           }
         }
