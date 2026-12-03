@@ -1720,9 +1720,10 @@
     renderPeek(lines, active);
 
     if (!lines.length) {
-      if (el.lyrics.dataset.count !== '0') {
+      if (el.lyrics.dataset.sig !== '0') {
         el.lyrics.innerHTML = '<p class="hint">这首没有歌词</p>';
         el.lyrics.dataset.count = '0';
+        el.lyrics.dataset.sig = '0';
       }
       el.lyFormat.hidden = true;
       el.peekHint.textContent = '这首歌没有歌词';
@@ -1730,12 +1731,16 @@
     }
     el.peekHint.textContent = lyricsOpen ? '' : '上拉查看完整歌词';
 
-    /* 这一轮是不是刚重建了整列（换歌 / 歌词晚到）。重建后 scrollTop 归零，
+    /* 这一轮是不是刚重建了整列（换歌 / 歌词晚到 / 重新导入 YRC）。重建后 scrollTop 归零，
        所以下面定位当前句时要硬落位，不能让缓动从第一句一路滑下来。 */
     let builtNow = false;
+    const firstL = lines[0];
+    const lastL = lines[lines.length - 1];
+    const lySig = `${lines.length}|${format || ''}|${firstL ? firstL.t : ''}|${firstL ? firstL.text : ''}|${lastL ? lastL.text : ''}`;
 
-    if (el.lyrics.dataset.count !== String(lines.length)) {
+    if (el.lyrics.dataset.sig !== lySig) {
       el.lyrics.dataset.count = String(lines.length);
+      el.lyrics.dataset.sig = lySig;
       el.lyrics.innerHTML = '';
       builtNow = true;
       /* 换歌时清掉上一首的滚动位置和正在跑的滚动动画：
@@ -9201,6 +9206,17 @@
      ------------------------------------------------------------------ */
   const setNav = document.getElementById('setnav');
   const settingsView = document.getElementById('view-settings');
+  /* 兼容已装 1.2.0 老 HTML：若设置导航里缺少「在线热更新」标签且卡片存在，动态补齐（桌面/手机立即可见） */
+  if (setNav && document.getElementById('set-sec-hotupdate') && !setNav.querySelector('[data-sec="set-sec-hotupdate"]')) {
+    const hotNavBtn = document.createElement('button');
+    hotNavBtn.className = 'setnav__item';
+    hotNavBtn.type = 'button';
+    hotNavBtn.dataset.sec = 'set-sec-hotupdate';
+    hotNavBtn.innerHTML = '<svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.4 6.3M3 12a9 9 0 0 1 15.4-6.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span class="setnav__label">在线热更新</span>';
+    const aboutBtn = setNav.querySelector('[data-sec="set-sec-about"]');
+    if (aboutBtn && aboutBtn.parentNode === setNav) setNav.insertBefore(hotNavBtn, aboutBtn);
+    else setNav.appendChild(hotNavBtn);
+  }
   const setCards = settingsView
     ? Array.prototype.slice.call(settingsView.querySelectorAll('.setcard'))
     : [];
@@ -9212,7 +9228,7 @@
     { id: 'accounts', label: '账号与音源', ids: ['set-sec-account', 'set-sec-platform'] },
     { id: 'playback', label: '播放与画面', ids: ['set-sec-audio', 'set-sec-timer', 'set-sec-nowlayout', 'set-sec-picture', 'set-sec-stagelyric'] },
     { id: 'appearance', label: '外观与界面', ids: ['set-sec-look', 'set-sec-lookpanel'] },
-    { id: 'support', label: '引导与关于', ids: ['set-sec-guide', 'set-sec-help', 'set-sec-about'] },
+    { id: 'support', label: '引导与关于', ids: ['set-sec-guide', 'set-sec-help', 'set-sec-hotupdate', 'set-sec-about'] },
   ];
 
   function createSubDrawer(id, title, sumFn) {
@@ -25405,7 +25421,56 @@
         stripEl.scrollLeft = 0;
       }
       if (typeof syncImmMarq === 'function') syncImmMarq(true);
+      /* 本地曲库抽屉打开时，优先把当前列表缺封面的曲目插到 ID3v2 后台解析队首 */
+      if (window.LIZI_LOCAL && typeof window.LIZI_LOCAL.prioritizeEnrich === 'function') {
+        const missing = curTracks.filter((t) => t && t.source === 'local' && !t.cover).map((t) => t.id);
+        if (missing.length) window.LIZI_LOCAL.prioritizeEnrich(missing);
+      }
     }
+
+    /* 本地曲目后台抠出 ID3v2 封面/歌名后，胶囊抽屉里正在显示的卡片原地换上封面，不跳滚 */
+    document.addEventListener('lizi:local-meta', (e) => {
+      const d = e && e.detail;
+      if (!d || !d.id || !curTracks.length || !stripEl) return;
+      for (let i = 0; i < curTracks.length; i++) {
+        const t = curTracks[i];
+        if (!t || t.source !== 'local' || t.id !== d.id) continue;
+        if (d.cover) t.cover = d.cover;
+        if (d.name) t.name = d.name;
+        if (d.artists) t.artists = d.artists;
+        if (i < stripRendered && i < stripEl.children.length) {
+          const card = stripEl.children[i];
+          if (!card || !card.classList.contains('imm-card') || card.classList.contains('imm-card--pl')) continue;
+          if (d.cover) {
+            const artEl = card.querySelector('.imm-card__art');
+            if (artEl) {
+              const oldImg = artEl.querySelector('img');
+              if (oldImg) {
+                if (oldImg.getAttribute('src') !== d.cover) oldImg.setAttribute('src', d.cover);
+              } else {
+                const ph = artEl.querySelector('.imm-card__ph');
+                const img = document.createElement('img');
+                img.src = d.cover;
+                img.alt = '';
+                img.loading = 'lazy';
+                img.decoding = 'async';
+                img.draggable = false;
+                if (ph) ph.replaceWith(img);
+                else artEl.prepend(img);
+              }
+            }
+          }
+          if (d.name) {
+            const nameEl = card.querySelector('.imm-card__name');
+            if (nameEl) nameEl.textContent = d.name;
+          }
+          if (d.artists) {
+            const subEl = card.querySelector('.imm-card__sub');
+            if (subEl) subEl.textContent = d.artists;
+          }
+        }
+      }
+    });
 
     function renderPlaylistsStrip(pls, emptyText) {
       curTracks = [];
@@ -28317,10 +28382,10 @@
     const settingsViewEl = document.getElementById('view-settings');
     if (settingsViewEl && typeof MutationObserver === 'function') {
       const mo = new MutationObserver(() => {
-        if (settingsViewEl.classList.contains('is-on')) onSettingsEnter();
+        if (settingsViewEl.classList.contains('is-active') || settingsViewEl.classList.contains('is-on')) onSettingsEnter();
       });
       mo.observe(settingsViewEl, { attributes: true, attributeFilter: ['class'] });
-      if (settingsViewEl.classList.contains('is-on')) onSettingsEnter();
+      if (settingsViewEl.classList.contains('is-active') || settingsViewEl.classList.contains('is-on')) onSettingsEnter();
     }
   }
 

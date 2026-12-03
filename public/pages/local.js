@@ -196,7 +196,7 @@ function paint() {
 
   if (!n) { list.innerHTML = ''; return; }
   list.innerHTML = items.map((t, i) => `
-    <div class="lc-row" role="listitem" tabindex="0" data-lc-i="${i}"
+    <div class="lc-row" role="listitem" tabindex="0" data-lc-i="${i}" data-lc-id="${esc(t.id)}"
          aria-label="播放 ${esc(t.name)}">
       <span class="lc-i">${String(i + 1).padStart(2, '0')}</span>
       ${coverHtml(t, 'lc-cover')}
@@ -560,9 +560,63 @@ function bind(root) {
     playAt(Number(row.dataset.lcI));
   });
 
+  let changeTimer = 0;
   document.addEventListener('lizi-local-change', () => {
     if (importing) return;          // 批量导入时每条记录都会 emit，最后统一刷新
-    if (el && el.classList.contains('is-active')) refresh();
+    if (!el || !el.classList.contains('is-active')) return;
+    /* 仅在曲目增删时重绘整表；单纯后台补封面由下面的 lizi:local-meta 原地替换，避免闪烁跳滚 */
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(async () => {
+      const l = LIB();
+      if (!l || !el || !el.classList.contains('is-active')) return;
+      const next = await l.list().catch(() => null);
+      if (!next) return;
+      const sameIds = next.length === items.length && next.every((t, i) => items[i] && items[i].id === t.id);
+      items = next;
+      if (!sameIds) paint();
+    }, 350);
+  });
+
+  /* 后台抠出 ID3v2 封面 / 歌名 / 内嵌歌词后，原地替换该行封面与文案，不重绘整表、不丢滚动位置 */
+  document.addEventListener('lizi:local-meta', (e) => {
+    const d = e && e.detail;
+    if (!d || !d.id) return;
+    const idx = items.findIndex((x) => x && x.id === d.id);
+    if (idx < 0) return;
+    const t = items[idx];
+    if (d.cover) t.cover = d.cover;
+    if (d.name) t.name = d.name;
+    if (d.artists) t.artists = d.artists;
+    if (d.album) t.album = d.album;
+    if (d.hasYrc) t.hasYrc = true;
+    if (d.hasLrc) t.hasLrc = true;
+    if (!el) return;
+    const row = el.querySelector(`.lc-row[data-lc-id="${CSS.escape ? CSS.escape(d.id) : d.id}"]`);
+    if (!row) return;
+    if (d.cover) {
+      const oldCov = row.querySelector('.lc-cover');
+      if (oldCov) {
+        if (oldCov.tagName === 'IMG') {
+          if (oldCov.getAttribute('src') !== d.cover) oldCov.setAttribute('src', d.cover);
+        } else {
+          const img = document.createElement('img');
+          img.className = 'lc-cover';
+          img.src = d.cover;
+          img.alt = '';
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          oldCov.replaceWith(img);
+        }
+      }
+    }
+    const nameEl = row.querySelector('.lc-name');
+    if (nameEl && d.name) nameEl.textContent = d.name;
+    const artEl = row.querySelector('.lc-artist');
+    if (artEl) {
+      artEl.innerHTML = `${esc(t.artists || '未知歌手')}${
+        t.hasYrc ? ' · <b class="lc-ly">YRC</b>' : t.hasLrc ? ' · <b class="lc-ly">LRC</b>' : ''
+      }`;
+    }
   });
 
   /* 切走页面 / 回大厅时把面板收掉，别把浮层留在别的页面上 */
@@ -579,6 +633,10 @@ export async function refresh() {
   if (!l) { items = []; paint(); return 0; }
   try { items = await l.list(); } catch (e) { items = []; }
   paint();
+  if (typeof l.prioritizeEnrich === 'function') {
+    const need = items.filter((t) => t && !t.cover).map((t) => t.id);
+    if (need.length) l.prioritizeEnrich(need);
+  }
   return items.length;
 }
 

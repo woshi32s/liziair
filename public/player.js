@@ -716,7 +716,26 @@ const Player = (() => {
    * ------------------------------------------------------------------ */
 
   function cleanLyricText(s) {
-    return String(s || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    let str = String(s || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    /* 容错：部分工具或浏览器抓包直接保存了 JSON 包裹的 YRC（{"yrc":{"lyric":"..."}}）或字面量 \n */
+    const trimmed = str.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}') && trimmed.includes('"lyric"')) {
+      try {
+        const obj = JSON.parse(trimmed);
+        const unwrapped = (obj && obj.yrc && obj.yrc.lyric) || (obj && obj.lrc && obj.lrc.lyric) || (obj && typeof obj.lyric === 'string' && obj.lyric);
+        if (typeof unwrapped === 'string' && unwrapped.trim()) {
+          str = unwrapped.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+        }
+      } catch { /* 非 JSON，按原文处理 */ }
+    }
+    if (str.indexOf('\n') < 0 && /\\n\[\d+,\d+\]/.test(str)) {
+      str = str.replace(/\\r\\n|\\n/g, '\n');
+    }
+    return str;
+  }
+
+  function normLyricKey(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   }
 
   /** 解析 YRC 一行 → { t, dur, text, chars }（时间统一转成秒） */
@@ -728,15 +747,27 @@ const Player = (() => {
     const lineDur = +head[2];
     const rest = clean.slice(head[0].length);
 
-    // 字与时间：(起点毫秒,时长毫秒,0)字
-    const chars = [];
-    const re = /\((\d+),(\d+),\d+\)([^()]*)/g;
+    // 字与时间：(起点毫秒,时长毫秒,0)字 —— 兼容正文内带英文/中文括号，不截断
+    const rawChars = [];
+    const re = /\((\d+),(\d+),-?\d+\)([\s\S]*?)(?=\(\d+,\d+,-?\d+\)|$)/g;
     let m;
+    let maxCharStart = 0;
     while ((m = re.exec(rest))) {
+      const st = +m[1];
+      const du = +m[2];
       const text = m[3];
-      // 全部换算成秒，和 LRC 的时间轴保持同一单位
-      if (text) chars.push({ c: text, t: +m[1] / 1000, d: +m[2] / 1000 });
+      if (st > maxCharStart) maxCharStart = st;
+      if (text) rawChars.push({ c: text, ms: st, dms: du });
     }
+    if (!rawChars.length) return null;
+    /* 兼容 QRC 转 YRC 工具：逐字起点写成相对行首的毫秒偏移（从 0 起），自动补回 lineStart */
+    const isRelative = lineStart >= 1000 && maxCharStart < lineStart && maxCharStart <= Math.max(lineDur + 500, 15000);
+    const chars = rawChars.map((ch) => ({
+      c: ch.c,
+      t: (isRelative ? (lineStart + ch.ms) : ch.ms) / 1000,
+      d: ch.dms / 1000,
+    }));
+    chars.sort((a, b) => a.t - b.t);
     const text = chars.map((c) => c.c).join('').trim();
     if (!text) return null;
     return { t: lineStart / 1000, dur: lineDur / 1000, text, chars };
@@ -769,15 +800,21 @@ const Player = (() => {
     }
     /* 按时间升序稳定排序：多时间戳复用行（如副歌）不排序会把二分查找搞乱 */
     raw.sort((a, b) => a.t - b.t);
-    /* 合并同时间戳双语 LRC（本地下载的双语歌词常见两行同时间戳：上一行原文、下一行译文） */
+    /* 去重同时间戳重复行，并合并同时间戳双语 LRC（上一行原文、下一行译文） */
     const out = [];
     for (const item of raw) {
       const prev = out.length ? out[out.length - 1] : null;
-      if (prev && Math.abs(prev.t - item.t) < 0.015 && !prev.tr && !item.tr && prev.text !== item.text) {
-        prev.tr = item.text;
-      } else {
-        out.push(item);
+      if (prev && Math.abs(prev.t - item.t) < 0.05) {
+        if (normLyricKey(prev.text) === normLyricKey(item.text)) {
+          if (!prev.tr && item.tr) prev.tr = item.tr;
+          continue;
+        }
+        if (!prev.tr && !item.tr) {
+          prev.tr = item.text;
+          continue;
+        }
       }
+      out.push(item);
     }
     return out;
   }
@@ -801,7 +838,7 @@ const Player = (() => {
     const trMap = buildTrMap(tlyric || ytlrc);
 
     if (yrc) {
-      const lines = [];
+      const rawLines = [];
       for (const raw of cleanLyricText(yrc).split('\n')) {
         const o = parseYrcLine(raw);
         if (!o) continue;
@@ -810,10 +847,39 @@ const Player = (() => {
         const mm = Math.floor(total / 60);
         const ss = total - mm * 60;
         o.tr = trMap.get(`${mm}:${ss}`) || trMap.get(`${mm}:${ss.toFixed(2)}`) || '';
-        lines.push(o);
+        rawLines.push(o);
       }
-      if (lines.length) {
-        lines.sort((a, b) => a.t - b.t);
+      if (rawLines.length) {
+        rawLines.sort((a, b) => a.t - b.t);
+        /* YRC 去重与双语合并：
+           1. 同时间戳或极近时间戳（<150ms）的相同句子（重复导出/和声双轨/多声部）直接去重，保留逐字更全的一条；
+           2. 前一句仍在演唱中（< 1.2s 且 < 75% 句长）又出现完全相同的长句（>=4 字）同样视为重复副轨去重；
+           3. 同时间戳（<80ms）但文案不同（本地双语 YRC）自动并入 prev.tr，不再多占一行。 */
+        const lines = [];
+        for (const item of rawLines) {
+          const prev = lines.length ? lines[lines.length - 1] : null;
+          if (prev) {
+            const dt = item.t - prev.t;
+            const sameText = normLyricKey(prev.text) === normLyricKey(item.text);
+            const overlapDup = sameText && (
+              dt < 0.15 ||
+              (item.text.length >= 4 && dt < Math.min((prev.dur || 0) * 0.75, 1.2))
+            );
+            if (overlapDup) {
+              if ((item.chars && item.chars.length || 0) > (prev.chars && prev.chars.length || 0)) {
+                prev.chars = item.chars;
+                prev.dur = Math.max(prev.dur || 0, item.dur || 0);
+              }
+              if (!prev.tr && item.tr) prev.tr = item.tr;
+              continue;
+            }
+            if (dt < 0.08 && !sameText) {
+              if (!prev.tr) prev.tr = item.text;
+              continue;
+            }
+          }
+          lines.push(item);
+        }
         return { lines, format: 'yrc' };
       }
     }
