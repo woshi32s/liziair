@@ -23562,8 +23562,8 @@
      - 设置页按钮复用同一条检查逻辑，结果写在 #set-upd-state
      ========================================================================== */
   (function initAndroidUpdate() {
-    if (!window.__liziAndroid) return;
     const native = window.__liziNative;
+    if (!window.__liziAndroid && !native) return;
     if (!native || typeof native.version !== 'function'
         || typeof native.openExternal !== 'function') return;
 
@@ -23572,6 +23572,17 @@
     const PAN_BAIDU_URL = 'https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi';
     const GH_URL = 'https://github.com/woshi32s/liziair/releases/latest';
     const BOOT_DELAY = 6000;                   /* 启动后 6 秒再查，避开首屏 */
+
+    /* 国内多线路并发竞速：避免 api.github.com 在国内直连超时或运营商 CGNAT IP 触发 403 限流（60次/小时）导致推送彻底失效 */
+    const VERSION_SOURCES = [
+      { kind: 'pkg',     url: 'https://fastly.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+      { kind: 'pkg',     url: 'https://cdn.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+      { kind: 'pkg',     url: 'https://gcore.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+      { kind: 'pkg',     url: 'https://gh-proxy.com/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+      { kind: 'pkg',     url: 'https://ghfast.top/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+      { kind: 'pkg',     url: 'https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+      { kind: 'release', url: API_URL },
+    ];
 
     const modal = document.getElementById('upd-modal');
     const modalVer = document.getElementById('upd-modal-ver');
@@ -23611,32 +23622,64 @@
       return 0;
     }
 
-    /* ---------- 检查 GitHub Release ---------- */
+    function normalizeSemver(raw) {
+      const s = String(raw || '').trim().replace(/^v/i, '');
+      return /^\d+\.\d+\.\d+/.test(s) ? s.split(/[\s+]/)[0] : '';
+    }
+
+    async function fetchOneVersion(src) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : 0;
+      try {
+        const u = src.bust ? `${src.url}${src.url.includes('?') ? '&' : '?'}t=${Date.now()}` : src.url;
+        const headers = src.kind === 'release' ? { Accept: 'application/vnd.github+json' } : undefined;
+        const resp = await fetch(u, { headers, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (!resp || !resp.ok) return '';
+        const data = await resp.json();
+        if (!data || typeof data !== 'object') return '';
+        const raw = src.kind === 'release' ? (data.tag_name || data.name) : data.version;
+        return normalizeSemver(raw);
+      } catch {
+        return '';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    /* ---------- 多线路并发检查最新版本（首个命中后给 700ms 新鲜度窗口取最高版本号） ---------- */
     async function checkLatest() {
       const local = localVersion();
       if (!local) return { status: 'error' };
-      let resp;
-      try {
-        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : 0;
-        try {
-          resp = await fetch(API_URL, {
-            headers: { Accept: 'application/vnd.github+json' },
-            cache: 'no-store',
-            signal: ctrl ? ctrl.signal : undefined,
+
+      const remote = await new Promise((resolve) => {
+        let settled = 0;
+        let done = false;
+        let best = '';
+        let graceTimer = 0;
+        const total = VERSION_SOURCES.length;
+
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (graceTimer) clearTimeout(graceTimer);
+          resolve(best);
+        };
+
+        VERSION_SOURCES.forEach((src) => {
+          fetchOneVersion(src).then((ver) => {
+            if (ver && (!best || compareVersions(ver, best) > 0)) {
+              best = ver;
+            }
+            if (best && !graceTimer && !done) {
+              graceTimer = setTimeout(finish, 700);
+            }
+          }).finally(() => {
+            settled += 1;
+            if (settled >= total) finish();
           });
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-      } catch {
-        return { status: 'error' };   /* 离线 / 被墙 / 超时：静默 */
-      }
-      if (!resp || !resp.ok) return { status: 'error' };
-      let data;
-      try { data = await resp.json(); } catch { return { status: 'error' }; }
-      const tag = data && (data.tag_name || data.name);
-      if (!tag) return { status: 'error' };
-      const remote = String(tag).trim().replace(/^v/i, '');
+        });
+      });
+
       if (!remote) return { status: 'error' };
       return compareVersions(remote, local) > 0
         ? { status: 'available', version: remote, local }
@@ -23644,10 +23687,10 @@
     }
 
     /* ---------- 居中弹窗 ---------- */
-    function showModal(version) {
+    function showModal(version, opts) {
       const v = String(version || '');
       if (!v || !modal) return false;
-      if (v === sessionDismissed) return false;
+      if (!(opts && opts.force) && v === sessionDismissed) return false;
       currentVersion = v;
       if (modalVer) modalVer.textContent = 'v' + v;
       modal.hidden = false;
@@ -23711,8 +23754,9 @@
         try {
           const r = await checkLatest();
           if (r.status === 'available') {
-            /* 同一版本已经关过：不再弹窗，只在按钮旁给结果（和桌面壳一致） */
-            if (!showModal(r.version)) setState(`发现新版本 v${r.version}`, 'ok');
+            /* 手动点击「检查更新」时允许重新弹出更新窗口 */
+            sessionDismissed = '';
+            if (!showModal(r.version, { force: true })) setState(`发现新版本 v${r.version}`, 'ok');
           } else if (r.status === 'latest') {
             setState('已是最新', 'ok');
           } else {
@@ -23727,6 +23771,12 @@
         }
       });
     }
+
+    /* 预览：地址栏带 ?upd=1.2.1 时直接弹出，方便自测弹窗样式 */
+    try {
+      const previewVer = new URLSearchParams(location.search).get('upd') || '';
+      if (previewVer) showModal(previewVer, { force: true });
+    } catch { /* ignore */ }
 
     /* ---------- 自动检查：延迟启动，失败 / 已是最新都静默 ---------- */
     setTimeout(() => {
@@ -28073,13 +28123,20 @@
       setTimeout(() => toast('核心热补丁启动异常，已自动回滚为内置版本'), 900);
     }
 
-    /* 首次打开设置页时静默拉取一次热更新状态（命中本地 60s 缓存几乎零耗时） */
+    /* 首次打开设置页时静默拉取一次热更新状态（兼容顶部老齿轮与底部液态胶囊入口） */
+    const onSettingsEnter = () => {
+      loadMirrorCfg();
+      if (!st.loaded && !st.loading) refreshList(false);
+    };
     const settingsBtn = document.getElementById('btn-settings');
-    if (settingsBtn) {
-      settingsBtn.addEventListener('click', () => {
-        loadMirrorCfg();
-        if (!st.loaded && !st.loading) refreshList(false);
+    if (settingsBtn) settingsBtn.addEventListener('click', onSettingsEnter);
+    const settingsViewEl = document.getElementById('view-settings');
+    if (settingsViewEl && typeof MutationObserver === 'function') {
+      const mo = new MutationObserver(() => {
+        if (settingsViewEl.classList.contains('is-on')) onSettingsEnter();
       });
+      mo.observe(settingsViewEl, { attributes: true, attributeFilter: ['class'] });
+      if (settingsViewEl.classList.contains('is-on')) onSettingsEnter();
     }
   }
 
