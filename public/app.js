@@ -23846,6 +23846,19 @@
           if (md) bits.push(md);
         }
       } catch { /* 壳版本老 / 没有桥：跳过 */ }
+      /* 热更新补丁指纹：不改主版本号，但截图「设置 → 关于」一眼能定位热更到哪一版 */
+      try {
+        const hs = window.__liziHotSnap;
+        if (hs && hs.loaded) {
+          if (hs.overridden && hs.overridden.length) {
+            const coreHit = hs.overridden.find((x) => x.id === 'core-shell') || hs.overridden[0];
+            const tag = coreHit && coreHit.hash ? `${coreHit.id === 'core-shell' ? 'core' : coreHit.id}#${coreHit.hash}` : '';
+            bits.push(`热更 ${hs.overridden.length}项${tag ? ' ' + tag : ''}`);
+          } else {
+            bits.push('热更 原版');
+          }
+        }
+      } catch { /* ignore */ }
       node.textContent = `运行环境：${bits.join(' · ')}`;
     }
     window.LIZI_DIAG = paintDiag;
@@ -27870,12 +27883,90 @@
       needsReload: false,
     };
 
+    const shortHash = (h) => (typeof h === 'string' && h.trim() ? h.trim().slice(0, 7) : '');
+    const fmtHotTs = (iso) => {
+      if (!iso) return '';
+      try {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        const p2 = (n) => String(n).padStart(2, '0');
+        return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      } catch { return ''; }
+    };
+    function syncHotDiagSnap() {
+      const overridden = st.modules
+        .filter((m) => m && m.overridden)
+        .map((m) => ({
+          id: m.id,
+          name: m.name || m.id,
+          hash: shortHash(m.contentHash),
+          updatedAt: m.updatedAt || '',
+          notes: m.notes || '',
+        }));
+      const pending = st.modules.filter((m) => m && m.hasUpdate && m.compatible).length;
+      window.__liziHotSnap = {
+        loaded: st.loaded,
+        appVersion: st.appVersion || '1.2.0',
+        platform: st.platform || '',
+        via: st.via || '',
+        overridden,
+        pending,
+      };
+      if (typeof window.LIZI_DIAG === 'function') {
+        try { window.LIZI_DIAG(); } catch { /* ignore */ }
+      }
+    }
+
+    /* 把热更新补丁指纹自动拼入「复制错误日志报告」顶部，排查问题一眼知道用户更到哪一版 */
+    if (window.LIZI_LOG && typeof window.LIZI_LOG.buildReport === 'function' && !window.LIZI_LOG.__hotWrapped) {
+      const rawBuildReport = window.LIZI_LOG.buildReport;
+      window.LIZI_LOG.__hotWrapped = true;
+      window.LIZI_LOG.buildReport = async function buildReportWithHot() {
+        let hotBlock = '';
+        try {
+          if (!st.loaded) {
+            const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+            const t = ctrl ? setTimeout(() => ctrl.abort(), 2500) : 0;
+            const r = await fetch('/api/plugins/hot-modules', ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
+            if (t) clearTimeout(t);
+            const d = r && r.ok ? await r.json().catch(() => null) : null;
+            if (d && d.code === 200) {
+              st.loaded = true;
+              st.appVersion = d.appVersion || '';
+              st.platform = d.platform || '';
+              st.via = d.via || '';
+              st.modules = Array.isArray(d.modules) ? d.modules : [];
+              syncHotDiagSnap();
+            }
+          }
+          const hs = window.__liziHotSnap;
+          if (hs && hs.loaded) {
+            const head = `底座: v${hs.appVersion} (${hs.platform || '?'}) | 来源: ${hs.via || '未知'} | 已热更 ${hs.overridden.length} 项 / 待同步 ${hs.pending} 项`;
+            const lines = hs.overridden.length
+              ? hs.overridden.map((x) => `  - ${x.id}${x.hash ? ' #' + x.hash : ''}${x.updatedAt ? ' (' + fmtHotTs(x.updatedAt) + ')' : ''}${x.notes ? ' — ' + x.notes : ''}`)
+              : ['  （当前为安装包内置原版，尚未应用热更新补丁）'];
+            hotBlock = `--- [0] 热更新补丁指纹 ---\n${head}\n${lines.join('\n')}`;
+          }
+        } catch { /* 静默 */ }
+        const base = await rawBuildReport();
+        if (!hotBlock) return base;
+        const marker = '\n\n--- [1]';
+        const idx = base.indexOf(marker);
+        return idx >= 0
+          ? base.slice(0, idx) + '\n\n' + hotBlock + base.slice(idx)
+          : base + '\n\n' + hotBlock;
+      };
+    }
+
     function render() {
+      syncHotDiagSnap();
       const updates = st.modules.filter((m) => m.hasUpdate);
       const overridden = st.modules.filter((m) => m.overridden);
       if (summaryEl && st.loaded) {
         const platTxt = st.platform === 'android' ? '安卓端' : '桌面端';
-        const base = `底座 v${st.appVersion || '1.2.0'}（${platTxt}）· 来源：${st.via || 'GitHub'} · 已热更 ${overridden.length} 项${updates.length ? ` · 有 ${updates.length} 项可更新` : ' · 均已最新'}`;
+        const coreMod = overridden.find((m) => m.id === 'core-shell') || overridden[0];
+        const fpTxt = coreMod && shortHash(coreMod.contentHash) ? ` · 指纹 #${shortHash(coreMod.contentHash)}` : '';
+        const base = `底座 v${st.appVersion || '1.2.0'}（${platTxt}）· 来源：${st.via || 'GitHub'} · 已热更 ${overridden.length} 项${fpTxt}${updates.length ? ` · 有 ${updates.length} 项可更新` : ' · 均已最新'}`;
         summaryEl.textContent = st.warning ? `${base}（${st.warning}）` : base;
       }
       if (updAllBtn) {
@@ -27943,7 +28034,11 @@
               ? `当前 v${m.effectiveVersion} → 最新 v${m.remoteVersion}`
               : `有新热补丁（v${m.effectiveVersion}）`)
           : `当前 v${m.effectiveVersion}（${m.compatible ? '最新' : (m.compatReason || '不兼容')}）`;
-        meta.textContent = m.notes ? `${verStr} · ${m.notes}` : `${verStr} · ${m.fileCount || 0} 个文件`;
+        const fpBit = shortHash(m.contentHash) ? ` · #${shortHash(m.contentHash)}` : '';
+        const tsBit = (m.overridden && fmtHotTs(m.updatedAt)) ? ` (${fmtHotTs(m.updatedAt)})` : '';
+        meta.textContent = m.notes
+          ? `${verStr}${fpBit}${tsBit} · ${m.notes}`
+          : `${verStr}${fpBit}${tsBit} · ${m.fileCount || 0} 个文件`;
         info.appendChild(meta);
         item.appendChild(info);
 
@@ -28156,6 +28251,10 @@
         const hasUpd = st.modules.some((m) => m && m.hasUpdate && m.compatible);
         if (!hasUpd) {
           render();
+          if (window.LIZI_LOG && typeof window.LIZI_LOG.add === 'function') {
+            const ovs = st.modules.filter((m) => m && m.overridden).map((m) => `${m.id}#${shortHash(m.contentHash)}`);
+            window.LIZI_LOG.add('info', 'hot-update', ovs.length ? `后台检查已是最新（已热更：${ovs.join(', ')}）` : '后台检查已是最新（内置原版）');
+          }
           return;
         }
         const upRes = await fetch('/api/plugins/hot-modules/update', {
@@ -28165,7 +28264,12 @@
         });
         const upData = await upRes.json().catch(() => null);
         if (!upRes.ok || !upData || upData.code !== 200) return;
-        const cnt = Array.isArray(upData.updated) ? upData.updated.length : 0;
+        const updList = Array.isArray(upData.updated) ? upData.updated : [];
+        const cnt = updList.length;
+        if (cnt > 0 && window.LIZI_LOG && typeof window.LIZI_LOG.add === 'function') {
+          const tags = updList.map((u) => `${u.id}#${shortHash(u.contentHash)}`).join(', ');
+          window.LIZI_LOG.add('info', 'hot-update', `后台静默热更完成 ${cnt} 项：${tags}`);
+        }
         if (cnt > 0 && upData.needsReload) {
           st.needsReload = true;
           if (reloadText) {

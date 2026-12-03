@@ -139,9 +139,11 @@
     return { artists: '未知歌手', name: base.replace(/^\d{1,3}\s*[.\-_、)]\s*/, '').trim() || base };
   }
 
-  /* ---- 内嵌封面：ID3v2(APIC) / FLAC(PICTURE) / MP4(covr) ----
-     只读文件头 2 MB，够覆盖 99% 的封面（图都在头部）。
-     抠出来的图缩到 360px 存 data URL —— blob URL 刷新就失效。 */
+  /* ---- ID3v2（v2.2 / v2.3 / v2.4）完整标签 + 内嵌封面 + 内嵌歌词，以及 FLAC / MP4 封面 ----
+     只读文件头 2 MB（通过 File.slice 或 /api/local-file Range），不拷贝完整音频进 IndexedDB。
+     抠出来的封面缩到 360px 存 data URL —— blob URL 刷新就失效。 */
+  var be16 = function (u8, i) { return ((u8[i] << 8) | u8[i + 1]) >>> 0; };
+  var be24 = function (u8, i) { return ((u8[i] << 16) | (u8[i + 1] << 8) | u8[i + 2]) >>> 0; };
   var be32 = function (u8, i) {
     return ((u8[i] << 24) | (u8[i + 1] << 16) | (u8[i + 2] << 8) | u8[i + 3]) >>> 0;
   };
@@ -155,36 +157,245 @@
     return s;
   };
 
-  function id3Pic(u8) {
-    var ver = u8[3];
-    var flags = u8[5];
-    var end = Math.min(u8.length, 10 + syncsafe(u8, 6));
-    var p = 10;
-    if (flags & 0x40) p += ver === 4 ? syncsafe(u8, p) : be32(u8, p) + 4;
-    while (p + 10 <= end) {
-      var id = ascii(u8, p, 4);
-      if (!/^[A-Z0-9]{4}$/.test(id)) break;
-      var size = ver === 4 ? syncsafe(u8, p + 4) : be32(u8, p + 4);
-      var body = p + 10;
-      if (id === 'APIC' && size > 32) {
-        var q = body + 1;
-        while (q < end && u8[q] !== 0) q++;            // mime
-        var mime = ascii(u8, body + 1, q - body - 1);
-        q += 2;                                         // 0 + picture type
-        var enc = u8[body];
-        if (enc === 1 || enc === 2) {                   // UTF-16 描述
-          while (q + 1 < end && !(u8[q] === 0 && u8[q + 1] === 0)) q++;
-          q += 2;
-        } else {
-          while (q < end && u8[q] !== 0) q++;
-          q += 1;
-        }
-        return { start: q, len: body + size - q, mime: mime };
-      }
-      p = body + size;
-      if (!(size > 0)) break;
+  function deUnsync(u8) {
+    var out = [];
+    for (var i = 0; i < u8.length; i++) {
+      out.push(u8[i]);
+      if (u8[i] === 0xff && i + 1 < u8.length && u8[i + 1] === 0x00) i++;
     }
-    return null;
+    return new Uint8Array(out);
+  }
+
+  function decodeBytes(u8, enc) {
+    if (!u8 || !u8.length) return '';
+    if (typeof TextDecoder === 'function') {
+      try {
+        return new TextDecoder(enc).decode(u8);
+      } catch (e) { /* 回退 */ }
+    }
+    var s = '';
+    for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+    return s;
+  }
+
+  function decodeId3Text(encByte, raw) {
+    if (!raw || !raw.length) return '';
+    /* 去掉尾部 NUL 填充 */
+    var end = raw.length;
+    if (encByte === 1 || encByte === 2) {
+      while (end >= 2 && raw[end - 1] === 0 && raw[end - 2] === 0) end -= 2;
+    } else {
+      while (end >= 1 && raw[end - 1] === 0) end -= 1;
+    }
+    var slice = raw.subarray(0, end);
+    if (!slice.length) return '';
+
+    var txt = '';
+    if (encByte === 3) {
+      txt = decodeBytes(slice, 'utf-8');
+    } else if (encByte === 2) {
+      txt = decodeBytes(slice, 'utf-16be');
+    } else if (encByte === 1) {
+      if (slice.length >= 2 && slice[0] === 0xfe && slice[1] === 0xff) {
+        txt = decodeBytes(slice.subarray(2), 'utf-16be');
+      } else if (slice.length >= 2 && slice[0] === 0xff && slice[1] === 0xfe) {
+        txt = decodeBytes(slice.subarray(2), 'utf-16le');
+      } else {
+        txt = decodeBytes(slice, 'utf-16le');
+      }
+    } else {
+      /* enc === 0：标准为 ISO-8859-1，但大量中文 MP3 实际写入 GBK/UTF-8 字节 */
+      var hasHi = false;
+      for (var i = 0; i < slice.length; i++) { if (slice[i] >= 0x80) { hasHi = true; break; } }
+      if (!hasHi) {
+        txt = decodeBytes(slice, 'utf-8');
+      } else {
+        var utf = decodeBytes(slice, 'utf-8');
+        if (utf && countReplacement(utf) === 0) {
+          txt = utf;
+        } else {
+          var gbk = decodeBytes(slice, 'gb18030') || decodeBytes(slice, 'gbk');
+          txt = (gbk && countReplacement(gbk) < countReplacement(utf)) ? gbk : (utf || decodeBytes(slice, 'iso-8859-1'));
+        }
+      }
+    }
+    /* ID3v2.4 允许多个值用 NUL 分隔（例如多歌手） */
+    return txt.replace(/^\uFEFF/, '').replace(/\u0000+/g, ' / ').trim();
+  }
+
+  function findNullEnd(u8, start, end, isUtf16) {
+    if (isUtf16) {
+      for (var i = start; i + 1 < end; i += 2) {
+        if (u8[i] === 0 && u8[i + 1] === 0) return i;
+      }
+      return end;
+    }
+    for (var j = start; j < end; j++) {
+      if (u8[j] === 0) return j;
+    }
+    return end;
+  }
+
+  function formatLrcTs(ms) {
+    var total = Math.max(0, Math.round(Number(ms) || 0));
+    var m = Math.floor(total / 60000);
+    var s = Math.floor((total % 60000) / 1000);
+    var cs = Math.floor((total % 1000) / 10);
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return '[' + p2(m) + ':' + p2(s) + '.' + p2(cs) + ']';
+  }
+
+  function parseSylt(frame) {
+    if (!frame || frame.length < 7) return '';
+    var enc = frame[0];
+    var isUtf16 = enc === 1 || enc === 2;
+    var tsFormat = frame[4]; /* 2 = milliseconds */
+    if (tsFormat !== 2) return '';
+    var descEnd = findNullEnd(frame, 6, frame.length, isUtf16);
+    var p = descEnd + (isUtf16 ? 2 : 1);
+    var lines = [];
+    while (p < frame.length) {
+      var textEnd = findNullEnd(frame, p, frame.length, isUtf16);
+      var sep = isUtf16 ? 2 : 1;
+      var tsPos = textEnd + sep;
+      if (tsPos + 4 > frame.length) break;
+      var seg = decodeId3Text(enc, frame.subarray(p, textEnd)).replace(/\r?\n/g, ' ').trim();
+      var ms = be32(frame, tsPos);
+      if (seg) lines.push(formatLrcTs(ms) + seg);
+      p = tsPos + 4;
+    }
+    return lines.join('\n');
+  }
+
+  function parseUslt(frame) {
+    if (!frame || frame.length < 5) return '';
+    var enc = frame[0];
+    var isUtf16 = enc === 1 || enc === 2;
+    var descEnd = findNullEnd(frame, 4, frame.length, isUtf16);
+    var textStart = descEnd + (isUtf16 ? 2 : 1);
+    if (textStart >= frame.length) return '';
+    return stripBomAndCr(decodeId3Text(enc, frame.subarray(textStart)));
+  }
+
+  function parseApic(frame, isV22) {
+    if (!frame || frame.length < 16) return null;
+    var enc = frame[0];
+    var isUtf16 = enc === 1 || enc === 2;
+    var mime = 'image/jpeg';
+    var picType = 0;
+    var q = 1;
+    if (isV22) {
+      var fmt = ascii(frame, 1, 3).toUpperCase();
+      mime = fmt === 'PNG' ? 'image/png' : (fmt === 'GIF' ? 'image/gif' : 'image/jpeg');
+      picType = frame[4] || 0;
+      q = 5;
+    } else {
+      var mimeEnd = findNullEnd(frame, 1, frame.length, false);
+      mime = ascii(frame, 1, mimeEnd - 1) || 'image/jpeg';
+      picType = frame[mimeEnd + 1] || 0;
+      q = mimeEnd + 2;
+    }
+    var descEnd = findNullEnd(frame, q, frame.length, isUtf16);
+    var imgStart = descEnd + (isUtf16 ? 2 : 1);
+    if (imgStart >= frame.length || frame.length - imgStart < 64) return null;
+    return {
+      bytes: frame.subarray(imgStart),
+      mime: /^image\//.test(mime) ? mime : 'image/jpeg',
+      picType: picType,
+    };
+  }
+
+  /** 解析 MP3 文件头的 ID3v2（v2.2 / v2.3 / v2.4）：歌名 / 歌手 / 专辑 / 封面 / 内嵌歌词 */
+  function parseId3v2(u8) {
+    if (!u8 || u8.length < 16) return null;
+    if (u8[0] !== 0x49 || u8[1] !== 0x44 || u8[2] !== 0x33) return null;
+    var ver = u8[3];
+    if (ver < 2 || ver > 4) return null;
+    var flags = u8[5];
+    var tagLen = syncsafe(u8, 6);
+    var rawTagEnd = Math.min(u8.length, 10 + tagLen);
+    var tagBytes = u8.subarray(10, rawTagEnd);
+    var globalUnsync = (flags & 0x80) !== 0 && ver < 4;
+    if (globalUnsync) tagBytes = deUnsync(tagBytes);
+
+    var p = 0;
+    var end = tagBytes.length;
+    if ((flags & 0x40) && end >= 4) {
+      var extSize = ver === 4 ? syncsafe(tagBytes, 0) : (be32(tagBytes, 0) + 4);
+      if (extSize > 0 && extSize < end) p = extSize;
+    }
+
+    var out = { title: '', artist: '', albumArtist: '', album: '', lyric: '', lyricFormat: '', pic: null };
+    var hdrSize = ver === 2 ? 6 : 10;
+
+    while (p + hdrSize <= end) {
+      if (tagBytes[p] === 0) break;
+      var id = ver === 2 ? ascii(tagBytes, p, 3) : ascii(tagBytes, p, 4);
+      if (!(ver === 2 ? /^[A-Z0-9]{3}$/.test(id) : /^[A-Z0-9]{4}$/.test(id))) break;
+
+      var size = 0;
+      if (ver === 2) {
+        size = be24(tagBytes, p + 3);
+      } else if (ver === 4) {
+        size = syncsafe(tagBytes, p + 4);
+        /* 容错：部分老工具在 v2.4 误写了非 syncsafe 的大端长度 */
+        var nextPos = p + 10 + size;
+        var beSize = be32(tagBytes, p + 4);
+        if (beSize !== size && nextPos < end && tagBytes[nextPos] !== 0 && !/^[A-Z0-9]{4}$/.test(ascii(tagBytes, nextPos, 4))) {
+          var altNext = p + 10 + beSize;
+          if (altNext <= end && (altNext === end || tagBytes[altNext] === 0 || /^[A-Z0-9]{4}$/.test(ascii(tagBytes, altNext, 4)))) {
+            size = beSize;
+          }
+        }
+      } else {
+        size = be32(tagBytes, p + 4);
+      }
+
+      if (!(size > 0)) break;
+      var bodyStart = p + hdrSize;
+      var bodyEnd = Math.min(end, bodyStart + size);
+      var frame = tagBytes.subarray(bodyStart, bodyEnd);
+
+      if (ver === 4) {
+        var f2 = tagBytes[p + 9] || 0;
+        var hasDli = (f2 & 0x01) !== 0;
+        var frameUnsync = (f2 & 0x02) !== 0 || (flags & 0x80) !== 0;
+        if (hasDli && frame.length > 4) frame = frame.subarray(4);
+        if (frameUnsync) frame = deUnsync(frame);
+      }
+
+      if ((id === 'TIT2' || id === 'TT2') && !out.title && frame.length > 1) {
+        out.title = decodeId3Text(frame[0], frame.subarray(1));
+      } else if ((id === 'TPE1' || id === 'TP1') && !out.artist && frame.length > 1) {
+        out.artist = decodeId3Text(frame[0], frame.subarray(1));
+      } else if ((id === 'TPE2' || id === 'TP2') && !out.albumArtist && frame.length > 1) {
+        out.albumArtist = decodeId3Text(frame[0], frame.subarray(1));
+      } else if ((id === 'TALB' || id === 'TAL') && !out.album && frame.length > 1) {
+        out.album = decodeId3Text(frame[0], frame.subarray(1));
+      } else if (id === 'SYLT') {
+        var sylt = parseSylt(frame);
+        if (sylt) { out.lyric = sylt; out.lyricFormat = 'lrc'; }
+      } else if ((id === 'USLT' || id === 'ULT') && !out.lyric) {
+        var uslt = parseUslt(frame);
+        if (uslt) { out.lyric = uslt; out.lyricFormat = lyricFormat(uslt); }
+      } else if (id === 'APIC' || id === 'PIC') {
+        var pic = parseApic(frame, id === 'PIC');
+        if (pic && (!out.pic || (pic.picType === 3 && out.pic.picType !== 3))) {
+          out.pic = pic;
+        }
+      }
+
+      p = bodyStart + size;
+    }
+
+    if (!out.artist && out.albumArtist) out.artist = out.albumArtist;
+    return out;
+  }
+
+  function id3Pic(u8) {
+    var parsed = parseId3v2(u8);
+    if (!parsed || !parsed.pic) return null;
+    return parsed.pic;
   }
 
   function flacPic(u8) {
@@ -263,25 +474,169 @@
     });
   }
 
-  async function coverFromFile(file) {
-    if (!file || !file.size) return '';
-    var u8;
-    try {
-      u8 = new Uint8Array(await file.slice(0, Math.min(file.size, 2 << 20)).arrayBuffer());
-    } catch (e) { return ''; }
-    if (u8.length < 16) return '';
-    var hit = null;
-    if (u8[0] === 0x49 && u8[1] === 0x44 && u8[2] === 0x33) hit = id3Pic(u8);
-    else if (ascii(u8, 0, 4) === 'fLaC') hit = flacPic(u8);
-    else if (ascii(u8, 4, 4) === 'ftyp') hit = mp4Pic(u8);
-    if (!hit) {
-      hit = mp4Pic(u8) || id3Pic(u8) || flacPic(u8);
-    }
-    if (!hit || !(hit.len > 64) || hit.start + hit.len > u8.length) return '';
+  async function picHitToDataUrl(u8, hit) {
+    if (!hit) return '';
+    var bytes = hit.bytes || ((hit.len > 64 && hit.start + hit.len <= u8.length) ? u8.subarray(hit.start, hit.start + hit.len) : null);
+    if (!bytes || bytes.length < 64) return '';
     var mime = /^image\//.test(hit.mime || '') ? hit.mime : 'image/jpeg';
     try {
-      return await shrinkCover(new Blob([u8.subarray(hit.start, hit.start + hit.len)], { type: mime }));
+      return await shrinkCover(new Blob([bytes], { type: mime }));
     } catch (e) { return ''; }
+  }
+
+  async function parseMetaFromBytes(u8) {
+    if (!u8 || u8.length < 16) return null;
+    var title = '';
+    var artist = '';
+    var album = '';
+    var lyric = '';
+    var lyricFmt = '';
+    var picHit = null;
+
+    if (u8[0] === 0x49 && u8[1] === 0x44 && u8[2] === 0x33) {
+      var id3 = parseId3v2(u8);
+      if (id3) {
+        title = id3.title || '';
+        artist = id3.artist || '';
+        album = id3.album || '';
+        lyric = id3.lyric || '';
+        lyricFmt = id3.lyricFormat || '';
+        picHit = id3.pic || null;
+      }
+    } else if (ascii(u8, 0, 4) === 'fLaC') {
+      picHit = flacPic(u8);
+    } else if (ascii(u8, 4, 4) === 'ftyp') {
+      picHit = mp4Pic(u8);
+    }
+    if (!picHit) {
+      picHit = mp4Pic(u8) || id3Pic(u8) || flacPic(u8);
+    }
+    var cover = picHit ? await picHitToDataUrl(u8, picHit) : '';
+    if (!title && !artist && !album && !cover && !lyric) return null;
+    return { title: title, artist: artist, album: album, cover: cover, lyric: lyric, lyricFormat: lyricFmt };
+  }
+
+  async function readHeadBytes(track, fileHint) {
+    var MAX_HEAD = 2 << 20;
+    try {
+      var f = fileHint || null;
+      if (!f && track && track.refKind === 'session' && sessionFiles.has(track.id)) {
+        f = sessionFiles.get(track.id);
+      }
+      if (!f && track && track.refKind === 'handle') {
+        var hrow = await run(S_HANDLE, 'readonly', function (s) { return s.get(track.id); }).catch(function () { return null; });
+        var handle = hrow && hrow.handle;
+        if (handle && typeof handle.getFile === 'function') {
+          var perm = typeof handle.queryPermission === 'function'
+            ? await handle.queryPermission({ mode: 'read' }).catch(function () { return 'denied'; })
+            : 'granted';
+          if (perm === 'granted') f = await handle.getFile().catch(function () { return null; });
+        }
+      }
+      if (f && f.size) {
+        return new Uint8Array(await f.slice(0, Math.min(f.size, MAX_HEAD)).arrayBuffer());
+      }
+      if (track && track.path && typeof fetch === 'function') {
+        var resp = await fetch('/api/local-file?path=' + encodeURIComponent(String(track.path)), {
+          headers: { Range: 'bytes=0-' + (MAX_HEAD - 1) },
+          cache: 'no-store',
+        });
+        if (resp && (resp.ok || resp.status === 206)) {
+          return new Uint8Array(await resp.arrayBuffer());
+        }
+      }
+      if (track && !track.ref) {
+        var arow = await run(S_AUDIO, 'readonly', function (s) { return s.get(track.id); }).catch(function () { return null; });
+        if (arow && arow.blob && arow.blob.size) {
+          return new Uint8Array(await arow.blob.slice(0, Math.min(arow.blob.size, MAX_HEAD)).arrayBuffer());
+        }
+      }
+    } catch (e) { /* 静默 */ }
+    return null;
+  }
+
+  var enrichQueue = [];
+  var enrichBusy = 0;
+  var enrichSeen = new Set();
+  var enrichEmitTimer = 0;
+
+  function scheduleEnrichEmit() {
+    if (enrichEmitTimer) return;
+    enrichEmitTimer = setTimeout(function () {
+      enrichEmitTimer = 0;
+      emit();
+    }, 220);
+  }
+
+  async function enrichOne(track, fileHint) {
+    if (!track || !track.id) return null;
+    var u8 = await readHeadBytes(track, fileHint);
+    var parsed = u8 ? await parseMetaFromBytes(u8) : null;
+    var cur = await get(track.id).catch(function () { return null; });
+    if (!cur) return parsed;
+
+    var dirty = false;
+    if (parsed) {
+      var fromName = metaFromName(cur.fileName || '');
+      if (parsed.title && (!cur.name || cur.name === fromName.name || cur.name === '未命名')) {
+        cur.name = parsed.title;
+        dirty = true;
+      }
+      if (parsed.artist && (!cur.artists || cur.artists === '未知歌手' || cur.artists === '<unknown>' || cur.artists === fromName.artists)) {
+        cur.artists = parsed.artist;
+        dirty = true;
+      }
+      if (parsed.album && (!cur.album || cur.album === '本地引用')) {
+        cur.album = parsed.album;
+        dirty = true;
+      }
+      if (parsed.cover && !cur.cover) {
+        cur.cover = parsed.cover;
+        dirty = true;
+      }
+      if (parsed.lyric) {
+        var exLrc = await run(S_LYRIC, 'readonly', function (s) { return s.get(cur.id); }).catch(function () { return null; });
+        if (!exLrc || !exLrc.text) {
+          var fmt = parsed.lyricFormat || lyricFormat(parsed.lyric);
+          await run(S_LYRIC, 'readwrite', function (s) {
+            return s.put({ id: cur.id, text: parsed.lyric, format: fmt, name: 'ID3v2 内嵌歌词', embedded: true, addedAt: Date.now() });
+          }).catch(function () {});
+          if (!cur.hasYrc && !cur.hasLrc) {
+            cur.hasYrc = fmt === 'yrc';
+            cur.hasLrc = fmt !== 'yrc';
+            cur.lyricName = 'ID3v2 内嵌歌词';
+            dirty = true;
+          }
+        }
+      }
+    }
+    if (!cur.id3Parsed) {
+      cur.id3Parsed = 1;
+      dirty = true;
+    }
+    if (dirty) {
+      await run(S_TRACK, 'readwrite', function (s) { return s.put(cur); }).catch(function () {});
+      scheduleEnrichEmit();
+    }
+    return parsed;
+  }
+
+  function pumpEnrich() {
+    while (enrichBusy < 3 && enrichQueue.length) {
+      var job = enrichQueue.shift();
+      enrichBusy++;
+      enrichOne(job.track, job.file).catch(function () {}).finally(function () {
+        enrichBusy--;
+        pumpEnrich();
+      });
+    }
+  }
+
+  function queueEnrich(track, fileHint) {
+    if (!track || !track.id || track.id3Parsed || enrichSeen.has(track.id)) return;
+    enrichSeen.add(track.id);
+    enrichQueue.push({ track: track, file: fileHint || null });
+    pumpEnrich();
   }
 
   /* ------------------------------------------------------------------ *
@@ -505,6 +860,7 @@
     }
     dropUrl(id);
     if (!opts || !opts.silent) emit();
+    queueEnrich(rec, file);
     return rec;
   }
 
@@ -557,6 +913,7 @@
     await run(S_TRACK, 'readwrite', function (s) { return s.put(rec); });
     dropUrl(id);
     if (!opts || !opts.silent) emit();
+    queueEnrich(rec, file);
     return rec;
   }
 
@@ -609,6 +966,7 @@
     await run(S_TRACK, 'readwrite', function (s) { return s.put(rec); });
     dropUrl(rec.id);
     if (!opts || !opts.silent) emit();
+    queueEnrich(rec);
     return rec;
   }
 
@@ -650,6 +1008,7 @@
     var t = null;
     try { t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); }); }
     catch (e) { t = null; }
+    if (t && !t.id3Parsed) queueEnrich(t);
     if (t && t.path) {
       return '/api/local-file?path=' + encodeURIComponent(String(t.path));
     }
@@ -688,12 +1047,13 @@
 
   async function lyricOf(id) {
     var row = await run(S_LYRIC, 'readonly', function (s) { return s.get(id); });
-    if (row && row.text) {
+    if (row && row.text && !row.embedded) {
       return { text: row.text, format: row.format || lyricFormat(row.text), name: row.name || '' };
     }
-    /* 安卓扫描导入的路径引用曲目：未手动补歌词时，自动查同目录同名 .yrc/.lrc */
+    /* 路径引用曲目：未手动补歌词时，优先查同目录同名 .yrc/.lrc（逐字歌词优先于内嵌） */
+    var t = null;
     try {
-      var t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); });
+      t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); });
       if (t && t.path && typeof fetch === 'function') {
         var r = await fetch('/api/local-lyric?path=' + encodeURIComponent(String(t.path)));
         if (r && r.ok) {
@@ -704,7 +1064,19 @@
           }
         }
       }
-    } catch (e) { /* 没有同目录歌词或非安卓环境，静默返回 null */ }
+    } catch (e) { /* 没有同目录歌词，继续回退到内嵌歌词 */ }
+    if (row && row.text) {
+      return { text: row.text, format: row.format || lyricFormat(row.text), name: row.name || '' };
+    }
+    /* 兜底：已导入老曲目首次播放时按需从文件头解析 ID3v2 内嵌歌词（USLT / SYLT） */
+    if (t && !t.id3Parsed) {
+      try {
+        var parsed = await enrichOne(t);
+        if (parsed && parsed.lyric) {
+          return { text: parsed.lyric, format: parsed.lyricFormat || lyricFormat(parsed.lyric), name: 'ID3v2 内嵌歌词' };
+        }
+      } catch (e) { /* 静默 */ }
+    }
     return null;
   }
 
@@ -850,6 +1222,7 @@
     clearUrls: clearUrls,
     uid: uid,
     metaFromName: metaFromName,
+    parseId3v2: parseId3v2,
     isAudio: function (file) {
       return !!file && (AUDIO_EXT.test(file.name || '') || /^audio\//.test(file.type || ''));
     },
