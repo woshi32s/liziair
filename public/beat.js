@@ -36,6 +36,12 @@ const Beat = (() => {
 
   let audio = null;                 // 当前活动元素（节拍时钟读它的 currentTime）
   let ctx = null, analyser = null;
+  let outSink = null;               // ctx.destination 或静默测试汇点
+  let muffleNodes = null;           // { hp, lp1, lp2, gain } 潜水电话闷音链（仅互动工具启用时接入）
+  let muffleRouted = false;
+  let muffleActive = false;
+  let muffleAmount = 0;
+  let muffleBypassTimer = 0;
   /* 双 deck 之后不再有"唯一的 srcNode"：每个 <audio> 各自一个 MediaElementSource
      （同一个元素只能调一次），先进各自的 Gain，再汇到 busIn。
      EQ 钩子拿到的 src 是 busIn，所以换 deck 不需要重新接线。 */
@@ -116,7 +122,9 @@ const Beat = (() => {
       if (!ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) throw new Error('AudioContext 不可用');
-        ctx = new AC();
+        /* 使用 playback 播放大缓冲模式（默认 interactive 仅 ~10-20ms 缓冲，
+           安卓手机切后台被降频到小核时极易出现音频欠载卡顿）。老内核不认参数时退回无参构造。 */
+        try { ctx = new AC({ latencyHint: 'playback' }); } catch { ctx = new AC(); }
         analyser = ctx.createAnalyser();
         analyser.fftSize = FFT;
         analyser.smoothingTimeConstant = 0.55;
@@ -137,10 +145,16 @@ const Beat = (() => {
         if (silent) {
           const mute = ctx.createGain();
           mute.gain.value = 0;
-          analyser.connect(mute);
           mute.connect(ctx.destination);
+          outSink = mute;
         } else {
-          analyser.connect(ctx.destination);
+          outSink = ctx.destination;
+        }
+        analyser.connect(outSink);
+        if (muffleActive) {
+          ensureMuffleNodes();
+          wireMuffle(true);
+          applyMuffleParams(muffleAmount, 0.02);
         }
         freq = new Uint8Array(analyser.frequencyBinCount);
         timeArr = new Uint8Array(analyser.fftSize);
@@ -173,6 +187,124 @@ const Beat = (() => {
   function deckGain(el) {
     const d = el && deckNodes.get(el);
     return d ? d.gain : null;
+  }
+
+  /** 某条 deck 的 MediaElementAudioSourceNode（供手机轻量人声跟唱零内存旁路复用） */
+  function deckSource(el) {
+    const d = el && deckNodes.get(el);
+    return d ? d.src : null;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 潜水 / 电话闷音滤波链（插在 analyser → destination 之间，不干扰 EQ 与节拍分析）
+   * m = 0：全频原声、正常音量；m = 1：24dB/oct 低通 + 210Hz 高通 + 音量回落，
+   * 呈现圈内密闭的“潜水电话”小声闷感；关闭后切回零节点真直通。
+   * ------------------------------------------------------------------ */
+  function ensureMuffleNodes() {
+    if (muffleNodes || !ctx) return muffleNodes;
+    try {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 20;
+      hp.Q.value = 0.7;
+
+      const lp1 = ctx.createBiquadFilter();
+      lp1.type = 'lowpass';
+      lp1.frequency.value = 20000;
+      lp1.Q.value = 0.7;
+
+      const lp2 = ctx.createBiquadFilter();
+      lp2.type = 'lowpass';
+      lp2.frequency.value = 20000;
+      lp2.Q.value = 0.7;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+
+      hp.connect(lp1);
+      lp1.connect(lp2);
+      lp2.connect(gain);
+      muffleNodes = { hp, lp1, lp2, gain };
+    } catch { muffleNodes = null; }
+    return muffleNodes;
+  }
+
+  function wireMuffle(on) {
+    if (!ctx || !analyser || !outSink) return;
+    if (on) {
+      if (muffleRouted || !muffleNodes) return;
+      try { analyser.disconnect(outSink); } catch { /* ignore */ }
+      try {
+        analyser.connect(muffleNodes.hp);
+        muffleNodes.gain.connect(outSink);
+        muffleRouted = true;
+      } catch {
+        try { analyser.connect(outSink); } catch { /* ignore */ }
+        muffleRouted = false;
+      }
+    } else {
+      if (!muffleRouted || !muffleNodes) return;
+      try { analyser.disconnect(muffleNodes.hp); } catch { /* ignore */ }
+      try { muffleNodes.gain.disconnect(outSink); } catch { /* ignore */ }
+      try { analyser.connect(outSink); } catch { /* ignore */ }
+      muffleRouted = false;
+    }
+  }
+
+  function applyMuffleParams(amount, tc) {
+    if (!ctx || !muffleNodes) return;
+    const m = Math.max(0, Math.min(1, Number(amount) || 0));
+    const tau = Math.max(0.015, Math.min(0.6, Number(tc) || 0.08));
+    const now = ctx.currentTime;
+    const lp1Freq = 20000 * Math.pow(420 / 20000, m);
+    const lp2Freq = 20000 * Math.pow(580 / 20000, m);
+    const hpFreq = 20 * Math.pow(210 / 20, m);
+    const lp1Q = 0.7 + 0.65 * m;
+    const lp2Q = 0.7 + 0.25 * m;
+    const hpQ = 0.7 + 0.30 * m;
+    const gVal = 1 - 0.56 * m;
+    const set = (param, v) => {
+      try {
+        if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+        param.setTargetAtTime(v, now, tau);
+      } catch {
+        try { param.value = v; } catch { /* ignore */ }
+      }
+    };
+    set(muffleNodes.hp.frequency, hpFreq);
+    set(muffleNodes.hp.Q, hpQ);
+    set(muffleNodes.lp1.frequency, lp1Freq);
+    set(muffleNodes.lp1.Q, lp1Q);
+    set(muffleNodes.lp2.frequency, lp2Freq);
+    set(muffleNodes.lp2.Q, lp2Q);
+    set(muffleNodes.gain.gain, gVal);
+  }
+
+  function setMuffle(amount, opts) {
+    clearTimeout(muffleBypassTimer);
+    muffleBypassTimer = 0;
+    muffleActive = true;
+    muffleAmount = Math.max(0, Math.min(1, Number(amount) || 0));
+    const tc = (opts && Number(opts.tc)) || (muffleAmount < 0.5 ? 0.045 : 0.18);
+    if (ctx && analyser && outSink) {
+      ensureMuffleNodes();
+      wireMuffle(true);
+      applyMuffleParams(muffleAmount, tc);
+    }
+  }
+
+  function clearMuffle() {
+    clearTimeout(muffleBypassTimer);
+    muffleBypassTimer = 0;
+    muffleActive = false;
+    muffleAmount = 0;
+    if (ctx && muffleNodes && muffleRouted) {
+      applyMuffleParams(0, 0.055);
+      muffleBypassTimer = setTimeout(() => {
+        muffleBypassTimer = 0;
+        if (!muffleActive) wireMuffle(false);
+      }, 340);
+    }
   }
 
   /** 切换"当前活动元素"：节拍时钟、BPM 相位都读它。
@@ -491,8 +623,28 @@ const Beat = (() => {
   const TICK_MS = 16;               // ~60Hz，和 60fps 的 rAF 等效
   let running = false, rafId = 0, timerId = 0;
 
+  function pageHidden() {
+    try { return typeof document !== 'undefined' && !!document.hidden; }
+    catch { return false; }
+  }
+
+  function startLoops() {
+    if (!running || pageHidden()) return;
+    if (!timerId) {
+      lastTs = 0;
+      timerId = setInterval(analyseTick, TICK_MS);
+    }
+    if (!rafId) rafId = requestAnimationFrame(frame);
+  }
+
+  function pauseLoops() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (timerId) { clearInterval(timerId); timerId = 0; }
+    state.level = 0;
+  }
+
   function frame() {
-    if (!running) return;
+    if (!running || pageHidden()) { rafId = 0; return; }
     emit('frame', state);           // 只做绘制，不做信号处理
     rafId = requestAnimationFrame(frame);
   }
@@ -502,22 +654,43 @@ const Beat = (() => {
     running = true;
     state.playing = true;
     lastTs = 0;
-    timerId = setInterval(analyseTick, TICK_MS);
-    rafId = requestAnimationFrame(frame);
+    /* 后台切歌时不要拉起 60Hz FFT 与 rAF，等回前台自动恢复 */
+    if (!pageHidden()) startLoops();
   }
 
   function stop() {
     running = false;
     state.playing = false;
-    state.level = 0;
-    if (rafId) cancelAnimationFrame(rafId);
-    if (timerId) clearInterval(timerId);
-    rafId = 0; timerId = 0;
+    pauseLoops();
   }
 
   function analyseTick() {
-    if (!running) return;
+    if (!running || pageHidden()) return;
     analyse(performance.now());
+  }
+
+  /* 切后台立即停掉 60Hz FFT / 自相关 / 底鼓帧回调（AudioContext 本身保持运行不断音），
+     避免小米/澎湃 OS 等后台降频环境下主线程抢占音频渲染线程导致卡顿；
+     回前台立刻重对齐采样基准并无缝恢复。 */
+  function syncVisibility() {
+    if (pageHidden()) {
+      pauseLoops();
+      return;
+    }
+    if (running) {
+      /* 后台流逝的时间跨度很大，清掉采样率锚点与下一拍预测，避免回前台一帧跳拍 */
+      firstAudioAt = null;
+      pushCount = 0;
+      nextBeatAt = 0;
+      lastOnsetAt = -1;
+      startLoops();
+    }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', syncVisibility);
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('focus', () => { if (!pageHidden() && running && !timerId) syncVisibility(); });
   }
 
   /** 换歌时重置节拍时钟（BPM 保留，同一首歌里通常不变） */
@@ -591,11 +764,12 @@ const Beat = (() => {
 
   return {
     attach, start, stop, reset, resume, on, scaleTempo, lockTempo, unlockTempo, onGraph,
-    deckGain, setClock,
+    deckGain, deckSource, setClock, setMuffle, clearMuffle,
     state,
     get available() { return !failed && !!analyser; },
     get audioFailed() { return failed; },
     get context() { return ctx; },
+    get busIn() { return busIn; },
     get spectrum() { return freq; },
     get audioSrc() { return (audio && (audio.currentSrc || audio.src)) || ''; },
     // 给单测用（node tempo-unit.mjs）：把纯计算部分暴露出去

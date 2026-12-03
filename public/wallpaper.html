@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIZI Live Wallpaper</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    cursor: none !important;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #090b10;
+    pointer-events: none;
+    cursor: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #wp-frame {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: block;
+    background: #090b10;
+    pointer-events: none;
+    cursor: none;
+  }
+</style>
+</head>
+<body>
+  <iframe id="wp-frame" frameborder="0" allow="autoplay"></iframe>
+<script>
+(() => {
+  'use strict';
+
+  const api = window.__desktop && window.__desktop.wallpaper;
+  const frame = document.getElementById('wp-frame');
+
+  let frameReady = false;
+  let paused = false;
+  let pendingSettings = {};
+  let lastInit = null;
+  let lastTick = null;
+  let lastTickTime = 0;
+  let fallbackTimer = 0;
+
+  function postToStage(type, payload) {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage({ __c100: 1, type, payload }, '*');
+    } catch { /* ignore */ }
+  }
+
+  function injectNoCursor() {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc) return;
+      let styleEl = doc.getElementById('lizi-wp-nocursor');
+      if (!styleEl) {
+        styleEl = doc.createElement('style');
+        styleEl.id = 'lizi-wp-nocursor';
+        (doc.head || doc.documentElement).appendChild(styleEl);
+      }
+      styleEl.textContent = 'html, body, *, *::before, *::after { cursor: none !important; }';
+    } catch { /* sandboxed or cross-origin iframe */ }
+  }
+
+  function replayPendingSettings() {
+    if (!pendingSettings || typeof pendingSettings !== 'object') return;
+    for (const [key, value] of Object.entries(pendingSettings)) {
+      postToStage('setting', { key, value });
+    }
+  }
+
+  function replayToStage() {
+    injectNoCursor();
+    replayPendingSettings();
+    if (lastInit) {
+      postToStage('init', lastInit.payload);
+    }
+    if (paused) {
+      postToStage('tick', { time: lastTickTime, playing: false });
+    } else if (lastTick) {
+      postToStage('tick', lastTick.payload);
+    }
+  }
+
+  function loadStage(desc) {
+    if (!desc || typeof desc !== 'object') return;
+    pendingSettings = (desc.settings && typeof desc.settings === 'object')
+      ? { ...desc.settings }
+      : {};
+    frameReady = false;
+    clearTimeout(fallbackTimer);
+
+    if (!desc.user && desc.url) {
+      frame.removeAttribute('srcdoc');
+      frame.removeAttribute('sandbox');
+      frame.src = desc.url;
+    } else if (desc.user && desc.srcdoc) {
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.removeAttribute('src');
+      frame.srcdoc = desc.srcdoc;
+    }
+  }
+
+  frame.addEventListener('load', () => {
+    injectNoCursor();
+    clearTimeout(fallbackTimer);
+    fallbackTimer = setTimeout(() => {
+      if (!frameReady) {
+        frameReady = true;
+        replayToStage();
+      }
+    }, 320);
+  });
+
+  window.addEventListener('message', (e) => {
+    if (!frame || e.source !== frame.contentWindow) return;
+    const data = e.data;
+    if (!data || data.__c100 !== 1) return;
+    if (data.type === 'ready') {
+      clearTimeout(fallbackTimer);
+      frameReady = true;
+      replayToStage();
+    }
+  });
+
+  function handleStageMsg(msg) {
+    if (!msg || typeof msg !== 'object' || !msg.type) return;
+    if (msg.type === 'init') {
+      lastInit = msg;
+    } else if (msg.type === 'tick') {
+      lastTick = msg;
+      if (msg.payload && Number.isFinite(msg.payload.time)) {
+        lastTickTime = msg.payload.time;
+      }
+    } else if (msg.type === 'setting') {
+      if (msg.payload && typeof msg.payload.key === 'string') {
+        pendingSettings[msg.payload.key] = msg.payload.value;
+      }
+    }
+    if (paused) return;
+    if (frameReady) {
+      postToStage(msg.type, msg.payload);
+    }
+  }
+
+  function applyState(st) {
+    if (!st || typeof st !== 'object') return;
+    const wasPaused = paused;
+    paused = !!st.paused;
+    if (paused && !wasPaused && frameReady) {
+      postToStage('tick', { time: lastTickTime, playing: false });
+    } else if (!paused && wasPaused && frameReady) {
+      replayPendingSettings();
+      if (lastInit) postToStage('init', lastInit.payload);
+      if (lastTick) postToStage('tick', lastTick.payload);
+    }
+  }
+
+  if (api) {
+    api.onStageLoad(loadStage);
+    api.onStageMsg(handleStageMsg);
+    api.onState(applyState);
+    if (typeof api.getState === 'function') {
+      api.getState().then(applyState).catch(() => {});
+    }
+  }
+})();
+</script>
+</body>
+</html>

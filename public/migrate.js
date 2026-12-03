@@ -504,7 +504,81 @@ window.MIGRATE = (() => {
     return (2 * inter) / (A.size + B.size || 1);
   }
 
-  /** 单条打分：0..1。权重 歌名 .55 / 歌手 .30 / 时长 .15 */
+  const GENERIC_PAREN_RE = /^(live|dj|dj版|remix|explicit|clean|instrumental|伴奏|纯音乐|现场|现场版|完整版|高音质|无损|原版|正式版|single version|acoustic|acoustic version|radio edit|edit|ver\.?|version)$/i;
+
+  function artistTokens(s) {
+    return String(s || '')
+      .replace(/\b(feat|ft|featuring)\b\.?.*$/gi, '')
+      .split(/[\/,&、，]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter((x) => x.length >= 1);
+  }
+
+  /** 酷狗「推荐/搬运版本」识别：当原版下架（privilege=5）时，酷狗常以
+      「搬运号 - 原歌手 (真歌名)」或「搬运号 - 原歌手《真歌名》」形式保留可播音源。 */
+  function scoreKugouUgcAlt(src, cand) {
+    if (!cand || cand.source !== 'kugou' || cand.unplayable) return null;
+    const rawName = String(cand.name || '');
+    const parens = [];
+    const re = /[\(\（【《\[]([^\)\）】》\]]{1,80})[\)\）】》\]]/g;
+    let m;
+    while ((m = re.exec(rawName)) !== null) {
+      const inner = String(m[1] || '').trim();
+      if (inner && !GENERIC_PAREN_RE.test(inner)) parens.push(inner);
+    }
+    if (!parens.length) return null;
+
+    const srcTitle = normTitle(src.name);
+    if (!srcTitle) return null;
+    let bestNs = 0;
+    for (const p of parens) {
+      const np = normTitle(p);
+      if (!np) continue;
+      let sc = dice(srcTitle, np);
+      if (np === srcTitle) sc = 1;
+      else if (srcTitle.length >= 2 && np.length >= 2 && (np.includes(srcTitle) || srcTitle.includes(np))) {
+        sc = Math.max(sc, 0.85);
+      }
+      if (sc > bestNs) bestNs = sc;
+    }
+    if (bestNs < 0.78) return null;
+
+    /* 括号外的文本应包含源歌手名（原歌手常被写在曲名前半段，如「秃子2z、辉子 (老北京杀器)」） */
+    const outside = normTitle(rawName.replace(/[\(\（【《\[][^\)\）】》\]]*[\)\）】》\]]/g, ' '));
+    const outsideCombined = `${outside} ${String(cand.artists || '').toLowerCase()}`;
+    const srcArtists = artistTokens(src.artists);
+    let bestAs = 0;
+    if (srcArtists.length) {
+      for (const a of srcArtists) {
+        const na = normTitle(a);
+        if (!na) continue;
+        if (outsideCombined.includes(na)) { bestAs = Math.max(bestAs, 0.96); continue; }
+        const sc = dice(na, outside);
+        if (sc > bestAs) bestAs = sc;
+      }
+    } else {
+      bestAs = 0.5;
+    }
+    if (bestAs < 0.60) return null;
+
+    /* 搬运版常有几秒前后静音，时长放宽到 15 秒容差 */
+    let ds = 0.5;
+    if (src.duration > 0 && cand.duration > 0) {
+      ds = Math.max(0, 1 - Math.min(1, Math.abs(src.duration - cand.duration) / 15000));
+    }
+    if (src.duration > 0 && cand.duration > 0 && ds < 0.15) return null;
+
+    const total = Math.min(0.91, 0.52 * bestNs + 0.30 * bestAs + 0.13 * ds);
+    return {
+      total: +total.toFixed(3),
+      name: +bestNs.toFixed(3),
+      artist: +bestAs.toFixed(3),
+      dur: +ds.toFixed(3),
+      viaAlt: true,
+    };
+  }
+
+  /** 单条打分：0..1。权重 歌名 .55 / 歌手 .30 / 时长 .15；酷狗额外识别可播推荐版 */
   function score(src, cand) {
     const ns = dice(normTitle(src.name), normTitle(cand.name));
     const as = dice(mainArtist(src.artists), mainArtist(cand.artists));
@@ -514,15 +588,37 @@ window.MIGRATE = (() => {
       ds = Math.max(0, ds);
     } else ds = 0.5;                                                        // 缺时长时不给满分也不判死
     const total = 0.55 * ns + 0.30 * as + 0.15 * ds;
-    return { total: +total.toFixed(3), name: +ns.toFixed(3), artist: +as.toFixed(3), dur: +ds.toFixed(3) };
+    const base = {
+      total: +total.toFixed(3),
+      name: +ns.toFixed(3),
+      artist: +as.toFixed(3),
+      dur: +ds.toFixed(3),
+      viaAlt: false,
+      unplayable: !!cand.unplayable,
+    };
+    const alt = scoreKugouUgcAlt(src, cand);
+    if (alt && alt.total > base.total) {
+      return { ...alt, unplayable: false };
+    }
+    return base;
   }
 
-  /** 给一首源曲在候选里挑最好的三个 */
+  /** 给一首源曲在候选里挑最好的三个：可播版本始终优先于无音源（privilege=5）条目 */
   function best(src, cands) {
     return (cands || [])
       .map((c) => ({ cand: c, s: score(src, c) }))
-      .sort((a, b) => b.s.total - a.s.total)
-      .slice(0, 3);
+      .sort((a, b) => {
+        const aOk = !a.cand.unplayable && a.s.total >= 0.50;
+        const bOk = !b.cand.unplayable && b.s.total >= 0.50;
+        if (aOk !== bOk) return aOk ? -1 : 1;
+        /* 同为可播且分差很小（≤0.04）时，优先原版/非旧版权 */
+        if (Math.abs(b.s.total - a.s.total) <= 0.04 && !a.cand.unplayable && !b.cand.unplayable) {
+          if (!!a.cand.oldCpy !== !!b.cand.oldCpy) return a.cand.oldCpy ? 1 : -1;
+          if (!!a.cand.isOriginal !== !!b.cand.isOriginal) return a.cand.isOriginal ? -1 : 1;
+        }
+        return b.s.total - a.s.total;
+      })
+      .slice(0, 4);
   }
 
   /* 分档：≥0.86 自动加；0.50~0.86 一律进「待确认」让人自己看。
@@ -532,9 +628,10 @@ window.MIGRATE = (() => {
 
   /* ---------------- 目标搜索 / 写入 ---------------- */
   async function searchTarget(src, q, limit = 8) {
+    const reqLimit = src === 'kugou' ? Math.max(limit, 12) : limit;
     const url = src === 'netease'
-      ? `/api/search?s=${encodeURIComponent(q)}&limit=${limit}`
-      : `/api/${src}/search?s=${encodeURIComponent(q)}&limit=${limit}`;
+      ? `/api/search?s=${encodeURIComponent(q)}&limit=${reqLimit}`
+      : `/api/${src}/search?s=${encodeURIComponent(q)}&limit=${reqLimit}`;
     const d = await J(url);
     const arr = (d && (d.tracks || d.songs || d.result?.songs)) || [];
     return arr.map((t) => ({
@@ -545,6 +642,10 @@ window.MIGRATE = (() => {
       album: (t.al && t.al.name) || t.album?.name || t.album || '',
       duration: t.dt || t.duration || 0,
       source: src,
+      unplayable: !!t.unplayable,
+      privilege: Number(t.privilege) || 0,
+      oldCpy: !!t.oldCpy,
+      isOriginal: !!t.isOriginal,
       /* 写入要的目标平台定位字段（只增不改）：酷狗要 hash/专辑id/albumAudioId，
          QQ 要数字 songid；网易云仍然只用 id。 */
       hash: t.hash || '',
@@ -613,6 +714,7 @@ window.MIGRATE = (() => {
           listid: pid,
           picks: picks.map((p) => ({
             name: p.name,
+            artists: p.artists || '',
             hash: p.hash || (/^[0-9a-f]{32}$/i.test(String(p.id || '')) ? p.id : ''),
             albumIdNum: Number(p.albumIdNum) || 0,
             albumAudioId: Number(p.albumAudioId) || 0,
@@ -1167,10 +1269,14 @@ window.MIGRATE = (() => {
     el.className = `mig__row ${cls}`;
     el.dataset.status = r.status;
     const pct = r.conf != null ? Math.round(r.conf * 100) : 0;
-    const opts = (r.cands || []).map((c, i) =>
-      `<option value="${i}" ${r.pick && r.pick.id === c.cand.id ? 'selected' : ''}>${(c.s.total * 100).toFixed(0)}% · ${esc(c.cand.name)}${c.cand.artists ? ' — ' + esc(c.cand.artists) : ''}</option>`
-    ).join('');
-    const statusText = r.status === 'auto' ? '自动' : r.status === 'review' ? '待确认' : '未找到';
+    const opts = (r.cands || []).map((c, i) => {
+      const tag = c.cand.unplayable ? '[无音源] ' : (c.s && c.s.viaAlt ? '[可播推荐版] ' : '');
+      return `<option value="${i}" ${r.pick && r.pick.id === c.cand.id ? 'selected' : ''}>${tag}${(c.s.total * 100).toFixed(0)}% · ${esc(c.cand.name)}${c.cand.artists ? ' — ' + esc(c.cand.artists) : ''}</option>`;
+    }).join('');
+    const pickUnplayable = !!(r.pick && r.pick.unplayable);
+    const statusText = pickUnplayable
+      ? '无音源'
+      : (r.status === 'auto' ? '自动' : r.status === 'review' ? '待确认' : '未找到');
     el.innerHTML = `
       <div class="mig__row-src"><b>${esc(r.src.name)}</b><span>${esc(r.src.artists || '未知歌手')}</span></div>
       <div class="mig__row-pick">
@@ -1255,12 +1361,29 @@ window.MIGRATE = (() => {
           /* 还搜不到就用「去掉括号版本信息」的歌名再试 —— QQ 对 "想你就写信 (Live)"
              这种带括号的词直接回 0 条，换成 "想你就写信" 才有结果（实测）。 */
           if (!cands.length) cands = await searchTarget(target, normTitle(r.src.name) || r.src.name, 8);
-          const top = best(r.src, cands);
+          let top = best(r.src, cands);
+          /* 酷狗防「无音源」补搜：若第一轮搜出的最高分是无音源（privilege=5）或没找到可播版，
+             改用纯歌名再搜一次并合并去重，尽量捞出「可播推荐版」。 */
+          if (target === 'kugou' && (!top[0] || top[0].cand.unplayable || BAND(top[0].s.total) === 'miss')) {
+            const altQ = normTitle(r.src.name) || r.src.name;
+            if (altQ && altQ !== q) {
+              const more = await searchTarget(target, altQ, 12).catch(() => []);
+              if (more.length) {
+                const seen = new Set(cands.map((c) => String(c.hash || c.id || '').toLowerCase()));
+                for (const m of more) {
+                  const k = String(m.hash || m.id || '').toLowerCase();
+                  if (!seen.has(k)) { seen.add(k); cands.push(m); }
+                }
+                top = best(r.src, cands);
+              }
+            }
+          }
           r.cands = top;
           const b = top[0];
           if (b && BAND(b.s.total) !== 'miss') {
+            /* 无音源条目绝不静默标成「自动」写入：降进「待确认」由用户决定 */
             r.pick = b.cand;
-            r.status = BAND(b.s.total);
+            r.status = b.cand.unplayable ? 'review' : BAND(b.s.total);
             r.conf = b.s.total;
           } else {
             r.pick = null;

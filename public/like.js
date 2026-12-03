@@ -332,6 +332,13 @@
       next.insertAdjacentElement('afterend', makeButton('stage-like', 'snow__key snow__key--like'));
     }
 
+    /* 沉浸首页底部「播控」面板（#stage-song 在纯底部模式下隐藏）：
+       插在 .imm-play__tools 最前面（分隔线右侧、播放模式之前），和五平台红心共用同一套状态。 */
+    const immTools = document.querySelector('#imm-pop-play .imm-play__tools');
+    if (immTools && !document.getElementById('imm-play-like')) {
+      immTools.insertBefore(makeButton('imm-play-like', 'imm-play__ic imm-play__ic--like'), immTools.firstChild);
+    }
+
     /* /m 播放页的右簇还多一个队列键：窄屏放不下三颗 56px 圆钮，
        标记出来让 like.css 把红心改成浮在右簇上方（只动位置，不动原按钮）。 */
     if (document.getElementById('ntr-queue')) {

@@ -21,7 +21,7 @@ const API = (() => {
       method,
       headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
       body,
-      signal: timeout(20000),
+      signal: timeout(params && params.all ? 90000 : 20000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
@@ -37,7 +37,7 @@ const API = (() => {
     for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null) url.searchParams.set(k, v);
     let res;
     try {
-      res = await fetch(url, { signal: timeout(20000) });
+      res = await fetch(url, { signal: timeout(params && params.all ? 90000 : 20000) });
     } catch (e) {
       return { code: 0, ok: false, error: String(e.message) };
     }
@@ -218,7 +218,9 @@ const API = (() => {
       dirId ? { id, dirId } : { id },
       'GET'
     ),
+    qqPlaylistDetailAll: (id, dirId) => call('qq/playlist/detail', dirId ? { id, dirId, all: 1 } : { id, all: 1 }, 'GET'),
     qqLikedSongs: (limit = 100) => call('qq/user/liked-songs', { limit }, 'GET'),
+    qqLikedSongsAll: () => call('qq/user/liked-songs', { all: 1 }, 'GET'),
     qqUserPlaylists: () => call('qq/user/playlists', {}, 'GET'),
     qqDailySongs: () => call('qq/user/daily-songs', {}, 'GET'),
     /** 雷达推荐：匿名可用，未登录时当「每日推荐」的兜底 */
@@ -246,6 +248,7 @@ const API = (() => {
     /** 酷狗两版状态：evaluate 强制重算，platform 读 10 分钟缓存。
         版本由「最后成功登录」决定，VIP 只用于显示，不再自动选路。 */
     kugouPlatform: (force = true) => callSoft(force ? 'kugou/platform/evaluate' : 'kugou/platform'),
+    kugouSelectProfile: (profile) => callSoft('kugou/profile/select', { profile }),
     /** Spotify 骨架：PKCE 授权地址（没有 client_id 时服务端会回 { code:400, error } ） */
     srcLoginUrl: (src) => callSoft(`${src}/login/url`),
 
@@ -258,18 +261,21 @@ const API = (() => {
     qishuiUserPlaylists: (limit = 100) => call('qishui/user/playlists', { limit }, 'GET'),
     qishuiLikedIds: () => call('qishui/liked_songs', {}, 'GET'),
     qishuiPlaylistTracks: (id, limit = 50) => call('qishui/playlist/tracks', { id, limit }, 'GET'),
+    qishuiPlaylistTracksAll: (id) => call('qishui/playlist/tracks', { id, all: 1 }, 'GET'),
     /* 波点用 callSoft：边车起不来 / 老主服务还没重启时，服务端会回 502/404 +
        真实原因；这里不抛 HTTP 错，界面才能把 reason 原样显示出来。 */
     /* count 是列表里的 musicCount，只用于区分「真空歌单」和「source 传错回空」，
        不参与取曲目；服务端拿到 0 首时会据此返回可显示的 error。 */
     bodianPlaylistTracks: (id, limit = 50, source = 0, count = 0) => callSoft('bodian/playlist/tracks',
       source ? { id, limit, source, count } : { id, limit, count }),
+    bodianPlaylistTracksAll: (id, source = 0, count = 0) => callSoft('bodian/playlist/tracks', source ? { id, all: 1, source, count } : { id, all: 1, count }),
     /** 波点：推荐歌单 / 潮趣日推 / 私人 FM（匿名可用） */
     bodianRecommendations: () => callSoft('bodian/recommendations'),
     bodianDaily: (index = 0) => callSoft('bodian/ai/playlist', { index }),
     bodianPersonalFm: () => callSoft('bodian/personal/fm'),
     bodianUserPlaylists: () => callSoft('bodian/user/playlists'),
     bodianLikedSongs: () => callSoft('bodian/liked_songs'),
+    bodianLikedSongsAll: () => callSoft('bodian/liked_songs', { all: 1 }),
     kugouTopSongs: (type = 1) => call('kugou/top/songs', { type }, 'GET'),
     kugouDaily: () => call('kugou/everyday/recommend', {}, 'GET'),
     kugouTopPlaylists: (limit = 12) => call('kugou/top/playlists', { limit }, 'GET'),
@@ -283,6 +289,7 @@ const API = (() => {
     kugouUserPlaylists: () => call('kugou/user/playlists', {}, 'GET'),
     /** 酷狗「我喜欢」＝账号歌单里的系统歌单（collection_…_2_0）；服务端挑出来再翻曲目 */
     kugouLikedSongs: (limit = 100) => callSoft('kugou/liked/songs', { limit }),
+    kugouLikedSongsAll: () => callSoft('kugou/liked/songs', { all: 1 }),
 
     /* 酷我（services/kuwo-api/）：内容接口用 callSoft，边车没起来 / 主服务没重启时
        能把 { code:404|502, error } 原样显示出来，而不是一句 "HTTP 502"。 */
@@ -290,6 +297,7 @@ const API = (() => {
     kuwoRankTracks: (id, limit = 50) => callSoft('kuwo/rank/tracks', { id, limit }),
     kuwoRecommendPlaylists: (limit = 12) => callSoft('kuwo/recommend/playlists', { limit }),
     kuwoPlaylistTracks: (id, limit = 100) => callSoft('kuwo/playlist/tracks', { id, limit }),
+    kuwoPlaylistTracksAll: (id) => callSoft('kuwo/playlist/tracks', { id, all: 1 }),
     kuwoDaily: () => callSoft('kuwo/daily'),
     /** 酷我只有 Cookie 登录（没有扫码）：整段 Cookie 走 POST body */
     kuwoCookieLogin: (cookie) => postSoft('kuwo/login/cookie', { cookie }),
@@ -319,6 +327,16 @@ const API = (() => {
         if (q) params.quality = q;
         return call('kugou/song/url', params, 'GET');
       }
+      if (src === 'custom') {
+        const params = {
+          id: track.id,
+          name: track.name || '',
+          artist: track.artists || track.artist || '',
+          quality: q || eqQualityFor('netease') || 'exhigh',
+        };
+        if (track.customUrl) params.direct = track.customUrl;
+        return callSoft('custom/song/url', params);
+      }
       if (src === 'spotify') return call('spotify/song/url', { id: track.id }, 'GET');
       const params = { id: track.id };
       if (q) params.quality = q;
@@ -337,9 +355,21 @@ const API = (() => {
           duration: Number(track.duration) || 0,
         }, 'GET');
       }
+      if (src === 'custom') {
+        return callSoft('custom/lyric', {
+          id: track.lyricId || track.id,
+          name: track.name || '',
+          artist: track.artists || track.artist || '',
+        });
+      }
       if (src === 'spotify') return call('spotify/lyric', { id: track.id }, 'GET');
       return call(`${src}/lyric`, { id: track.id }, 'GET');
     },
+
+    /** 自定义 API 音源配置读写与连通测试 */
+    customConfig: () => callSoft('custom/config'),
+    customSave: (cfg) => postSoft('custom/config', cfg),
+    customTest: (cfg) => postSoft('custom/test', cfg),
 
     /** 所有非网易云音源的音频都走各自代理（服务端按源做域名白名单 + 转发 Range） */
     srcAudio: (src, u) => (u ? `/api/${src}/audio?url=${encodeURIComponent(u)}` : ''),

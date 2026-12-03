@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIZI Mini</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .mwin {
+    position: fixed;
+    left: 12px;
+    bottom: 12px;
+    width: 300px;
+  }
+
+  .snd-box {
+    position: relative;
+    width: 300px;
+    height: 92px;
+    background: rgba(252, 252, 254, 0.97);
+    color: #17171a;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgba(23, 23, 26, 0.12),
+      0 12px 30px -10px rgba(0, 0, 0, 0.34),
+      0 2px 6px rgba(0, 0, 0, 0.12);
+    transform-origin: 50% 100%;
+    will-change: height, border-radius, transform;
+  }
+
+  .snd-art {
+    position: absolute;
+    background-color: #e6e7ec;
+    background-image: linear-gradient(148deg, #dfe1e8, #f2f2f6);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-shadow: 0 0 0 1px rgba(23, 23, 26, 0.08);
+    transition: scale 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .snd-box:has(.snd-tap:active) .snd-art { scale: 0.96; }
+
+  .snd-say {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    pointer-events: none;
+  }
+  .snd-title {
+    color: #17171a;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .snd-by {
+    color: rgba(23, 23, 26, 0.56);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .snd-bar {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .snd-rail {
+    position: relative;
+    display: block;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(23, 23, 26, 0.12);
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .snd-box[data-open] .snd-rail { overflow: visible; }
+  .snd-box[data-open] .snd-rail::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: -8px; bottom: -8px;
+  }
+  .snd-run {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: #17171a;
+    pointer-events: none;
+  }
+  .snd-clock {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    line-height: 1;
+    color: rgba(23, 23, 26, 0.52);
+    pointer-events: none;
+  }
+
+  /* 拖动 & 点击一体热区（按住拖动搬窗口，轻点展开/收起变形） */
+  .snd-tap {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .snd-tap.is-dragging { cursor: grabbing; }
+
+  .snd-like {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(23, 23, 26, 0.48);
+    cursor: pointer;
+    transition: color 150ms ease, background 150ms ease, scale 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .snd-like:hover { color: #17171a; background: rgba(23, 23, 26, 0.06); }
+  .snd-like:active { scale: 0.94; }
+  .snd-like[data-on] { color: #17171a; }
+  .snd-like[data-on] svg { animation: snd-beat 340ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+  @keyframes snd-beat { 0% { scale: 1; } 38% { scale: 1.34; } 100% { scale: 1; } }
+
+  .snd-ops {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    translate: -50% -50%;
+  }
+  .snd-op {
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(23, 23, 26, 0.72);
+    cursor: pointer;
+    overflow: hidden;
+    transition: color 150ms ease, background 150ms ease, scale 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .snd-op:hover { color: #17171a; background: rgba(23, 23, 26, 0.07); }
+  .snd-op:active { scale: 0.94; }
+  .snd-op[data-lead] { background: #17171a; color: #ffffff; }
+  .snd-op[data-lead]:hover { background: #17171a; opacity: 0.88; }
+
+  /* 左下回到主窗 / 右下关闭小窗（仅展开态渐入） */
+  .snd-corner {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(23, 23, 26, 0.44);
+    cursor: pointer;
+    translate: 0 -50%;
+    transition: color 150ms ease, background 150ms ease;
+  }
+  .snd-corner:hover { color: #17171a; background: rgba(23, 23, 26, 0.07); }
+  .snd-corner--l { left: 12px; }
+  .snd-corner--r { right: 12px; }
+  .snd-corner--r:hover { color: #c93238; background: rgba(229, 72, 77, 0.10); }
+</style>
+</head>
+<body>
+<div class="mwin">
+  <div class="snd-box" id="box">
+    <span class="snd-art" id="art" aria-hidden="true"></span>
+    <span class="snd-say" id="say">
+      <span class="snd-title" id="title">LIZI</span>
+      <span class="snd-by" id="by">等待播放</span>
+    </span>
+    <span class="snd-bar" id="bar">
+      <span class="snd-rail" id="rail" role="slider" aria-label="播放进度">
+        <span class="snd-run" id="run"></span>
+      </span>
+      <span class="snd-clock" id="clock">
+        <span id="cur">0:00</span>
+        <span id="rem">−0:00</span>
+      </span>
+    </span>
+    <button type="button" class="snd-tap" id="tap" aria-expanded="false" aria-label="展开或拖动迷你播放窗" title="点击展开 / 按住拖动"></button>
+    <button type="button" class="snd-like" id="like" aria-label="喜欢" tabindex="-1">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+      </svg>
+    </button>
+    <button type="button" class="snd-corner snd-corner--l" id="restore" title="返回 LIZI 主窗口" aria-label="返回主窗口" tabindex="-1">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+      </svg>
+    </button>
+    <button type="button" class="snd-corner snd-corner--r" id="close" title="关闭迷你窗" aria-label="关闭迷你窗" tabindex="-1">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6 6 18"/>
+      </svg>
+    </button>
+    <span class="snd-ops" id="ops">
+      <button type="button" class="snd-op" id="prev" aria-label="上一首" title="上一首">
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/>
+        </svg>
+      </button>
+      <button type="button" class="snd-op" id="play" data-lead aria-label="播放" title="播放 / 暂停">
+        <svg id="mark" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path id="mark-l"/><path id="mark-r"/>
+        </svg>
+      </button>
+      <button type="button" class="snd-op" id="next" aria-label="下一首" title="下一首">
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>
+        </svg>
+      </button>
+    </span>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const api = window.__desktop && window.__desktop.miniPlayer;
+  const W = 300, SHUT = 92, PAD = 12, ART_S = [48, 72], CORNER = 16;
+  const ART_R = [(CORNER * ART_S[0]) / ART_S[1], CORNER];
+  const BOX_R = [ART_R[0] + PAD, ART_R[1] + PAD];
+  const RAIL_GAP = 22, CLOCK_GAP = 8, OPS_GAP = 16, RAIL_H = 3, CLOCK_H = 12, LEAD = 52;
+  const RAIL_Y = PAD + ART_S[1] + RAIL_GAP;
+  const OPS_Y = RAIL_Y + RAIL_H + CLOCK_GAP + CLOCK_H + OPS_GAP + LEAD / 2;
+  const OPEN = Math.round(OPS_Y + LEAD / 2 + PAD);
+  const SHUT_ROW = 28 + 6 + 36 + 6 + 28;
+  const LIKE = 34;
+  const BASE_DUR = 440;
+
+  const PAUSE_L = [6, 4, 10, 4, 10, 20, 6, 20];
+  const PLAY_L = [6.5, 4, 13.25, 8, 13.25, 16, 6.5, 20];
+  const PAUSE_R = [14, 4, 18, 4, 18, 20, 14, 20];
+  const PLAY_R = [13.25, 8, 20, 12, 20, 12, 13.25, 16];
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const QUART = (t) => 1 - Math.pow(1 - t, 4);
+  const SWING = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const fmtClock = (sec) => {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const quadPath = (a, b, t) => {
+    let d = '';
+    for (let i = 0; i < 8; i += 2) {
+      d += `${i ? 'L' : 'M'}${mix(a[i], b[i], t).toFixed(2)} ${mix(a[i + 1], b[i + 1], t).toFixed(2)}`;
+    }
+    return d + 'Z';
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const box = $('box'), artEl = $('art'), sayEl = $('say'), titleEl = $('title'), byEl = $('by');
+  const barEl = $('bar'), railEl = $('rail'), runEl = $('run'), clockEl = $('clock'), curEl = $('cur'), remEl = $('rem');
+  const tapBtn = $('tap'), likeBtn = $('like'), likeSvg = likeBtn.querySelector('svg');
+  const restoreBtn = $('restore'), closeBtn = $('close'), opsEl = $('ops');
+  const prevBtn = $('prev'), prevSvg = prevBtn.querySelector('svg');
+  const playBtn = $('play'), markSvg = $('mark'), markL = $('mark-l'), markR = $('mark-r');
+  const nextBtn = $('next'), nextSvg = nextBtn.querySelector('svg');
+
+  let isOpen = false, p = 0, u = 0, morphRaf = 0;
+  let isPlaying = false, markT = 1, markRaf = 0;
+  let durSec = 0, curSec = 0, seeking = false, lastCover = '';
+  let drag = null;
+  let isLocked = true;
+
+  /* 固定 324×232 透明窗的实时命中检测：卡片外透明区域点击穿透，绝不 setBounds 改窗口尺寸 */
+  const HIT_PAD = 4;
+  let lastHit = false;
+  let lastPtr = null;
+
+  function setHit(hit) {
+    const next = !!hit;
+    if (next === lastHit) return;
+    lastHit = next;
+    if (api && typeof api.setHit === 'function') api.setHit(next);
+  }
+
+  function isPointInBox(x, y) {
+    const r = box.getBoundingClientRect();
+    return (
+      x >= r.left - HIT_PAD &&
+      x <= r.right + HIT_PAD &&
+      y >= r.top - HIT_PAD &&
+      y <= r.bottom + HIT_PAD
+    );
+  }
+
+  function syncHitFromPointer(x, y) {
+    if (drag || seeking) { setHit(true); return; }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) { setHit(false); return; }
+    setHit(isPointInBox(x, y));
+  }
+
+  const onTrackPointer = (e) => {
+    lastPtr = { x: e.clientX, y: e.clientY };
+    syncHitFromPointer(e.clientX, e.clientY);
+  };
+  window.addEventListener('pointermove', onTrackPointer, { passive: true });
+  window.addEventListener('mousemove', onTrackPointer, { passive: true });
+  box.addEventListener('pointerenter', () => setHit(true));
+  document.addEventListener('mouseleave', () => {
+    lastPtr = null;
+    if (!drag && !seeking) setHit(false);
+  });
+
+  function paintGeometry() {
+    const artSize = mix(ART_S[0], ART_S[1], p);
+    const h = mix(SHUT, OPEN, p);
+    const swell = Math.sin(Math.PI * Math.pow(clamp(u, 0, 1), 1.5));
+    const zoom = isOpen ? 1 : 1 - 0.035 * swell;
+    const side = mix(28, 38, p), lead = mix(36, LEAD, p), gap = mix(6, 16, p);
+    const opsX = mix(W - PAD - SHUT_ROW / 2, W / 2, p);
+    const opsY = mix(PAD + ART_S[0] / 2, OPS_Y, p);
+    const late = clamp((p - 0.6) / 0.4, 0, 1);
+
+    box.style.height = h.toFixed(2) + 'px';
+    box.style.borderRadius = mix(BOX_R[0], BOX_R[1], p).toFixed(2) + 'px';
+    box.style.transform = zoom === 1 ? '' : `scale(${zoom.toFixed(4)})`;
+
+    artEl.style.left = PAD + 'px';
+    artEl.style.top = PAD + 'px';
+    artEl.style.width = artSize.toFixed(2) + 'px';
+    artEl.style.height = artSize.toFixed(2) + 'px';
+    artEl.style.borderRadius = mix(ART_R[0], ART_R[1], p).toFixed(2) + 'px';
+
+    sayEl.style.left = mix(PAD + ART_S[0] + 12, PAD + ART_S[1] + 12, p).toFixed(2) + 'px';
+    sayEl.style.top = PAD + 'px';
+    sayEl.style.height = artSize.toFixed(2) + 'px';
+    sayEl.style.width = mix(
+      W - PAD - SHUT_ROW - 8 - (PAD + ART_S[0] + 12),
+      W - PAD - (PAD + ART_S[1] + 12) - (LIKE + 10),
+      p,
+    ).toFixed(2) + 'px';
+    titleEl.style.fontSize = mix(14.5, 16.5, p).toFixed(2) + 'px';
+    byEl.style.fontSize = mix(12.5, 13.5, p).toFixed(2) + 'px';
+
+    barEl.style.top = mix(SHUT - PAD - RAIL_H, RAIL_Y, p).toFixed(2) + 'px';
+    barEl.style.left = PAD + 'px';
+    barEl.style.width = (W - PAD * 2) + 'px';
+    barEl.style.pointerEvents = late > 0.8 ? 'auto' : 'none';
+    clockEl.style.opacity = late.toFixed(3);
+
+    tapBtn.style.left = mix(0, PAD, p).toFixed(2) + 'px';
+    tapBtn.style.top = mix(0, PAD, p).toFixed(2) + 'px';
+    tapBtn.style.width = mix(W, W - PAD * 2, p).toFixed(2) + 'px';
+    tapBtn.style.height = mix(SHUT, ART_S[1], p).toFixed(2) + 'px';
+    tapBtn.style.borderRadius = mix(BOX_R[0], ART_R[1], p).toFixed(2) + 'px';
+
+    likeBtn.style.left = (W - PAD - LIKE - 2) + 'px';
+    likeBtn.style.top = PAD + 'px';
+    likeBtn.style.width = LIKE + 'px';
+    likeBtn.style.height = LIKE + 'px';
+    likeBtn.style.opacity = late.toFixed(3);
+    likeBtn.style.pointerEvents = late > 0.9 ? 'auto' : 'none';
+    likeBtn.tabIndex = isOpen ? 0 : -1;
+
+    restoreBtn.style.top = opsY.toFixed(2) + 'px';
+    restoreBtn.style.opacity = late.toFixed(3);
+    restoreBtn.style.pointerEvents = late > 0.9 ? 'auto' : 'none';
+    restoreBtn.tabIndex = isOpen ? 0 : -1;
+
+    closeBtn.style.top = opsY.toFixed(2) + 'px';
+    closeBtn.style.opacity = late.toFixed(3);
+    closeBtn.style.pointerEvents = late > 0.9 ? 'auto' : 'none';
+    closeBtn.tabIndex = isOpen ? 0 : -1;
+
+    opsEl.style.left = opsX.toFixed(2) + 'px';
+    opsEl.style.top = opsY.toFixed(2) + 'px';
+    opsEl.style.gap = gap.toFixed(2) + 'px';
+
+    prevBtn.style.width = side.toFixed(2) + 'px';
+    prevBtn.style.height = side.toFixed(2) + 'px';
+    nextBtn.style.width = side.toFixed(2) + 'px';
+    nextBtn.style.height = side.toFixed(2) + 'px';
+    playBtn.style.width = lead.toFixed(2) + 'px';
+    playBtn.style.height = lead.toFixed(2) + 'px';
+
+    const skipSz = mix(15, 18, p).toFixed(2);
+    prevSvg.setAttribute('width', skipSz); prevSvg.setAttribute('height', skipSz);
+    nextSvg.setAttribute('width', skipSz); nextSvg.setAttribute('height', skipSz);
+    const markSz = mix(15, 20, p).toFixed(2);
+    markSvg.setAttribute('width', markSz); markSvg.setAttribute('height', markSz);
+  }
+
+  function paintMark() {
+    const t = clamp(markT, 0, 1);
+    const goo = Math.sin(t * Math.PI);
+    const pull = 1.6 * goo;
+    const tip = (isPlaying ? -9 : 9) * goo;
+    markSvg.style.transformOrigin = '50% 50%';
+    markSvg.style.transform = `rotate(${tip.toFixed(2)}deg) scale(${(1 - 0.13 * goo).toFixed(4)}, ${(1 + 0.11 * goo).toFixed(4)})`;
+    markL.setAttribute('d', quadPath(PAUSE_L, PLAY_L, t));
+    markL.setAttribute('transform', `translate(${pull.toFixed(2)} 0)`);
+    markR.setAttribute('d', quadPath(PAUSE_R, PLAY_R, t));
+    markR.setAttribute('transform', `translate(${(-pull).toFixed(2)} 0)`);
+  }
+
+  function animateMorph(wantOpen) {
+    isOpen = !!wantOpen;
+    if (isOpen) {
+      box.setAttribute('data-open', '');
+    } else {
+      box.removeAttribute('data-open');
+    }
+    if (api) api.setExpanded(isOpen);
+    tapBtn.setAttribute('aria-expanded', String(isOpen));
+    if (morphRaf) { cancelAnimationFrame(morphRaf); morphRaf = 0; }
+    const target = isOpen ? 1 : 0;
+    const fromP = p, fromU = u, t0 = performance.now();
+    const step = (now) => {
+      const raw = clamp((now - t0) / BASE_DUR, 0, 1);
+      p = fromP + (target - fromP) * QUART(raw);
+      u = fromU + (target - fromU) * raw;
+      paintGeometry();
+      if (raw < 1) {
+        morphRaf = requestAnimationFrame(step);
+      } else {
+        morphRaf = 0;
+        if (lastPtr) syncHitFromPointer(lastPtr.x, lastPtr.y);
+      }
+    };
+    morphRaf = requestAnimationFrame(step);
+  }
+
+  function animateMark(playing) {
+    isPlaying = !!playing;
+    playBtn.setAttribute('aria-label', isPlaying ? '暂停' : '播放');
+    const target = isPlaying ? 0 : 1;
+    if (markRaf) { cancelAnimationFrame(markRaf); markRaf = 0; }
+    const from = markT;
+    if (Math.abs(from - target) < 0.001) { paintMark(); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const raw = clamp((now - t0) / 300, 0, 1);
+      markT = from + (target - from) * SWING(raw);
+      paintMark();
+      markRaf = raw < 1 ? requestAnimationFrame(step) : 0;
+    };
+    markRaf = requestAnimationFrame(step);
+  }
+
+  /* 轻点展开/收起，按住拖动(>5px)平滑移动独立浮窗 */
+  tapBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    setHit(true);
+    try { tapBtn.setPointerCapture(e.pointerId); } catch {}
+    drag = { sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, moved: false };
+  });
+  tapBtn.addEventListener('pointermove', (e) => {
+    if (!drag || isLocked) return;
+    const dx = e.screenX - drag.lx, dy = e.screenY - drag.ly;
+    if (!drag.moved && Math.hypot(e.screenX - drag.sx, e.screenY - drag.sy) > 5) {
+      drag.moved = true;
+      tapBtn.classList.add('is-dragging');
+    }
+    if (drag.moved && (dx || dy)) {
+      drag.lx = e.screenX;
+      drag.ly = e.screenY;
+      if (api) api.moveBy(dx, dy);
+    }
+  });
+  const finishTapDrag = (e) => {
+    if (!drag) return;
+    const wasMoved = drag.moved;
+    drag = null;
+    tapBtn.classList.remove('is-dragging');
+    try { tapBtn.releasePointerCapture(e.pointerId); } catch {}
+    if (!wasMoved) animateMorph(!isOpen);
+    lastPtr = { x: e.clientX, y: e.clientY };
+    syncHitFromPointer(e.clientX, e.clientY);
+  };
+  tapBtn.addEventListener('pointerup', finishTapDrag);
+  tapBtn.addEventListener('pointercancel', () => {
+    drag = null;
+    tapBtn.classList.remove('is-dragging');
+    if (lastPtr) syncHitFromPointer(lastPtr.x, lastPtr.y);
+    else setHit(false);
+  });
+
+  prevBtn.addEventListener('click', () => api && api.action('prev'));
+  playBtn.addEventListener('click', () => api && api.action('toggle'));
+  nextBtn.addEventListener('click', () => api && api.action('next'));
+  likeBtn.addEventListener('click', () => api && api.action('like'));
+  restoreBtn.addEventListener('click', () => api && api.action('restoreMain'));
+  closeBtn.addEventListener('click', () => api && api.action('close'));
+
+  /* 进度条拖动 */
+  const seekAt = (clientX) => {
+    if (!durSec) return;
+    const r = railEl.getBoundingClientRect();
+    if (!r.width) return;
+    const ratio = clamp((clientX - r.left) / r.width, 0, 1);
+    curSec = ratio * durSec;
+    runEl.style.width = (ratio * 100).toFixed(2) + '%';
+    curEl.textContent = fmtClock(curSec);
+    remEl.textContent = '−' + fmtClock(Math.max(0, durSec - curSec));
+    if (api) api.action({ type: 'seek', time: curSec });
+  };
+  railEl.addEventListener('pointerdown', (e) => {
+    if (!isOpen) return;
+    e.stopPropagation();
+    seeking = true;
+    setHit(true);
+    try { railEl.setPointerCapture(e.pointerId); } catch {}
+    seekAt(e.clientX);
+  });
+  railEl.addEventListener('pointermove', (e) => { if (seeking) seekAt(e.clientX); });
+  const endSeek = (e) => {
+    if (!seeking) return;
+    seeking = false;
+    try { railEl.releasePointerCapture(e.pointerId); } catch {}
+    if (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+      lastPtr = { x: e.clientX, y: e.clientY };
+      syncHitFromPointer(e.clientX, e.clientY);
+    } else if (lastPtr) {
+      syncHitFromPointer(lastPtr.x, lastPtr.y);
+    } else {
+      setHit(false);
+    }
+  };
+  railEl.addEventListener('pointerup', endSeek);
+  railEl.addEventListener('pointercancel', endSeek);
+
+  window.addEventListener('blur', () => {
+    if (isOpen) animateMorph(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isOpen) animateMorph(false);
+  });
+
+  if (api && typeof api.onSync === 'function') {
+    api.onSync((st) => {
+      if (!st) return;
+      titleEl.textContent = st.title || 'LIZI';
+      byEl.textContent = st.artist || (st.hasTrack ? 'LIZI' : '等待播放');
+      const cov = st.cover || '/site/img/00-logo.png';
+      if (cov !== lastCover) {
+        lastCover = cov;
+        artEl.style.backgroundImage = `url("${String(cov).replace(/"/g, '\\"')}")`;
+      }
+      if (Boolean(st.playing) !== isPlaying) animateMark(!!st.playing);
+      if (st.liked) {
+        likeBtn.setAttribute('data-on', '');
+        likeSvg.setAttribute('fill', 'currentColor');
+      } else {
+        likeBtn.removeAttribute('data-on');
+        likeSvg.setAttribute('fill', 'none');
+      }
+      if (!seeking) {
+        durSec = Number(st.duration) || 0;
+        curSec = Number(st.currentTime) || 0;
+        const pct = durSec > 0 ? clamp((curSec / durSec) * 100, 0, 100) : 0;
+        runEl.style.width = pct.toFixed(2) + '%';
+        curEl.textContent = fmtClock(curSec);
+        remEl.textContent = '−' + fmtClock(Math.max(0, durSec - curSec));
+      }
+    });
+  }
+  /* 右键唤起原生功能菜单（锁定位置 / 置顶 / 常驻 / 四角吸附 / 透明度 / 返回主窗 / 关闭） */
+  box.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (api && typeof api.showContextMenu === 'function') {
+      api.showContextMenu();
+    }
+  });
+
+  if (api && typeof api.onState === 'function') {
+    api.onState((st) => {
+      if (!st) return;
+      isLocked = !!st.locked;
+      tapBtn.title = isLocked
+        ? '点击展开（位置已锁定 · 右键菜单可解锁）'
+        : '点击展开 / 按住拖动（右键更多功能）';
+    });
+  }
+  if (api && typeof api.getState === 'function') {
+    api.getState().then((st) => {
+      if (!st) return;
+      isLocked = !!st.locked;
+      tapBtn.title = isLocked
+        ? '点击展开（位置已锁定 · 右键菜单可解锁）'
+        : '点击展开 / 按住拖动（右键更多功能）';
+    }).catch(() => {});
+  }
+
+  if (api && typeof api.onCollapse === 'function') {
+    api.onCollapse(() => {
+      if (morphRaf) { cancelAnimationFrame(morphRaf); morphRaf = 0; }
+      isOpen = false; p = 0; u = 0;
+      lastPtr = null;
+      lastHit = false;
+      box.removeAttribute('data-open');
+      paintGeometry();
+    });
+  }
+
+  paintGeometry();
+  paintMark();
+})();
+</script>
+</body>
+</html>

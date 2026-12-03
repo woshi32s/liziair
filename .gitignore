@@ -51,5 +51,9 @@ stage-mvp/
 public/dev/reports/
 public/dev/.chk693/
 
-# 内部文档 / 交接 / 提示词：只在本机留档，不公开
+# 内部文档 / 交接 / 提示词 / 内部脚手架：只在本机留档，不公开
 docs/
+scripts/stage-factory/
+**/AGENT_PROMPTS.md
+**/verify-*.mjs
+services/*/.log*

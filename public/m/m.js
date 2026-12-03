@@ -298,7 +298,10 @@
 
   function openLocalPage() {
     /* 和桌面同一个视图：app.js 里监听这条事件 → Pages.openLocal()（压栈，返回键能回大厅）。
-       m.js 与 app.js 同页加载，但 app.js 的 Pages 在 IIFE 里，不往外挂全局。 */
+       m.js 与 app.js 同页加载，但 app.js 的 Pages 在 IIFE 里，不往外挂全局。
+       2026-11-24：设置 → 平台管理 → 自定义音源 的「管理本地音乐」按钮已直接派发
+       同一个 lizi:open-local（绑定在 m/index.html 末尾），当前 /m/ 主页面不再加载
+       这份 legacy m.js；函数保留给 index.legacy.html，别删。 */
     document.dispatchEvent(new CustomEvent('lizi:open-local'));
   }
 

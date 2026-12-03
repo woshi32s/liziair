@@ -108,14 +108,19 @@
     return !!(p.hash && (DEFAULT_HASH.has(p.hash) || DEFAULT_ID.has(p.id)));
   }
 
-  /* 各边车字段名不完全一样：uid / userId / uin；昵称头像有的还会套一层 profile */
+  /* 各边车字段名不完全一样：uid / userId / uin；昵称头像有的还会套一层 profile。
+     vip 保留三态（true / false / null=未知），绝不把接口未提供的字段强转成 false 误报无 VIP。 */
   function normStatus(s) {
     const p = (s && s.profile) || {};
+    let vip = null;
+    if (s && (s.vip === true || p.vip === true || Number(p.vipType) > 0)) vip = true;
+    else if (s && (s.vip === false || p.vip === false)) vip = false;
     return {
-      nickname: s.nickname || p.nickname || '',
-      avatar: s.avatar || p.avatar || '',
-      uid: s.uid || s.userId || s.uin || p.userId || s.id || '',
-      vip: !!(s.vip || p.vipType),
+      nickname: (s && s.nickname) || p.nickname || '',
+      avatar: (s && s.avatar) || p.avatar || '',
+      uid: (s && (s.uid || s.userId || s.uin || s.id)) || p.userId || '',
+      vip,
+      vipLabel: (s && typeof s.vipLabel === 'string') ? s.vipLabel : '',
     };
   }
 
@@ -138,7 +143,11 @@
       if (cfg.id !== 'kugou') return n.vip;
       const active = (s && (s.activeProfile || s.platform)) === 'lite' ? 'lite' : 'normal';
       const cur = s && s[active];
-      return cur ? !!cur.vip : !!n.vip;
+      if (cur && cur.vip === true) return true;
+      if (n.vip === true) return true;
+      if (cur && cur.vip === false && n.vip !== null) return false;
+      if (cur && cur.vip === false && n.vip === false) return false;
+      return null;
     };
     return {
       id: cfg.id,
@@ -204,7 +213,7 @@
           key: String(p.userId || ''),
           nickname: p.nickname || '',
           avatar: p.avatar || '',
-          vip: !!p.vipType,
+          vip: !!(p.vip || Number(p.vipType) > 0),
         };
       },
       async detail(key) {
@@ -223,7 +232,7 @@
           bannerFallback: 'gradient',
           bannerHash: bgParts(rawBg).hash,     // 验收/排查用，渲染不读它
           level: d.level || 0,
-          vip: !!p.vipType,
+          vip: !!(p.vip || Number(p.vipType) > 0),
           stats: [
             { n: p.playlistCount, label: '歌单' },
             { n: p.follows, label: '关注' },

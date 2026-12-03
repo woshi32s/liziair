@@ -1,27 +1,15 @@
 /**
- * eq-ui.js —— 音效面板的 DOM 与画布（用 EqEngine 的音频能力）
+ * eq-ui.js —— 音质与均衡器面板（沿用 LIZI 原版浅色极简 UI 语言）
  *
- * 两个入口共用**同一个 DOM 根节点**：整页（#view-audio 里的 #eq-host-page）
- * 和播放页半页覆盖（#eq-sheet 里的 #eq-host-sheet）。切换入口时只是把
- * 根节点 append 到另一个宿主里 —— 滑杆位置、画布状态、选中节点全都不丢，
- * 不存在"两份界面互相打架"。
- *
- * 高级模式按专业图形 EQ 的交互做：
- *   拖节点 = 频率 + 增益 / 滚轮或 Shift+拖 = Q / 双击 = 旁通
- *   右键 = 切类型（Bell / Low Shelf / High Shelf / Low Pass / High Pass / Notch）
- *   方向键 = 微调（1 Hz / 0.1 dB，按住 Shift ×10）
- * 曲线一律用 `getFrequencyResponse()` 取真响应来画（见 eq-engine.js），
- * 不自己另写一套传递函数 —— 否则会"看着对、听着不对"。
- *
- * 造型：近黑面板、1px hairline 网格、右侧 dB 刻度、琥珀曲线。
- * 没有阴影、没有渐变、没有发光，圆角最大 4px。
+ * 两个入口共用同一个 DOM 根节点：整页（#view-audio 里的 #eq-host-page）
+ * 和播放页半页抽屉（#eq-sheet 里的 #eq-host-sheet）。切换入口时把根节点
+ * 搬进另一个宿主，滑杆位置、画布状态、选中节点全都不丢。
  */
 const EqUI = (() => {
   const CSS_HREF = (document.currentScript && document.currentScript.src)
     ? new URL('./eq.css', document.currentScript.src).href
     : '/audio/eq.css';
 
-  /* ---- 样式自注入（和 public/lab/dj.css 一样的做法：按需、只注入一次） ---- */
   (function injectCss() {
     if (document.querySelector('link[data-eq-css]')) return;
     const l = document.createElement('link');
@@ -34,18 +22,27 @@ const EqUI = (() => {
   const $ = (sel, root = document) => root.querySelector(sel);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const fmtHz = (f) => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + 'k' : Math.round(f));
-  const fmtDb = (d) => (d > 0 ? '+' : '') + d.toFixed(1);
+  const fmtDb = (d) => (Math.abs(d) < 0.05 ? '0.0' : (d > 0 ? '+' : '') + d.toFixed(1));
 
   let root = null, sheet = null, sheetOpen = false;
   let mode = 'simple';
-  /* 音质区当前在编辑哪个平台的档位。只在 mount() 时按当前曲目重置；
-     面板开着时用户切了 tab 就保持，不因换歌自动跳。 */
   let activePlatform = 'netease';
-  let selected = 3;                  // 高级模式选中的节点（默认 1kHz 那段）
+  let selected = 3;
   let hovered = -1;
   let drag = null;
   let curveCache = null, curveDirty = true;
   let labelBox = null;
+  let dirtyQuality = false;
+
+  /* 简洁的一句话平台提示：不再堆整张支持表 */
+  const QUALITY_NOTES = {
+    netease: '高档位无权限时自动降级为可播整曲，不再掉试听。',
+    qq: '无损 / 高品无权限时自动回落至可播整曲；仅 VIP 专享曲为试听。',
+    kugou: 'FLAC / 320 无权限时自动回落至可播整曲。',
+    qishui: '按当前账号权限匹配最佳音质。',
+    bodian: '高档位不可用时自动降级为可播整曲。',
+    kuwo: '高档位不可用时自动降级至可用通道。',
+  };
 
   /* ================================================================== *
    * 构建（只跑一次）
@@ -55,148 +52,70 @@ const EqUI = (() => {
     box.className = 'eqx';
     box.innerHTML = `
       <header class="eqx__head">
-        <h2 class="eqx__title">音效</h2>
-        <p class="eqx__sub">7 段均衡器 · 10 套预设 · 高级曲线编辑器（深色专业界面）</p>
+        <h2 class="eqx__title">音质与音效</h2>
       </header>
 
-      <section class="eqx__sec" aria-labelledby="eq-h-quality">
+      <section class="eqx__sec eqx__sec--quality" aria-labelledby="eq-h-quality">
         <div class="eqx__row">
           <h3 class="eqx__h" id="eq-h-quality">音质</h3>
-          <span class="eqx__actual" id="eq-actual">—</span>
+          <span class="eqx__actual" id="eq-actual">未播放</span>
+          <button class="eqx__pillbtn" id="eq-reload" type="button">应用到当前曲</button>
         </div>
-        <div class="eqx__plat-tabs" id="eq-plat" role="group" aria-label="平台"></div>
-        <div class="eqx__chips" id="eq-quality" role="group" aria-label="音质"></div>
-        <p class="eqx__plathint" id="eq-plathint"></p>
-
-        <div class="eqx__plat">
-          <div class="eqx__plat-h">
-            <span class="eqx__plat-t">平台支持</span>
-            <span class="eqx__plat-lg">各平台档位名不同，按平台分别设置</span>
-          </div>
-          <div class="eqx__ptable-wrap">
-            <table class="eqx__ptable" aria-label="各平台支持的音质档位">
-              <thead>
-                <tr>
-                  <th scope="col">平台</th>
-                  <th scope="col">可选档位</th>
-                  <th scope="col">说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">网易云</th>
-                  <td class="eqx__tiers">标准 128 · 较高 192 · 极高 320 · 无损 FLAC · Hi-Res 24/96</td>
-                  <td class="eqx__pdesc">无损 / Hi-Res 需会员</td>
-                </tr>
-                <tr>
-                  <th scope="row">QQ 音乐</th>
-                  <td class="eqx__tiers">标准 128 · HQ 320 · SQ 无损</td>
-                  <td class="eqx__pdesc">实际档位由 QQ 账号/会员决定</td>
-                </tr>
-                <tr>
-                  <th scope="row">酷狗</th>
-                  <td class="eqx__tiers">128 · 320 · FLAC</td>
-                  <td class="eqx__pdesc">FLAC 看账号权限</td>
-                </tr>
-                <tr>
-                  <th scope="row">汽水</th>
-                  <td class="eqx__tiers">standard · high · lossless · hires</td>
-                  <td class="eqx__pdesc">会员也只有 30 秒（取流限制，与档位无关）</td>
-                </tr>
-                <tr>
-                  <th scope="row">波点</th>
-                  <td class="eqx__tiers">standard · high · lossless · hires</td>
-                  <td class="eqx__pdesc">视账号权限</td>
-                </tr>
-                <tr>
-                  <th scope="row">酷我</th>
-                  <td class="eqx__tiers">128 · 320 · FLAC</td>
-                  <td class="eqx__pdesc">回退 web 通道时只有 mp3</td>
-                </tr>
-                <tr>
-                  <th scope="row">本地文件</th>
-                  <td class="eqx__tiers">跟随文件本身</td>
-                  <td class="eqx__pdesc">没有平台档位</td>
-                </tr>
-                <tr>
-                  <th scope="row">Spotify</th>
-                  <td class="eqx__tiers">—</td>
-                  <td class="eqx__pdesc">无音频直链，不参与音质档位</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="eqx__plat-foot">每个平台的档位独立保存，播放该平台曲目时生效。</p>
-        </div>
-
-        <div class="eqx__row eqx__row--end">
-          <p class="eqx__note" id="eq-qnote"></p>
-          <button class="eqx__btn" id="eq-reload" type="button">用当前音质重载当前曲</button>
-        </div>
+        <div class="eqx__plat-tabs" id="eq-plat" role="tablist" aria-label="平台"></div>
+        <div class="eqx__chips" id="eq-quality" role="group" aria-label="音质档位"></div>
+        <p class="eqx__note" id="eq-qnote"></p>
       </section>
 
-      <section class="eqx__sec" aria-labelledby="eq-h-eq">
+      <section class="eqx__sec eqx__sec--eq" aria-labelledby="eq-h-eq">
         <div class="eqx__row eqx__row--eq">
-          <h3 class="eqx__h" id="eq-h-eq">均衡器</h3>
-          <button class="eqx__sw" id="eq-on" type="button" role="switch" aria-checked="true" aria-label="均衡器总开关"><i></i></button>
-          <span class="eqx__state" id="eq-on-txt">开</span>
+          <div class="eqx__titlegrp">
+            <h3 class="eqx__h" id="eq-h-eq">均衡器</h3>
+            <span class="eqx__state" id="eq-on-txt">开</span>
+          </div>
           <div class="eqx__ctl">
-            <div class="eqx__sel"><span>预设</span>
-              <!-- 自绘下拉（2026-11-21）：安卓系统选择器太简陋，和这张调音台不搭 -->
-              <div class="eqx__pick" id="eq-preset">
-                <button class="eqx__pickbtn" id="eq-preset-btn" type="button"
-                        aria-haspopup="listbox" aria-expanded="false">
-                  <span id="eq-preset-lab">平直</span><i aria-hidden="true"></i>
-                </button>
-                <div class="eqx__picklist" id="eq-preset-list" role="listbox" hidden></div>
-              </div>
-            </div>
-            <button class="eqx__btn" id="eq-reset" type="button">重置</button>
-            <button class="eqx__btn eqx__btn--mode" id="eq-mode" type="button" aria-pressed="false">高级</button>
+            <button class="eqx__pillbtn" id="eq-reset" type="button">重置</button>
+            <button class="eqx__pillbtn eqx__pillbtn--mode" id="eq-mode" type="button" aria-pressed="false">曲线</button>
+            <button class="eqx__sw" id="eq-on" type="button" role="switch" aria-checked="true" aria-label="均衡器开关"><i></i></button>
           </div>
         </div>
 
         <div class="eq-simple" id="eq-simple">
+          <div class="eqx__presets" id="eq-presets" role="group" aria-label="音效预设"></div>
+          <div class="eq-mini-wrap">
+            <canvas id="eq-mini-canvas" aria-hidden="true"></canvas>
+          </div>
           <div class="eqbands-wrap">
             <div class="eqbands__scale" aria-hidden="true">
-              <span>+12</span><span>+6</span><span>0</span><span>−6</span><span>−12</span>
+              <span>+12</span><span>0</span><span>−12</span>
             </div>
             <div class="eqbands" id="eq-bands"></div>
           </div>
           <div class="eq-simple__foot">
             <label class="eqw">
-              <span class="eqw__lab">立体声宽度</span>
-              <input class="eqw__input" id="eq-width" type="range" min="50" max="250" step="5" value="100">
+              <span class="eqw__lab">声场宽度</span>
+              <input class="eqw__input" id="eq-width" type="range" min="50" max="200" step="2" value="100">
               <span class="eqw__val" id="eq-width-val">1.00</span>
             </label>
-            <span class="eqx__preamp" id="eq-preamp">前级 0.0 dB</span>
+            <span class="eqx__preamp" id="eq-preamp">自动防破音 0.0 dB</span>
             <span class="eqx__haas" id="eq-haas" hidden></span>
           </div>
         </div>
 
         <div class="eq-adv" id="eq-adv" hidden>
           <div class="eq-adv__bar">
-            <button class="eqx__btn" id="eq-adv-reset" type="button">全部重置</button>
-            <button class="eqx__btn" id="eq-ab" type="button">A/B 对比</button>
+            <button class="eqx__pillbtn" id="eq-adv-reset" type="button">全部重置</button>
+            <button class="eqx__pillbtn" id="eq-ab" type="button">A/B 对比</button>
             <span class="eq-adv__sp"></span>
-            <span class="eq-adv__count" id="eq-count">7 节点</span>
             <span class="eq-adv__sel" id="eq-sel">—</span>
           </div>
           <div class="eq-canvas-wrap" id="eq-canvas-wrap">
             <canvas id="eq-canvas" tabindex="0" aria-label="均衡曲线编辑器：拖动节点改频率与增益，滚轮改 Q，双击旁通，右键切类型"></canvas>
           </div>
-          <p class="eq-adv__hint">拖节点 = 频率 / 增益 · 滚轮或 Shift+拖 = Q · 双击 = 旁通 · 右键 = 切类型 · 方向键微调</p>
-          <p class="eq-adv__hint eq-adv__hint--dim">曲线取自真实滤波器响应：7 个 BiquadFilterNode 串在播放链上，
-            不是另画的公式；不加载 VST3，AudioWorklet 里也没有 require / module。</p>
+          <p class="eq-adv__hint">拖动调频段 · 滚轮或 Shift+拖调宽窄(Q) · 双击开关单点 · 右键切滤波类型</p>
         </div>
-      </section>
+      </section>`;
 
-      <footer class="eqx__foot">
-        <span>信号链：2×&lt;audio&gt; → 每轨 Gain → 总线 → 7×BiquadFilterNode → 前级 → M/S 宽度 → Beat 分析器 → 输出</span>
-        <span>设置存在 localStorage['lizi.eq.v1']（version 1，读到别的版本回默认）</span>
-      </footer>`;
-
-    /* 7 段滑杆：竖向、对齐到同一基线，值用 CSS 变量驱动位置 */
+    /* 7 段竖向柔和推子 */
     const bands = $('#eq-bands', box);
     bands.innerHTML = EqEngine.BANDS.map((f, i) => `
       <div class="eqband" data-band="${i}">
@@ -204,6 +123,7 @@ const EqUI = (() => {
         <div class="eqband__track" data-track="${i}" role="slider" tabindex="0"
              aria-label="${f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz'}"
              aria-valuemin="-12" aria-valuemax="12" aria-valuenow="0">
+          <i class="eqband__rail" aria-hidden="true"></i>
           <i class="eqband__zero" aria-hidden="true"></i>
           <i class="eqband__fill" aria-hidden="true"></i>
           <i class="eqband__thumb" aria-hidden="true"></i>
@@ -211,86 +131,76 @@ const EqUI = (() => {
         <span class="eqband__hz">${fmtHz(f)}</span>
       </div>`).join('');
 
-    /* 预设下拉（自绘，见上）：选项用按钮铺开，值仍然是 preset id */
-    const presetList = $('#eq-preset-list', box);
-    presetList.innerHTML = EqEngine.PRESETS.map((p) =>
-      `<button type="button" role="option" aria-selected="false" data-id="${p.id}">${p.name}</button>`
-    ).join('') + '<button type="button" role="option" aria-selected="false" data-id="custom">自定义</button>';
+    /* 预设胶囊条：一点即切，无需展开二级菜单 */
+    const presetsEl = $('#eq-presets', box);
+    presetsEl.innerHTML = EqEngine.PRESETS.map((p) =>
+      `<button type="button" data-preset="${p.id}" aria-pressed="false">${p.name}</button>`
+    ).join('') + '<button type="button" data-preset="custom" aria-pressed="false" hidden>自定义</button>';
 
-    /* 平台 tab（顺序即 PLATFORM_QUALITIES 的定义顺序） */
+    /* 平台胶囊 */
     $('#eq-plat', box).innerHTML = Object.keys(EqEngine.PLATFORM_QUALITIES).map((src) => `
-      <button type="button" data-plat="${src}" aria-pressed="false">${EqEngine.platformLabel(src)}</button>`).join('');
+      <button type="button" role="tab" data-plat="${src}" aria-selected="false">${EqEngine.platformLabel(src)}</button>`).join('');
 
-    /* 构建完**先不挂**：整页和半页都靠 mount(host) 挂进去，
-       否则面板会在打开之前就出现在文档流末尾。 */
     root = box;
     renderChips();
     wire();
     syncAll();
     resizeCanvas();
     requestAnimationFrame(loop);
-    return box;  }
+    return box;
+  }
 
   /* ================================================================== *
    * 事件接线
    * ================================================================== */
   function wire() {
-    /* --- 总开关 --- */
     $('#eq-on', root).addEventListener('click', () => {
       EqEngine.setEnabled(!EqEngine.state.on);
       syncAll();
     });
 
-    /* --- 预设（自绘下拉） --- */
-    const presetBtn = $('#eq-preset-btn', root);
-    const presetListEl = $('#eq-preset-list', root);
-    const presetWrap = $('#eq-preset', root);
-    function closePreset() {
-      presetListEl.hidden = true;
-      presetWrap.classList.remove('is-open');
-      presetBtn.setAttribute('aria-expanded', 'false');
-    }
-    presetBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const open = presetListEl.hidden;
-      presetListEl.hidden = !open;
-      presetWrap.classList.toggle('is-open', open);
-      presetBtn.setAttribute('aria-expanded', String(open));
-    });
-    presetListEl.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-id]');
+    $('#eq-presets', root).addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-preset]');
       if (!b) return;
-      const v = b.dataset.id;
-      closePreset();
+      const v = b.dataset.preset;
       if (v === 'custom') return;
       EqEngine.setPreset(v);
       syncAll();
     });
-    document.addEventListener('click', (e) => {
-      if (presetListEl.hidden) return;
-      if (e.target.closest && e.target.closest('#eq-preset')) return;
-      closePreset();
-    });
+
     $('#eq-reset', root).addEventListener('click', () => {
-      EqEngine.resetSimple();
+      if (mode === 'advanced') {
+        EqEngine.resetAdvanced();
+      } else {
+        EqEngine.resetSimple();
+      }
+      curveDirty = true;
       syncAll();
     });
 
-    /* --- 模式切换：同一组 7 个滤波器，只是换编辑界面 --- */
     $('#eq-mode', root).addEventListener('click', () => {
       mode = mode === 'simple' ? 'advanced' : 'simple';
       EqEngine.setMode(mode);
       syncAll();
-      if (mode === 'advanced') { resizeCanvas(); curveDirty = true; $('#eq-canvas', root).focus({ preventScroll: true }); }
+      if (mode === 'advanced') {
+        resizeCanvas();
+        curveDirty = true;
+        $('#eq-canvas', root).focus({ preventScroll: true });
+      } else {
+        resizeMiniCanvas();
+        drawMiniCurve();
+      }
     });
 
-    /* --- 7 段竖向滑杆：自绘（原生 range 的竖向写法在各版本里表现不一致） --- */
+    /* 7 段竖滑杆：0.1 dB 顺滑连续精度 + 靠近 0 dB 柔和磁吸 */
     root.querySelectorAll('[data-track]').forEach((track) => {
       const i = Number(track.dataset.track);
       const valueAt = (clientY) => {
         const r = track.getBoundingClientRect();
-        const ratio = clamp((r.bottom - clientY) / r.height, 0, 1);
-        return Math.round((ratio * 24 - 12) * 2) / 2;
+        const ratio = clamp((r.bottom - clientY) / Math.max(1, r.height), 0, 1);
+        let db = Math.round((ratio * 24 - 12) * 10) / 10;
+        if (Math.abs(db) <= 0.35) db = 0;       // 零位柔和磁吸，回平不费劲
+        return clamp(db, -12, 12);
       };
       track.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -298,7 +208,15 @@ const EqUI = (() => {
         track.classList.add('is-drag');
         EqEngine.setBandGain(i, valueAt(e.clientY));
         syncBands();
-        const move = (ev) => { EqEngine.setBandGain(i, valueAt(ev.clientY)); syncBands(); };
+        syncPresets();
+        syncSimpleMeta();
+        drawMiniCurve();
+        const move = (ev) => {
+          EqEngine.setBandGain(i, valueAt(ev.clientY));
+          syncBands();
+          syncSimpleMeta();
+          drawMiniCurve();
+        };
         const up = () => {
           track.classList.remove('is-drag');
           track.removeEventListener('pointermove', move);
@@ -311,7 +229,7 @@ const EqUI = (() => {
       });
       track.addEventListener('keydown', (e) => {
         const cur = EqEngine.state.simple.gains[i];
-        const step = e.shiftKey ? 3 : 0.5;
+        const step = e.shiftKey ? 2 : 0.5;
         let v = null;
         if (e.key === 'ArrowUp') v = cur + step;
         else if (e.key === 'ArrowDown') v = cur - step;
@@ -320,51 +238,68 @@ const EqUI = (() => {
         e.preventDefault();
         EqEngine.setBandGain(i, v);
         syncBands();
+        syncPresets();
+        syncSimpleMeta();
+        drawMiniCurve();
       });
       track.addEventListener('dblclick', () => {
         EqEngine.setBandGain(i, 0);
         syncBands();
+        syncPresets();
+        syncSimpleMeta();
+        drawMiniCurve();
       });
     });
 
-    /* --- 宽度 --- */
+    /* 声场宽度 */
     $('#eq-width', root).addEventListener('input', (e) => {
       EqEngine.setWidth(Number(e.target.value) / 100);
       syncSimpleMeta();
       curveDirty = true;
     });
 
-    /* --- 平台 tab：只切面板在看哪个平台的档位，不重载当前曲 --- */
+    /* 平台 tab */
     $('#eq-plat', root).addEventListener('click', (e) => {
       const b = e.target.closest('[data-plat]');
       if (!b || b.dataset.plat === activePlatform) return;
       activePlatform = b.dataset.plat;
-      renderChips();                 // 各平台档位名不同，chips 整排重画
+      renderChips();
       syncQuality();
     });
 
-    /* --- 音质 --- */
+    /* 音质档位点击：保存后若恰好是当前正在播的平台，亮起「应用到当前曲」提示 */
     $('#eq-quality', root).addEventListener('click', (e) => {
       const b = e.target.closest('[data-q]');
       if (!b) return;
+      const prev = EqEngine.qualityFor(activePlatform);
       EqEngine.setQualityFor(activePlatform, b.dataset.q);
-      syncQuality();                 // 只更新文案；要听新档位用右边的「重载当前曲」
+      const tr = currentTrack();
+      const curSrc = tr ? (tr.source || 'netease') : null;
+      if (curSrc === activePlatform && prev !== b.dataset.q) dirtyQuality = true;
+      syncQuality();
     });
+
+    /* 应用到当前曲：使用 reloadCurrent() 保留播放进度无缝换流 */
     $('#eq-reload', root).addEventListener('click', async () => {
       const tr = currentTrack();
       if (!tr) return;
       const b = $('#eq-reload', root);
       b.disabled = true;
-      b.textContent = '重载中…';
+      b.textContent = '切换中…';
       try {
-        if (typeof Player !== 'undefined') await Player.playAt(Player.state.index);
-      } catch { /* 放不了就算了，音质这一格照样显示真实返回 */ }
-      await refreshActual();
+        if (typeof Player !== 'undefined') {
+          if (typeof Player.reloadCurrent === 'function') await Player.reloadCurrent();
+          else await Player.playAt(Player.state.index);
+        }
+      } catch { /* ignore */ }
+      dirtyQuality = false;
+      await refreshActual(true);
       b.disabled = false;
-      b.textContent = '用当前音质重载当前曲';
+      b.textContent = '应用到当前曲';
+      b.classList.remove('is-accent');
     });
 
-    /* --- 高级画布 --- */
+    /* 高级画布 */
     const cv = $('#eq-canvas', root);
     cv.addEventListener('pointerdown', onCanvasDown);
     cv.addEventListener('pointermove', onCanvasMove);
@@ -393,8 +328,8 @@ const EqUI = (() => {
       const fast = e.shiftKey;
       const k = e.key;
       let done = true;
-      if (k === 'ArrowLeft') EqEngine.setNode(selected, { freq: n.freq * (fast ? 1.12 : 1.01) });
-      else if (k === 'ArrowRight') EqEngine.setNode(selected, { freq: n.freq / (fast ? 1.12 : 1.01) });
+      if (k === 'ArrowLeft') EqEngine.setNode(selected, { freq: n.freq / (fast ? 1.12 : 1.01) });
+      else if (k === 'ArrowRight') EqEngine.setNode(selected, { freq: n.freq * (fast ? 1.12 : 1.01) });
       else if (k === 'ArrowUp') EqEngine.setNode(selected, { gain: n.gain + (fast ? 1 : 0.1) });
       else if (k === 'ArrowDown') EqEngine.setNode(selected, { gain: n.gain - (fast ? 1 : 0.1) });
       else if (k === 'Enter' || k === ' ') EqEngine.setNode(selected, { bypass: !n.bypass });
@@ -411,17 +346,17 @@ const EqUI = (() => {
       EqEngine.toggleAB(); curveDirty = true; syncAdv();
     });
 
-    /* --- 换歌：刷新"实际音质" --- */
     if (typeof Player !== 'undefined' && Player.on) {
-      Player.on('trackchange', () => refreshActual());
-      Player.on('source', () => refreshActual());
+      Player.on('trackchange', () => { dirtyQuality = false; refreshActual(false); });
+      Player.on('source', () => { dirtyQuality = false; refreshActual(false); });
     }
-    EqEngine.on('change', () => { curveDirty = true; });
+    EqEngine.on('change', () => { curveDirty = true; if (root && mode === 'simple') drawMiniCurve(); });
     EqEngine.on('quality', () => { if (root) syncQuality(); });
+    EqEngine.on('actual', () => { if (root) paintActualFromEngine(); });
   }
 
   const hitTest = (x, y) => {
-    let best = -1, bestD = 14 * 14;
+    let best = -1, bestD = 18 * 18;
     const g = geom();
     EqEngine.state.advanced.nodes.forEach((n, i) => {
       const nx = xOf(n.freq, g), ny = yOf(n.bypass ? 0 : n.gain, g);
@@ -446,17 +381,17 @@ const EqUI = (() => {
     const g = geom();
     if (!drag) {
       const h = hitTest(e.offsetX, e.offsetY);
-      if (h !== hovered) { hovered = h; }
+      if (h !== hovered) hovered = h;
       return;
     }
     const n = EqEngine.state.advanced.nodes[drag.i];
-    /* Shift + 拖 = 改 Q（向上加、向下减），不碰频率和增益 */
     if (e.shiftKey || drag.shift) {
       const q = clamp(drag.q0 * Math.exp((drag.y0 - e.offsetY) * 0.012), 0.1, 24);
       EqEngine.setNode(drag.i, { q: Math.round(q * 100) / 100 });
     } else {
       const f = clamp(fOf(e.offsetX, g), 20, 20000);
-      const db = clamp(dbOf(e.offsetY, g), -24, 24);
+      let db = clamp(dbOf(e.offsetY, g), -24, 24);
+      if (Math.abs(db) <= 0.4) db = 0;
       if (n.bypass) EqEngine.setNode(drag.i, { bypass: false });
       EqEngine.setNode(drag.i, { freq: Math.round(f * 10) / 10, gain: Math.round(db * 10) / 10 });
     }
@@ -470,7 +405,6 @@ const EqUI = (() => {
   }
 
   function onWheel(e) {
-    const g = geom();
     const i = hovered >= 0 ? hovered : selected;
     if (i < 0) return;
     e.preventDefault();
@@ -490,50 +424,58 @@ const EqUI = (() => {
     $('#eq-on', root).setAttribute('aria-checked', String(s.on));
     $('#eq-on-txt', root).textContent = s.on ? '开' : '关';
     root.classList.toggle('is-off', !s.on);
-    $('#eq-mode', root).textContent = mode === 'advanced' ? '简单' : '高级';
-    $('#eq-mode', root).setAttribute('aria-pressed', String(mode === 'advanced'));
+    const modeBtn = $('#eq-mode', root);
+    modeBtn.textContent = mode === 'advanced' ? '推子' : '曲线';
+    modeBtn.setAttribute('aria-pressed', String(mode === 'advanced'));
     $('#eq-simple', root).hidden = mode !== 'simple';
     $('#eq-adv', root).hidden = mode !== 'advanced';
-    /* 预设下拉：标签写当前预设，列表里高亮选中项（改过滑杆后引擎会把
-       preset 记成 'custom'，这时标签显示「自定义」）。 */
-    const presetLab = $('#eq-preset-lab', root);
-    if (presetLab) {
-      const p = EqEngine.PRESETS.find((x) => x.id === s.preset);
-      presetLab.textContent = p ? p.name : '自定义';
-    }
-    const presetListSync = $('#eq-preset-list', root);
-    if (presetListSync) {
-      presetListSync.querySelectorAll('button[data-id]').forEach((b) => {
-        const on = b.dataset.id === s.preset;
-        b.classList.toggle('is-on', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-    }
-    /* 高级模式下预设下拉是死的（预设只写 7 段增益，不碰频率/类型/Q），
-       留着它只会让人以为切了有反应 —— 直接收起来。 */
-    const psel = root.querySelector('.eqx__sel');
-    if (psel) psel.hidden = mode === 'advanced';
+    syncPresets();
     syncBands();
     syncSimpleMeta();
     syncQuality();
     syncAdv();
-    if (mode === 'advanced') { resizeCanvas(); curveDirty = true; }
+    if (mode === 'advanced') {
+      resizeCanvas();
+      curveDirty = true;
+    } else {
+      resizeMiniCanvas();
+      drawMiniCurve();
+    }
+  }
+
+  function syncPresets() {
+    if (!root) return;
+    const cur = EqEngine.state.simple.preset;
+    const wrap = $('#eq-presets', root);
+    if (!wrap) return;
+    wrap.querySelectorAll('button[data-preset]').forEach((b) => {
+      const id = b.dataset.preset;
+      if (id === 'custom') b.hidden = cur !== 'custom';
+      const on = id === cur;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
   }
 
   function bandVar(i, gain) {
     const bands = $('#eq-bands', root);
     const el = bands && bands.querySelector(`.eqband[data-band="${i}"]`);
     if (!el) return;
-    /* 轨道映射：-12dB → 0%，0dB → 50%，+12dB → 100% */
-    const v = (clamp(gain, -12, 12) + 12) / 24;
+    const clamped = clamp(gain, -12, 12);
+    const v = (clamped + 12) / 24;
+    /* 从 0 dB 中线（50%）向正 / 负延伸的填充条，修复旧版 --fill-b/--fill-h 未写入的问题 */
+    const fillB = Math.min(0.5, v) * 100;
+    const fillH = Math.abs(v - 0.5) * 100;
     el.style.setProperty('--v', v.toFixed(4));
-    el.classList.toggle('is-boost', gain > 0.05);
-    el.classList.toggle('is-cut', gain < -0.05);
+    el.style.setProperty('--fill-b', fillB.toFixed(2) + '%');
+    el.style.setProperty('--fill-h', fillH.toFixed(2) + '%');
+    el.classList.toggle('is-boost', clamped > 0.05);
+    el.classList.toggle('is-cut', clamped < -0.05);
     const dbEl = el.querySelector('.eqband__db');
-    dbEl.textContent = fmtDb(gain);
+    dbEl.textContent = fmtDb(clamped);
     const tr = el.querySelector('.eqband__track');
-    tr.setAttribute('aria-valuenow', String(gain));
-    tr.setAttribute('aria-valuetext', fmtDb(gain) + ' dB');
+    tr.setAttribute('aria-valuenow', String(clamped));
+    tr.setAttribute('aria-valuetext', fmtDb(clamped) + ' dB');
   }
 
   function syncBands() {
@@ -543,45 +485,27 @@ const EqUI = (() => {
 
   function syncSimpleMeta() {
     const s = EqEngine.state;
-    $('#eq-width', root).value = String(Math.round(s.simple.width * 100));
-    $('#eq-width-val', root).textContent = s.simple.width.toFixed(2);
+    const wInput = $('#eq-width', root);
+    if (wInput) wInput.value = String(Math.round(clamp(s.simple.width, 0.5, 2.0) * 100));
+    const wVal = $('#eq-width-val', root);
+    if (wVal) wVal.textContent = s.simple.width.toFixed(2);
     const pre = EqEngine.snapshot().preampDb;
-    $('#eq-preamp', root).textContent = `前级 ${pre > 0 ? '+' : ''}${pre.toFixed(1)} dB`;
+    const preEl = $('#eq-preamp', root);
+    if (preEl) preEl.textContent = Math.abs(pre) < 0.05 ? '自动防破音 0.0 dB' : `自动防破音 ${pre.toFixed(1)} dB`;
     const haas = $('#eq-haas', root);
-    haas.hidden = !s.simple.haas;
-    haas.textContent = s.simple.haas ? `Haas ${s.simple.haas} ms` : '';
+    if (haas) {
+      haas.hidden = !s.simple.haas;
+      haas.textContent = s.simple.haas ? `空间延迟 ${s.simple.haas} ms` : '';
+    }
   }
 
-  /* 每个平台的档位名/权限规则都不一样，说明文案跟着 tab 换 */
-  const QUALITY_NOTES = {
-    netease: '无损 / Hi-Res 需网易云会员。未登录时上游不会报错，只会「静默降级」：'
-      + '实测请求 lossless 返回 exhigh 320kbps，右上角显示实际拿到的档位。',
-    qq: '无损（SQ）需 QQ 会员，实际档位由 QQ 账号决定。',
-    kugou: 'FLAC 看账号权限，没权限上游会回 320/128。',
-    qishui: '无损 / Hi-Res 需会员；会员取流也只有 30 秒（与档位无关）。',
-    bodian: '无损 / Hi-Res 视账号权限。',
-    kuwo: 'FLAC 看账号权限，回退 web 通道时只有 mp3。',
-  };
-
-  /* 音质 chips 按当前 tab 的平台重画；点击仍由 #eq-quality 上的委托处理 */
   function renderChips() {
     if (!root) return;
     const tiers = EqEngine.qualityTiers(activePlatform) || [];
     $('#eq-quality', root).innerHTML = tiers.map((q) => `
       <button type="button" data-q="${q.id}" aria-pressed="false">
-        <b>${q.label}</b><em>${q.br}</em>${q.vip ? '<u>需会员</u>' : ''}
+        <b>${q.label}</b><em>${q.br}</em>${q.vip ? '<u>VIP</u>' : ''}
       </button>`).join('');
-  }
-
-  function syncPlatHint() {
-    if (!root) return;
-    const el = $('#eq-plathint', root);
-    if (!el) return;
-    const plat = EqEngine.platformLabel(activePlatform) || activePlatform;
-    const tr = currentTrack();
-    const curSrc = tr ? (tr.source || 'netease') : null;
-    el.textContent = `正在设置「${plat}」的档位 · `
-      + (curSrc === activePlatform ? '当前生效' : `播放${plat}曲目时生效`);
   }
 
   function syncQuality() {
@@ -592,120 +516,205 @@ const EqUI = (() => {
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    const tr = currentTrack();
+    const curSrc = tr ? (tr.source || 'netease') : null;
     root.querySelectorAll('#eq-plat [data-plat]').forEach((b) => {
       const on = b.dataset.plat === activePlatform;
       b.classList.toggle('is-on', on);
-      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('is-playing', b.dataset.plat === curSrc);
+      b.setAttribute('aria-selected', String(on));
     });
     $('#eq-qnote', root).textContent = QUALITY_NOTES[activePlatform] || '';
-    syncPlatHint();
+    const reloadBtn = $('#eq-reload', root);
+    if (reloadBtn) {
+      reloadBtn.hidden = !tr || curSrc === 'local' || curSrc === 'spotify';
+      reloadBtn.classList.toggle('is-accent', !!dirtyQuality && curSrc === activePlatform);
+    }
   }
 
   function syncAdv(light = false) {
     if (!root) return;
     const s = EqEngine.state;
-    $('#eq-count', root).textContent = `${s.advanced.nodes.length} 节点`;
     const n = s.advanced.nodes[selected];
     if (n) {
       $('#eq-sel', root).textContent =
         `${EqEngine.TYPE_LABEL[n.type]} · ${fmtHz(n.freq)}Hz · ${fmtDb(n.bypass ? 0 : n.gain)}dB · Q ${n.q.toFixed(2)}`
-        + (n.bypass ? ' · 已旁通' : '');
+        + (n.bypass ? ' · 旁通' : '');
     }
-    $('#eq-ab', root).textContent = `A/B 对比（${s.advanced.ab}）`;
+    $('#eq-ab', root).textContent = `A/B（${s.advanced.ab}）`;
     if (!light && mode === 'advanced') curveDirty = true;
   }
 
   /* ================================================================== *
-   * 音质：真实返回
+   * 音质：真实返回（优先直接读播放时的 EqEngine.actual，不重复发请求）
    * ================================================================== */
   function currentTrack() {
     if (typeof Player === 'undefined' || !Player.state || !Player.state.queue) return null;
     return Player.state.queue[Player.state.index] || null;
   }
 
+  function tierLabel(src, id) {
+    const tiers = EqEngine.qualityTiers(src) || [];
+    const hit = tiers.find((t) => t.id === id);
+    return hit ? hit.label : (id || '');
+  }
+
+  function paintActualFromEngine() {
+    if (!root) return false;
+    const tr = currentTrack();
+    const box = $('#eq-actual', root);
+    if (!box) return false;
+    if (!tr) { box.textContent = '未播放'; return true; }
+    const src = tr.source || 'netease';
+    if (src === 'local') { box.textContent = '本地原文件'; return true; }
+    if (src === 'spotify') { box.textContent = 'Spotify · 仅元数据'; return true; }
+
+    const act = EqEngine.actual;
+    if (!act || (act.source && act.source !== src)) return false;
+
+    if (!act.url) {
+      box.innerHTML = act.fee === 1
+        ? '<b class="is-warn">需会员</b>'
+        : '<b class="is-warn">暂无可用直链</b>';
+      return true;
+    }
+    if (act.trial) {
+      box.innerHTML = '<b class="is-warn">试听片段</b>';
+      return true;
+    }
+
+    const req = EqEngine.qualityFor(src);
+    const got = act.level || req;
+    const degraded = act.degraded || (got && req && got !== req && got !== 'web');
+    const lbl = tierLabel(src, got) || got;
+    const brTxt = act.br ? ` ${Math.round(act.br / 1000)}k` : '';
+    const fmtTxt = act.type ? ` ${String(act.type).toUpperCase()}` : '';
+    box.innerHTML = degraded
+      ? `<b>${lbl}${brTxt}${fmtTxt}</b> · <b class="is-warn">已自动降级</b>`
+      : `<b>${lbl}${brTxt}${fmtTxt}</b>`;
+    return true;
+  }
+
   let actualSeq = 0;
-  async function refreshActual() {
+  async function refreshActual(forceFetch = false) {
     if (!root) return;
     const tr = currentTrack();
     const box = $('#eq-actual', root);
-    const seq = ++actualSeq;             // 换歌/换来源都作废上一次还没回来的查询
-    syncPlatHint();                      // tab 不因换歌跳，但「当前生效」这句要跟着换
+    const seq = ++actualSeq;
+    syncQuality();
     if (!tr) { box.textContent = '未播放'; return; }
     const src = tr.source || 'netease';
+    if (src === 'local') { box.textContent = '本地原文件'; return; }
+    if (src === 'spotify') { box.textContent = 'Spotify · 仅元数据'; return; }
 
-    /* 按**曲目自己的源**说话，不按 tab。非网易云曲目绝不拿它的 id 去查
-       网易云 songUrl —— 那是另一个平台的 id，查回来不是这首歌。 */
-    if (src === 'qq') {
-      const q = EqEngine.qualityFor('qq');
-      const tier = (EqEngine.qualityTiers('qq') || []).find((t) => t.id === q);
-      box.textContent = `QQ 音乐 · 当前请求 ${tier ? tier.br : q} · 实际档位由 QQ 账号/会员决定`;
-      return;
-    }
-    if (src === 'local') {
-      box.textContent = '本地文件 · 音质跟随文件本身（没有平台档位）';
-      return;
-    }
-    if (src === 'spotify') {
-      box.textContent = 'Spotify · 无音频直链，不参与音质档位';
-      return;
-    }
+    /* 优先读播放链路已拿到的真实音质信息，避免切一首歌重复查两次接口 */
+    if (!forceFetch && paintActualFromEngine()) return;
+
     if (src !== 'netease') {
-      const tiers = EqEngine.qualityTiers(src);
-      if (!tiers) { box.textContent = '该来源没有音质档位'; return; }
       const q = EqEngine.qualityFor(src);
-      const tier = tiers.find((t) => t.id === q);
-      box.textContent = `${EqEngine.platformLabel(src)} · 当前请求 ${tier ? tier.br : q}`;
+      const lbl = tierLabel(src, q) || q;
+      box.innerHTML = `${EqEngine.platformLabel(src)} · <b>${lbl}</b>`;
       return;
     }
 
-    box.textContent = '查询中…';
-    /* 网易云偶尔会给一个空 data（冷连接超时/限流），一次失败不代表"拿不到"，
-       重试一次再下结论 —— 否则界面会误报"没有地址"。 */
-    let item = null, tries = 0;
-    while (tries++ < 2) {
-      try {
-        const d = await API.songUrl(tr.id);
-        item = (d.data || [])[0] || null;
-      } catch { item = null; }
-      if (item) break;
-      await new Promise((r) => setTimeout(r, 500));
-    }
+    box.textContent = '检测中…';
+    let item = null;
+    try {
+      const d = await API.songUrl(tr.id);
+      item = (d && d.data || [])[0] || null;
+    } catch { item = null; }
     if (seq !== actualSeq || !root) return;
-    EqEngine.setActual(item);
     if (!item) {
-      box.innerHTML = '<b class="is-warn">查询失败</b> · 上游两次都没有返回（重试一次也没成功）';
+      box.textContent = '暂未获取到音质';
       return;
     }
-    if (!item.url) {
-      box.innerHTML = item.fee === 1
-        ? `<b class="is-warn">该曲需会员（fee=1）</b> · 上游没有返回地址，播放器会用演示音`
-        : '<b class="is-warn">上游没有返回播放地址</b>';
-      return;
-    }
-    const req = EqEngine.state.quality;
-    const got = item.level || '?';
-    const degraded = got !== req;
-    const gotLabel = (EqEngine.QUALITIES.find((q) => q.id === got) || {}).label || got;
-    box.innerHTML =
-      `实际拿到 <b>${gotLabel} ${Math.round((item.br || 0) / 1000)} kbps` +
-      `${item.type ? ' ' + item.type : ''}</b>`
-      + (degraded
-        ? ` · 请求的是 <b>${(EqEngine.QUALITIES.find((q) => q.id === req) || {}).label || req}</b>，`
-          + `<b class="is-warn">被上游降级${item.fee === 1 ? '（需会员）' : ''}</b>`
-        : ' · 与请求一致');
+    EqEngine.setActual({ ...item, source: 'netease' });
+    paintActualFromEngine();
   }
 
   /* ================================================================== *
-   * 画布：几何 + 绘制
+   * 简单模式顶部迷你实时响应曲线（柔和可视化，让 EQ 调节直观顺滑）
+   * ================================================================== */
+  function resizeMiniCanvas() {
+    if (!root) return;
+    const cv = $('#eq-mini-canvas', root);
+    if (!cv || $('#eq-simple', root).hidden) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(180, cv.clientWidth || 320);
+    const h = Math.max(48, cv.clientHeight || 58);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+  }
+
+  function drawMiniCurve() {
+    if (!root) return;
+    const cv = $('#eq-mini-canvas', root);
+    if (!cv || $('#eq-simple', root).hidden) return;
+    if (!cv.width || !cv.height) resizeMiniCanvas();
+    const dpr = cv.width / Math.max(1, cv.clientWidth || 1);
+    const w = cv.clientWidth || 320;
+    const h = cv.clientHeight || 58;
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padX = 10, padY = 8;
+    const plotW = Math.max(2, w - padX * 2);
+    const plotH = Math.max(2, h - padY * 2);
+    const midY = padY + plotH / 2;
+
+    /* 0dB 极淡基准线 */
+    ctx.strokeStyle = 'rgba(28, 30, 38, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, Math.round(midY) + 0.5);
+    ctx.lineTo(padX + plotW, Math.round(midY) + 0.5);
+    ctx.stroke();
+
+    const n = Math.max(32, Math.min(200, Math.round(plotW / 2)));
+    const freqs = new Float32Array(n);
+    const fMin = 28, fMax = 18000;
+    const ratio = fMax / fMin;
+    for (let i = 0; i < n; i++) freqs[i] = fMin * Math.pow(ratio, i / (n - 1));
+    const db = EqEngine.state.on ? EqEngine.responseDb(freqs) : new Float32Array(n);
+
+    /* 柔和半透明曲线面积填充 */
+    ctx.beginPath();
+    ctx.moveTo(padX, midY);
+    for (let i = 0; i < n; i++) {
+      const x = padX + (i / (n - 1)) * plotW;
+      const y = padY + ((14 - clamp(db[i], -14, 14)) / 28) * plotH;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(padX + plotW, midY);
+    ctx.closePath();
+    ctx.fillStyle = EqEngine.state.on ? 'rgba(218, 66, 56, 0.09)' : 'rgba(28, 30, 38, 0.04)';
+    ctx.fill();
+
+    /* 曲线主描边 */
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = padX + (i / (n - 1)) * plotW;
+      const y = padY + ((14 - clamp(db[i], -14, 14)) / 28) * plotH;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = EqEngine.state.on ? '#d94438' : 'rgba(28, 30, 38, 0.25)';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  /* ================================================================== *
+   * 高级画布：浅色纸墨风格（与原版 UI 统一）
    * ================================================================== */
   function geom() {
     const cv = root && $('#eq-canvas', root);
     const dpr = cv ? (cv.width / Math.max(1, cv.clientWidth)) : 1;
     const w = cv ? cv.clientWidth : 1, h = cv ? cv.clientHeight : 1;
-    /* 右侧留出 dB 刻度（±24，每 6 dB 一条），左侧只留一点呼吸位。
-       所有绘制和命中测试都走同一套 xOf / yOf，改 pad 不会让节点错位。
-       纵向范围保持 ±24：拖动上限不能被界面收窄。 */
-    const pad = { l: 14, r: 38, t: 14, b: 24 };
+    const pad = { l: 14, r: 36, t: 14, b: 24 };
     return {
       w, h, dpr,
       l: pad.l, t: pad.t,
@@ -741,62 +750,33 @@ const EqUI = (() => {
     off.height = Math.round(g.h * g.dpr);
     const c = off.getContext('2d');
     c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
-    c.fillStyle = '#151517';
+    c.fillStyle = '#fafafb';
     c.fillRect(0, 0, g.w, g.h);
 
-    /* 频率网格：1 / 2 / 5 系列（20 50 100 200 500 1k 2k 5k 10k 20k），
-       每个十倍程里只有这三条线，读起来是"标尺"，不是"格子布"。 */
     const majors = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
     c.font = '9.5px "Geist Mono", ui-monospace, monospace';
     c.textBaseline = 'top';
     for (const f of majors) {
       const x = Math.round(xOf(f, g)) + 0.5;
-      c.strokeStyle = f === 1000 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.055)';
+      c.strokeStyle = f === 1000 ? 'rgba(28,30,38,.12)' : 'rgba(28,30,38,.05)';
       c.lineWidth = 1;
       c.beginPath(); c.moveTo(x, g.t); c.lineTo(x, g.t + g.plotH); c.stroke();
-      /* 首尾两个标签不能按中心对齐，否则会被画布边缘裁掉半个字 */
-      c.fillStyle = 'rgba(255,255,255,.42)';
+      c.fillStyle = 'rgba(28,30,38,.44)';
       if (f === 20) { c.textAlign = 'left'; c.fillText(fmtHz(f), g.l, g.t + g.plotH + 6); }
       else if (f === 20000) { c.textAlign = 'right'; c.fillText(fmtHz(f), g.l + g.plotW, g.t + g.plotH + 6); }
       else { c.textAlign = 'center'; c.fillText(fmtHz(f), x, g.t + g.plotH + 6); }
     }
-    /* 更细的 3/4/6/8 辅助线：只画不标 */
-    for (const f of [30, 40, 60, 80, 300, 400, 600, 800, 3000, 4000, 6000, 8000]) {
-      const x = Math.round(xOf(f, g)) + 0.5;
-      c.strokeStyle = 'rgba(255,255,255,.028)';
-      c.beginPath(); c.moveTo(x, g.t); c.lineTo(x, g.t + g.plotH); c.stroke();
-    }
 
-    /* dB 网格：刻度在右侧，±24，每 6 dB 一条；0 和 ±24 稍亮 */
     c.textAlign = 'left'; c.textBaseline = 'middle';
-    for (const d of [-24, -18, -12, -6, 0, 6, 12, 18, 24]) {
+    for (const d of [-24, -12, 0, 12, 24]) {
       const y = Math.round(yOf(d, g)) + 0.5;
-      const strong = d === 0 || d === -24 || d === 24;
-      c.strokeStyle = strong ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.055)';
+      c.strokeStyle = d === 0 ? 'rgba(28,30,38,.14)' : 'rgba(28,30,38,.05)';
       c.beginPath(); c.moveTo(g.l, y); c.lineTo(g.l + g.plotW, y); c.stroke();
-      c.fillStyle = 'rgba(255,255,255,.42)';
+      c.fillStyle = 'rgba(28,30,38,.44)';
       c.fillText(d > 0 ? '+' + d : String(d).replace('-', '−'), g.l + g.plotW + 8, y);
     }
     gridCanvas = off; gridKey = key;
     ctx.drawImage(off, 0, 0, g.w, g.h);
-  }
-
-  /* 画布角标：左上 EQ、右上 ±24 dB。放在数据之后画，避免被曲线压住。 */
-  function drawBadges(ctx, g) {
-    ctx.font = '9.5px "Geist Mono", ui-monospace, monospace';
-    ctx.textBaseline = 'top';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,.34)';
-    ctx.fillText('EQ', g.l + 8, g.t + 6);
-
-    const txt = '±24 dB';
-    const tw = ctx.measureText(txt).width;
-    const rx = g.l + g.plotW - 6;
-    ctx.fillStyle = 'rgba(21,21,23,.86)';
-    ctx.fillRect(rx - tw - 6, g.t + 3, tw + 6, 14);
-    ctx.fillStyle = 'rgba(255,255,255,.42)';
-    ctx.textAlign = 'right';
-    ctx.fillText(txt, rx, g.t + 6);
   }
 
   function drawSpectrum(ctx, g) {
@@ -805,7 +785,7 @@ const EqUI = (() => {
     if (!spec || !spec.length) return;
     const sr = EqEngine.sampleRate || 44100;
     const binHz = sr / 2 / spec.length;
-    const floor = -78;                    // dBFS 下限（8bit 频谱 0 → 静音）
+    const floor = -78;
     ctx.beginPath();
     ctx.moveTo(g.l, g.t + g.plotH);
     for (let x = 0; x <= g.plotW; x += 2) {
@@ -819,7 +799,7 @@ const EqUI = (() => {
     }
     ctx.lineTo(g.l + g.plotW, g.t + g.plotH);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.045)';
+    ctx.fillStyle = 'rgba(28,30,38,.045)';
     ctx.fill();
   }
 
@@ -830,12 +810,22 @@ const EqUI = (() => {
     const db = EqEngine.state.on ? EqEngine.responseDb(freqs) : new Float32Array(n);
     if (!curveCache || curveCache.length !== n) curveCache = new Float32Array(n);
     curveCache.set(db);
+
+    const zeroY = yOf(0, g);
+    ctx.beginPath();
+    ctx.moveTo(g.l, zeroY);
+    for (let i = 0; i < n; i++) ctx.lineTo(g.l + i, yOf(db[i], g));
+    ctx.lineTo(g.l + n - 1, zeroY);
+    ctx.closePath();
+    ctx.fillStyle = EqEngine.state.on ? 'rgba(217, 68, 56, 0.08)' : 'rgba(28, 30, 38, 0.04)';
+    ctx.fill();
+
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const x = g.l + i, y = yOf(db[i], g);
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
-    ctx.strokeStyle = EqEngine.state.on ? '#f0a63c' : 'rgba(255,255,255,.24)';
+    ctx.strokeStyle = EqEngine.state.on ? '#d94438' : 'rgba(28,30,38,.28)';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -847,46 +837,45 @@ const EqUI = (() => {
     const s = EqEngine.state;
     if (s.mode !== 'advanced') { labelBox = null; return; }
     const nodes = s.advanced.nodes;
-    /* 先画曲线上的点，再画选中的那个（保证它在最上面） */
     nodes.forEach((n, i) => {
       if (i === selected) return;
       const x = xOf(n.freq, g), y = yOf(n.bypass ? 0 : n.gain, g);
       ctx.beginPath();
-      ctx.arc(x, y, i === hovered ? 5 : 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#1b1b1f';
+      ctx.arc(x, y, i === hovered ? 6 : 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
-      ctx.strokeStyle = n.bypass ? 'rgba(255,255,255,.26)' : 'rgba(240,166,60,.85)';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = n.bypass ? 'rgba(28,30,38,.26)' : '#d94438';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     });
     const n = nodes[selected];
     if (n) {
       const x = xOf(n.freq, g), y = yOf(n.bypass ? 0 : n.gain, g);
       ctx.beginPath();
-      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = n.bypass ? '#1b1b1f' : '#f0a63c';
+      ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = n.bypass ? '#ffffff' : '#d94438';
       ctx.fill();
-      ctx.strokeStyle = n.bypass ? 'rgba(255,255,255,.34)' : '#f0a63c';
+      ctx.strokeStyle = n.bypass ? 'rgba(28,30,38,.36)' : '#ffffff';
       ctx.lineWidth = 2;
       ctx.stroke();
-      /* 节点旁读数：只有选中的那个显示，否则 7 个标签会糊成一片 */
+
       const label = `${fmtHz(n.freq)}  ${fmtDb(n.bypass ? 0 : n.gain)}dB  Q${n.q.toFixed(2)}`;
       ctx.font = '10px "Geist Mono", ui-monospace, monospace';
       const tw = ctx.measureText(label).width;
-      let bx = x + 10, by = y - 24;
-      if (bx + tw + 8 > g.l + g.plotW) bx = x - tw - 18;
+      let bx = x + 10, by = y - 26;
+      if (bx + tw + 12 > g.l + g.plotW) bx = x - tw - 20;
       if (by < g.t + 2) by = y + 12;
-      bx = clamp(bx, g.l, g.l + g.plotW - tw - 8);
-      by = clamp(by, g.t + 1, g.t + g.plotH - 18);
-      ctx.fillStyle = 'rgba(20,20,22,.94)';
-      ctx.fillRect(bx - 3, by - 2, tw + 6, 15);
-      ctx.strokeStyle = 'rgba(255,255,255,.14)';
+      bx = clamp(bx, g.l, g.l + g.plotW - tw - 10);
+      by = clamp(by, g.t + 1, g.t + g.plotH - 20);
+      ctx.fillStyle = 'rgba(255,255,255,.95)';
+      ctx.fillRect(bx - 4, by - 2, tw + 8, 17);
+      ctx.strokeStyle = 'rgba(28,30,38,.12)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(bx - 2.5, by - 1.5, tw + 5, 14);
-      ctx.fillStyle = n.bypass ? 'rgba(255,255,255,.38)' : '#dcdce0';
+      ctx.strokeRect(bx - 3.5, by - 1.5, tw + 7, 16);
+      ctx.fillStyle = n.bypass ? 'rgba(28,30,38,.42)' : '#1c1e26';
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText(label, bx, by);
-      labelBox = { x: bx - 3, y: by - 2, w: tw + 6, h: 15 };
+      ctx.fillText(label, bx, by + 1);
+      labelBox = { x: bx - 4, y: by - 2, w: tw + 8, h: 17 };
     } else labelBox = null;
   }
 
@@ -902,35 +891,35 @@ const EqUI = (() => {
     drawSpectrum(ctx, g);
     drawCurve(ctx, g);
     drawNodes(ctx, g);
-    drawBadges(ctx, g);
   }
 
   function loop() {
     requestAnimationFrame(loop);
     if (!root || !root.isConnected) return;
-    if (root.offsetParent === null) return;      // 整页没开 / 半页收起：不画
+    if (root.offsetParent === null) return;
     if ($('#eq-adv', root).hidden) return;
     draw();
   }
 
   /* ================================================================== *
-   * 宿主：整页 / 半页覆盖
+   * 宿主：整页 / 半页抽屉
    * ================================================================== */
   function mount(target) {
-    /* 每次打开面板都默认选中当前曲目的平台（网易云的 source 可能是
-       undefined 或 'netease'，都当网易云；没有曲目 / 源不在表里也选网易云）。
-       面板开着时用户手动切的 tab 由 wire() 保持 —— trackchange 不会走这里。 */
     const tr = currentTrack();
     const src = tr ? (tr.source || 'netease') : 'netease';
     activePlatform = EqEngine.qualityTiers(src) ? src : 'netease';
+    dirtyQuality = false;
     if (!root) build();
     renderChips();
     if (target && root.parentElement !== target) target.appendChild(root);
     resizeCanvas();
     curveDirty = true;
     syncAll();
-    refreshActual();
-    requestAnimationFrame(() => { resizeCanvas(); draw(); });
+    refreshActual(false);
+    requestAnimationFrame(() => {
+      if (mode === 'advanced') { resizeCanvas(); draw(); }
+      else { resizeMiniCanvas(); drawMiniCurve(); }
+    });
   }
 
   function openPage() {
@@ -954,10 +943,15 @@ const EqUI = (() => {
     root.classList.add('is-sheet');
     root.classList.remove('is-page');
     requestAnimationFrame(() => {
-      resizeCanvas();
-      draw();
-      const cv = $('#eq-canvas', root);
-      if (mode === 'advanced' && cv) cv.focus({ preventScroll: true });
+      if (mode === 'advanced') {
+        resizeCanvas();
+        draw();
+        const cv = $('#eq-canvas', root);
+        if (cv) cv.focus({ preventScroll: true });
+      } else {
+        resizeMiniCanvas();
+        drawMiniCurve();
+      }
     });
     host.focus && host.focus({ preventScroll: true });
   }
@@ -970,12 +964,12 @@ const EqUI = (() => {
     sheet.hidden = true;
     sheet.innerHTML = `
       <div class="eqsheet__scrim" data-eq-close></div>
-      <section class="eqsheet__panel" role="dialog" aria-modal="true" aria-label="音效">
+      <section class="eqsheet__panel" role="dialog" aria-modal="true" aria-label="音质与音效">
         <header class="eqsheet__bar">
           <span class="eqsheet__grip" id="eq-grip" aria-hidden="true"></span>
-          <h2 class="eqsheet__t">音效</h2>
+          <h2 class="eqsheet__t">音质与音效</h2>
           <button class="eqsheet__x" id="eq-sheet-x" type="button" aria-label="关闭音效面板">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>
           </button>
         </header>
         <div class="eqsheet__host" id="eq-host-sheet"></div>
@@ -987,7 +981,6 @@ const EqUI = (() => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && sheetOpen) { e.stopPropagation(); closeSheet(); }
     });
-    /* 下滑关闭：跟手，松手时按位移和速度决定回弹还是收起 */
     const panel = sheet.querySelector('.eqsheet__panel');
     const grip = $('#eq-grip');
     let d = null;
@@ -1027,19 +1020,17 @@ const EqUI = (() => {
     if (silent) hide(); else setTimeout(hide, 280);
   }
 
-  /* ================================================================== *
-   * 启动
-   * ================================================================== */
-  /* EqEngine 自己会在脚本末尾 init()（持久化必须在第一次 load 之前生效），
-     这里不再重复初始化，只接一个尺寸监听。 */
-  /* 画布尺寸变化（窗口缩放、整页/半页切换）都要重新量一遍 */
-  window.addEventListener('resize', () => { resizeCanvas(); curveDirty = true; });
+  window.addEventListener('resize', () => {
+    resizeCanvas();
+    resizeMiniCanvas();
+    curveDirty = true;
+    if (root && mode === 'simple') drawMiniCurve();
+  });
 
   return {
     build, openPage, openSheet, closeSheet, mount,
     get isSheetOpen() { return sheetOpen; },
     get root() { return root; },
-    /* 测试用：画布的坐标换算必须是**同一个函数**，否则"曲线和响应一致"就成了自证 */
     debug: {
       geom: () => { const g = geom(); return { ...g, mode }; },
       xOf, yOf, fOf, dbOf,

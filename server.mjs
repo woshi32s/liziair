@@ -19,11 +19,20 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 /* 扫码收尾的纯逻辑放在边车目录里（那边是登录专项的地盘），这里只注入真实 I/O */
 import { parseCookieInput, extractCookie, harvest } from './services/netease-api/harvest-core.mjs';
 /* Wallpaper Engine 壁纸接口（658 形态 iframe 同源调用，见 wallpaper-api.mjs） */
 import { handleWallpaper } from './wallpaper-api.mjs';
+/* 工具箱与形态扩展中心 + 全量热更新叠加层（desktop/plugins-api.mjs） */
+import {
+  handlePlugins,
+  resolveHotOverride,
+  getHotServiceRuntime,
+  onIndexHtmlServed,
+  rollbackHotServiceDir,
+  setHotServicesChangedHook,
+} from './desktop/plugins-api.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -49,6 +58,99 @@ function preferredPort() {
   return 0;
 }
 let PORT = preferredPort();
+
+/* ---- 服务端近期错误日志环形缓冲 + 边车日志脱敏读取（/api/logs/recent） ---- */
+const SERVER_LOGS = [];
+const SERVER_LOGS_MAX = 160;
+function redactLogText(input) {
+  let s = String(input == null ? '' : input);
+  s = s.replace(
+    /(\b(?:MUSIC_U|__csrf|qm_keyst|p_skey|skey|SESSDATA|bili_jct|sessionid|token|access_token|refresh_token|authorization|cookie|set-cookie|password|passwd|pwd|secret|dfid)\s*[=:]\s*)([^;\s&,"'\n\r]+)/gi,
+    '$1***'
+  );
+  s = s.replace(/([?&](?:cookie|token|t|key|keyst|sig|sign|auth|secret|pwd|password)=)([^&#\s]+)/gi, '$1***');
+  s = s.replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}/gi, '$1***');
+  s = s.replace(/([A-Za-z]:\\Users\\)([^\\/\s]+)/g, '$1<user>');
+  s = s.replace(/(\/Users\/|\/home\/)([^\\/\s]+)/g, '$1<user>');
+  return s;
+}
+function pushServerLog(level, args) {
+  try {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const ts = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+    const body = args.map((v) => {
+      if (v instanceof Error) return v.stack ? v.stack.split('\n').slice(0, 4).join(' | ') : `${v.name}: ${v.message}`;
+      if (typeof v === 'object' && v !== null) {
+        try { return JSON.stringify(v); } catch { return String(v); }
+      }
+      return String(v);
+    }).join(' ');
+    const line = `[${ts}] [${level}] ${redactLogText(body).replace(/\r\n?/g, ' ').slice(0, 500)}`;
+    SERVER_LOGS.push(line);
+    if (SERVER_LOGS.length > SERVER_LOGS_MAX) SERVER_LOGS.splice(0, SERVER_LOGS.length - SERVER_LOGS_MAX);
+  } catch { /* ignore */ }
+}
+{
+  const rawErr = console.error.bind(console);
+  const rawWarn = console.warn.bind(console);
+  console.error = (...args) => { pushServerLog('ERR', args); return rawErr(...args); };
+  console.warn = (...args) => { pushServerLog('WRN', args); return rawWarn(...args); };
+  process.on('uncaughtException', (err) => { pushServerLog('ERR', ['uncaughtException:', err]); rawErr('[server] uncaughtException:', err); });
+  process.on('unhandledRejection', (err) => { pushServerLog('ERR', ['unhandledRejection:', err]); rawErr('[server] unhandledRejection:', err); });
+}
+function readLogTail(filePath, maxLines = 12) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const stat = fs.statSync(filePath);
+    if (!stat.size) return [];
+    const readBytes = Math.min(stat.size, 12 * 1024);
+    const buf = Buffer.alloc(readBytes);
+    const fd = fs.openSync(filePath, 'r');
+    try { fs.readSync(fd, buf, 0, readBytes, stat.size - readBytes); } finally { fs.closeSync(fd); }
+    return buf.toString('utf8')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-maxLines)
+      .map((l) => redactLogText(l).slice(0, 320));
+  } catch {
+    return [];
+  }
+}
+function handleRecentLogs(req, res) {
+  const servicesRoot = path.join(__dirname, 'services');
+  const sidecarFiles = [
+    ['qq', path.join(servicesRoot, 'qq-api', '.log')],
+    ['netease', path.join(servicesRoot, 'netease-api', '.log')],
+    ['kugou', path.join(servicesRoot, 'kugou-api', '.log')],
+    ['kugou-lite', path.join(servicesRoot, 'kugou-api', '.log-lite')],
+    ['qishui', path.join(servicesRoot, 'qishui-api', '.log')],
+    ['bodian', path.join(servicesRoot, 'bodian-api', '.log')],
+    ['kuwo', path.join(servicesRoot, 'kuwo-api', '.log')],
+    ['vst', path.join(servicesRoot, 'vst-host', '.log')],
+  ];
+  const sidecars = {};
+  for (const [name, fp] of sidecarFiles) {
+    const tail = readLogTail(fp, 12);
+    if (tail.length) sidecars[name] = tail;
+  }
+  const payload = Buffer.from(JSON.stringify({
+    ok: true,
+    node: process.version,
+    platform: process.platform,
+    uptimeSec: Math.round(process.uptime()),
+    server: SERVER_LOGS.slice(-60),
+    sidecars,
+  }), 'utf8');
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': payload.length,
+  });
+  res.end(payload);
+}
 
 /* ==========================================================================
    weapi 加密（复刻 NeteaseCloudMusicApi 的两段式：AES-CBC → RSA）
@@ -501,16 +603,35 @@ async function qqPing(port) {
   } catch { return false; }
 }
 
+const SIDECAR_HOT_LOADER = path.join(__dirname, 'desktop', 'sidecar-hot-loader.mjs');
+
+function buildSidecarHotLaunch(serviceDir) {
+  const rt = getHotServiceRuntime(serviceDir);
+  if (!rt || !fs.existsSync(SIDECAR_HOT_LOADER)) {
+    return { argsPrefix: [], extraEnv: {}, isHot: false };
+  }
+  return {
+    argsPrefix: ['--import', pathToFileURL(SIDECAR_HOT_LOADER).href],
+    extraEnv: {
+      LIZI_HOT_SERVICES_DIR: rt.hotServicesDir,
+      LIZI_BASE_SERVICES_DIR: path.join(__dirname, 'services'),
+    },
+    isHot: true,
+  };
+}
+
 function qqSpawn() {
   if (qqChild && qqChild.exitCode === null) return qqChild;
+  const hot = buildSidecarHotLaunch('qq-api');
   // 子进程的输出直接落到边车自己的 .log（追写），主服务的控制台保持干净
   const fd = fs.openSync(QQ_LOG_FILE, 'a');
-  const child = spawn(process.execPath, [QQ_ENTRY], {
+  const child = spawn(process.execPath, [...hot.argsPrefix, QQ_ENTRY], {
     cwd: QQ_DIR,
     windowsHide: true,
     stdio: ['ignore', fd, fd],
     env: {
       ...process.env,
+      ...hot.extraEnv,
       // server.mjs 可能是被 Electron 用 ELECTRON_RUN_AS_NODE 拉起来的：
       // 这时 process.execPath 是 electron.exe，必须带上这个变量才是「当 node 用」
       ELECTRON_RUN_AS_NODE: '1',
@@ -518,6 +639,7 @@ function qqSpawn() {
       QQ_PARENT_PID: String(process.pid),
     },
   });
+  child.__liziHotService = hot.isHot;
   qqChild = child;
   fs.closeSync(fd);              // 句柄已经传给子进程，父进程这份可以关了
   child.on('error', (e) => console.warn('  QQ 边车启动失败:', e.message));
@@ -530,12 +652,12 @@ function qqSpawn() {
 }
 
 /** 拿到一个可用端口：已有的能 ping 通就复用，否则拉起一个并等它就绪 */
-async function ensureQQ() {
+async function ensureQQ(retriedAfterRollback = false) {
   const alive = qqPortFromFile();
   if (alive && await qqPing(alive)) return alive;
-  if (qqStarting) return qqStarting;
+  if (qqStarting && !retriedAfterRollback) return qqStarting;
 
-  qqStarting = (async () => {
+  const task = (async () => {
     /* 安装包还没把 services/ 打进去时（build.files 里没有它），给一句人话，
        而不是一个 ERR_MODULE_NOT_FOUND 堆栈。 */
     if (!fs.existsSync(QQ_ENTRY)) {
@@ -546,16 +668,31 @@ async function ensureQQ() {
     const started = Date.now();
     while (Date.now() - started < 25000) {
       if (child.exitCode !== null) {
+        if (child.__liziHotService && !retriedAfterRollback) {
+          console.warn('  QQ 边车热更版启动失败，自动回滚为内置版并重启');
+          rollbackHotServiceDir('qq-api', `启动退出 code=${child.exitCode}`);
+          return ensureQQ(true);
+        }
         throw new Error(`QQ 边车直接退出了（code=${child.exitCode}）\n${qqLogTail()}`);
       }
       const port = qqPortFromFile();
       if (port && await qqPing(port)) return port;
       await sleep(150);
     }
+    if (child.__liziHotService && !retriedAfterRollback) {
+      try { child.kill(); } catch { /* ignore */ }
+      console.warn('  QQ 边车热更版启动超时，自动回滚为内置版并重启');
+      rollbackHotServiceDir('qq-api', '25 秒内未就绪');
+      return ensureQQ(true);
+    }
     throw new Error('QQ 边车 25 秒内没有就绪\n' + qqLogTail());
-  })().finally(() => { qqStarting = null; });
+  })();
 
-  return qqStarting;
+  if (!retriedAfterRollback) {
+    qqStarting = task.finally(() => { qqStarting = null; });
+    return qqStarting;
+  }
+  return task;
 }
 
 /** 跟边车说话。cookie 手动转发（边车不认 query 里的凭证，认 Cookie 头） */
@@ -725,16 +862,43 @@ function qqAuthCookie(cookie, res) {
   try { if (res) res.setHeader('Set-Cookie', qqSessionCookieLine(cached.token)); } catch { /* 已发头就跳过 */ }
   return `qqmusic_session=${cached.token}`;
 }
+/** 从 QQ profile 中提取 VIP 态：只认明确字段；边车没给 VIP 字段时返回 null（未知，绝不误判为无 VIP） */
+function qqVipOf(p) {
+  if (!p || typeof p !== 'object') return null;
+  const info = p.info && typeof p.info === 'object' ? p.info : {};
+  const vipObj = p.vip && typeof p.vip === 'object' ? p.vip : {};
+  const layers = [p, info, vipObj];
+  let sawExplicitFalse = false;
+  for (const d of layers) {
+    for (const k of ['isVip', 'is_vip', 'greenVip', 'greenvip', 'svip', 'isSvip', 'music_vip', 'yearFlag']) {
+      if (d[k] === true || d[k] === 1 || Number(d[k]) > 0) return true;
+      if (d[k] === false || d[k] === 0 || d[k] === '0') sawExplicitFalse = true;
+    }
+    for (const k of ['vipType', 'vip_type', 'vipLevel', 'vip_level', 'greenVipLevel', 'payType']) {
+      if (d[k] !== undefined && d[k] !== null && d[k] !== '') {
+        if (Number(d[k]) > 0) return true;
+        if (Number(d[k]) === 0) sawExplicitFalse = true;
+      }
+    }
+    if (typeof d.vip === 'boolean') {
+      if (d.vip) return true;
+      sawExplicitFalse = true;
+    }
+  }
+  return sawExplicitFalse ? false : null;
+}
 function qqRememberSession(token, profile) {
   if (!token) return;
   const prev = qqSessionCached(token);
   const info = profile && profile.info && typeof profile.info === 'object' ? profile.info : {};
+  const vip = qqVipOf(profile);
   qqLastSession = {
     token,
     at: Date.now(),
     nickname: (profile && (profile.nick || profile.nickname || profile.name || info.nick)) || (prev && prev.nickname) || '',
     avatar: qqProfileAvatar(profile) || (prev && prev.avatar) || '',
     uin: (profile && (profile.uin || profile.uin === 0 ? String(profile.uin) : '')) || (prev && prev.uin) || '',
+    vip: vip !== null ? vip : (prev && prev.vip !== undefined ? prev.vip : null),
   };
 }
 function qqIdentityOf(p) {
@@ -743,6 +907,7 @@ function qqIdentityOf(p) {
     nickname: (p && (p.nick || p.nickname || p.name || info.nick)) || 'QQ 音乐用户',
     avatar: qqProfileAvatar(p),
     uin: p && (p.uin || p.uin === 0) ? String(p.uin) : '',
+    vip: qqVipOf(p),
   };
 }
 /**
@@ -773,6 +938,7 @@ async function qqStatusDegraded(res, token, browserToken) {
     nickname: local.nickname || (cached && cached.nickname) || 'QQ 音乐用户',
     avatar: (cached && cached.avatar) || '',
     uin: local.uid || (cached && cached.uin) || '',
+    vip: cached && cached.vip !== undefined ? cached.vip : null,
   };
 }
 
@@ -1045,22 +1211,53 @@ async function handleQQ(req, res, url) {
     if (part === 'song/url') {
       const mid = q.get('mid') || q.get('id') || '';
       if (!mid) return json(res, 400, { code: 400, error: 'mid required' });
-      const quality = q.get('quality') || '128';
-      const first = await qqRequest(
-        `/getMusicPlay/${encodeURIComponent(mid)}?quality=${quality}`, { cookie: authCookie }
-      );
-      let got = qqPlayUrlOf(first.data, mid);
-      let loginRequired = first.status === 401;
+      const requestedQuality = q.get('quality') || '128';
+      /* 音质自动降级链（2026-11-25）：
+         旧版请求 flac / 320 拿不到就直接跳去 preview=1，导致非绿钻用户切高音质后
+         所有普通免费歌都掉成 30 秒试听。现在先沿高→低把整曲通道试完（flac→320→128），
+         只有连 128 整曲都拿不到时，才退回试听片段。 */
+      const QQ_CHAIN = ['flac', '320', '128'];
+      const startIdx = QQ_CHAIN.indexOf(requestedQuality);
+      const chain = startIdx >= 0 ? QQ_CHAIN.slice(startIdx) : [requestedQuality, '128'];
+      let got = { url: '', preview: false, reason: 'unavailable' };
+      let previewBackup = null;
+      let resolvedQuality = requestedQuality;
+      let loginRequired = false;
+      let firstData = null;
 
-      /* 没有会员 / 没登录：正片拿不到，退回试听片段（30~60s）。
-         这是 QQ 那边的硬限制，不是我们的 bug —— 如实标 preview 让界面去说。 */
-      if (!got.url) {
-        const pv = await qqRequest(
-          `/getMusicPlay/${encodeURIComponent(mid)}?quality=${quality}&preview=1`, { cookie: authCookie }
+      for (const tier of chain) {
+        const r = await qqRequest(
+          `/getMusicPlay/${encodeURIComponent(mid)}?quality=${encodeURIComponent(tier)}`, { cookie: authCookie }
         );
-        const p = qqPlayUrlOf(pv.data, mid);
-        if (p.url) got = p;
-        else loginRequired = loginRequired || pv.status === 401;
+        if (!firstData) firstData = r.data;
+        if (r.status === 401) loginRequired = true;
+        const p = qqPlayUrlOf(r.data, mid);
+        if (p.url && !p.preview) {
+          got = p;
+          resolvedQuality = tier;
+          break;
+        }
+        if (p.url && p.preview && !previewBackup) previewBackup = p;
+      }
+
+      /* 整曲全档位都拿不到（真·会员专享/未登录）：再退回试听片段（30~60s）。
+         用 128 要试听更稳，避免某些歌高档位连试听都返回空。 */
+      if (!got.url) {
+        if (previewBackup) {
+          got = previewBackup;
+          resolvedQuality = 'preview';
+        } else {
+          const pv = await qqRequest(
+            `/getMusicPlay/${encodeURIComponent(mid)}?quality=128&preview=1`, { cookie: authCookie }
+          );
+          const p = qqPlayUrlOf(pv.data, mid);
+          if (p.url) {
+            got = p;
+            resolvedQuality = 'preview';
+          } else {
+            loginRequired = loginRequired || pv.status === 401;
+          }
+        }
       }
 
       return json(res, 200, {
@@ -1068,10 +1265,12 @@ async function handleQQ(req, res, url) {
         mid,
         url: got.url || '',
         preview: !!got.preview,
-        quality: got.preview ? 'preview' : quality,
+        quality: got.preview ? 'preview' : resolvedQuality,
+        requestedQuality,
+        degraded: !got.preview && !!got.url && resolvedQuality !== requestedQuality,
         reason: got.url ? null : (loginRequired ? 'login' : 'unavailable'),
         // 上游给的原因里带 hint/restriction，原样带上方便排查（前端不显示）
-        restriction: got.url ? null : (first.data && first.data.data && first.data.data.playUrl) || null,
+        restriction: got.url ? null : (firstData && firstData.data && firstData.data.playUrl) || null,
       });
     }
 
@@ -1117,32 +1316,91 @@ async function handleQQ(req, res, url) {
          已登录时先带凭证走 /user/playlist-detail（tid 或 dirid）；失败/空再退回公开接口，
          推荐歌单、收藏来的公开歌单和旧路径都不受影响。
          搬运工具按 offset/limit 翻页：limit/offset 透传给边车，回包带 more/total 供它判断终点。 */
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
       const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 100));
       const offset = Math.max(0, Number(q.get('offset')) || 0);
       if (authCookie.includes('qqmusic_session') && /^\d+$/.test(String(id))) {
-        const params = new URLSearchParams({ tid: String(id), limit: String(limit), offset: String(offset) });
         const dir = String(dirId || '');
-        if (/^\d+$/.test(dir) && dir !== String(id)) params.set('dirid', dir);
-        try {
-          const owned = await qqRequest('/user/playlist-detail?' + params.toString(), { cookie: authCookie });
-          const d = (owned && owned.data) || {};
-          const songs = (Array.isArray(d.songs) ? d.songs : []).map(qqTrack).filter((t) => t.id);
-          /* code=200 就返回（空页也返回），否则翻到最后一页会掉进下面的匿名兜底，
-             把整张公开歌单又返回一遍。空页 more=false，搬运工具据此收尾。 */
-          if (Number(d.code) === 200) {
-            const total = Number(d.total) || songs.length;
+        const buildParams = (lim, off) => {
+          const params = new URLSearchParams({ tid: String(id), limit: String(lim), offset: String(off) });
+          if (/^\d+$/.test(dir) && dir !== String(id)) params.set('dirid', dir);
+          return params.toString();
+        };
+        if (wantAll) {
+          const PAGE = 100;
+          const MAX_PAGES = 20;
+          let firstOk = false;
+          const seen = new Set();
+          const tracks = [];
+          let total = 0;
+          let limited = false;
+          let curOffset = 0;
+          for (let p = 0; p < MAX_PAGES; p += 1) {
+            let owned;
+            try {
+              owned = await qqRequest('/user/playlist-detail?' + buildParams(PAGE, curOffset), { cookie: authCookie });
+            } catch {
+              if (p === 0) break; /* 首页失败：退回下面的公开接口兜底 */
+              limited = true;
+              break;
+            }
+            const d = (owned && owned.data) || {};
+            if (Number(d.code) !== 200) {
+              if (p === 0) break; /* 首页非 200：退回公开接口兜底 */
+              limited = true;
+              break;
+            }
+            firstOk = true;
+            const rawSongs = Array.isArray(d.songs) ? d.songs : [];
+            const n = Number(d.total) || 0;
+            if (n > total) total = n;
+            let added = 0;
+            for (const it of rawSongs) {
+              const t = qqTrack(it);
+              if (!t.id || seen.has(t.id)) continue;
+              seen.add(t.id);
+              tracks.push(t);
+              added += 1;
+            }
+            curOffset += rawSongs.length;
+            if (!rawSongs.length || !d.more || added === 0 || (total > 0 && tracks.length >= total)) break;
+            if (p === MAX_PAGES - 1) limited = true;
+          }
+          if (firstOk) {
             return json(res, 200, {
               code: 200, source: 'qq',
               id: String(id),
               name: '',
               cover: '',
-              tracks: songs,
-              trackCount: total,
-              total,
-              more: songs.length ? !!d.more : false,
+              tracks,
+              trackCount: total || tracks.length,
+              total: total || tracks.length,
+              more: !!limited,
+              limited,
             });
           }
-        } catch { /* 边车超时/异常：照旧走下面的公开接口，不让新路径挡住旧路径 */ }
+        } else {
+          try {
+            const owned = await qqRequest('/user/playlist-detail?' + buildParams(limit, offset), { cookie: authCookie });
+            const d = (owned && owned.data) || {};
+            const songs = (Array.isArray(d.songs) ? d.songs : []).map(qqTrack).filter((t) => t.id);
+            /* code=200 就返回（空页也返回），否则翻到最后一页会掉进下面的匿名兜底，
+               把整张公开歌单又返回一遍。空页 more=false，搬运工具据此收尾。 */
+            if (Number(d.code) === 200) {
+              const total = Number(d.total) || songs.length;
+              return json(res, 200, {
+                code: 200, source: 'qq',
+                id: String(id),
+                name: '',
+                cover: '',
+                tracks: songs,
+                trackCount: total,
+                total,
+                more: songs.length ? !!d.more : false,
+              });
+            }
+          } catch { /* 边车超时/异常：照旧走下面的公开接口，不让新路径挡住旧路径 */ }
+        }
       }
       const r = await qqRequest(`/getSongListDetail/${encodeURIComponent(id)}`, { cookie: authCookie });
       const resp = (r.data && r.data.response) || {};
@@ -1168,6 +1426,58 @@ async function handleQQ(req, res, url) {
     }
 
     if (part === 'user/liked-songs') {
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
+      if (wantAll) {
+        const PAGE = 100;
+        const MAX_PAGES = 20;
+        const seen = new Set();
+        const tracks = [];
+        let total = 0;
+        let limited = false;
+        let curOffset = 0;
+        for (let p = 0; p < MAX_PAGES; p += 1) {
+          let r;
+          try {
+            r = await qqRequest(`/user/liked-songs?limit=${PAGE}&offset=${curOffset}`, { cookie: authCookie });
+          } catch (e) {
+            if (p === 0) throw e;
+            limited = true;
+            break;
+          }
+          const d = r.data || {};
+          if (Number(d.code) !== 200) {
+            if (p === 0) {
+              return json(res, 200, {
+                code: d.code || 401, source: 'qq', tracks: [],
+                error: d.code === 401 ? '先在卡片上扫码登录 QQ 音乐' : (d.message || '取「我喜欢」失败'),
+              });
+            }
+            limited = true;
+            break;
+          }
+          const rawSongs = Array.isArray(d.songs) ? d.songs : [];
+          const n = Number(d.total) || 0;
+          if (n > total) total = n;
+          let added = 0;
+          for (const it of rawSongs) {
+            const t = qqTrack(it);
+            if (!t.id || seen.has(t.id)) continue;
+            seen.add(t.id);
+            tracks.push(t);
+            added += 1;
+          }
+          curOffset += rawSongs.length;
+          if (!rawSongs.length || !d.more || added === 0 || (total > 0 && tracks.length >= total)) break;
+          if (p === MAX_PAGES - 1) limited = true;
+        }
+        return json(res, 200, {
+          code: 200, source: 'qq',
+          tracks,
+          total: total || tracks.length,
+          more: !!limited,
+          limited,
+        });
+      }
       /* 搬运工具按 offset/limit 翻页：offset 透传给边车，回包带 more 供它判断终点 */
       const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 100));
       const offset = Math.max(0, Number(q.get('offset')) || 0);
@@ -1662,9 +1972,11 @@ function scSpawn(name) {
     extraEnv = { ELECTRON_RUN_AS_NODE: '1' };
   }
 
+  const hot = buildSidecarHotLaunch(meta.dir);
   const env = {
     ...process.env,
     ...extraEnv,
+    ...hot.extraEnv,
     // 边车盯着父进程，主服务退出后自己不赖着占端口
     [`${meta.env}_PARENT_PID`]: String(process.pid),
   };
@@ -1676,12 +1988,13 @@ function scSpawn(name) {
   else delete env.KUGOU_PROFILE;
 
   const fd = fs.openSync(logFile, 'a');
-  const child = spawn(bin, [entry], {
+  const child = spawn(bin, [...hot.argsPrefix, entry], {
     cwd: dir,
     windowsHide: true,
     stdio: ['ignore', fd, fd],
     env,
   });
+  child.__liziHotService = hot.isHot;
   st.child = child;
   fs.closeSync(fd);
   child.on('error', (e) => console.warn(`  ${name} 边车启动失败:`, e.message));
@@ -1696,13 +2009,13 @@ function scSpawn(name) {
 }
 
 /** 拿到一个可用端口：已有的能 ping 通就复用，否则拉起一个并等它就绪 */
-async function ensureSidecar(name) {
+async function ensureSidecar(name, retriedAfterRollback = false) {
   const st = scState[name];
   const alive = scPort(name);
   if (alive && await scPing(name, alive)) return alive;
-  if (st.starting) return st.starting;
+  if (st.starting && !retriedAfterRollback) return st.starting;
 
-  st.starting = (async () => {
+  const task = (async () => {
     // Node 版本不够时不要 spawn，直接抛（前端据此置灰 + 说原因）
     if (SIDECARS[name].node24) {
       const r = resolveNode24();
@@ -1713,17 +2026,53 @@ async function ensureSidecar(name) {
     const started = Date.now();
     while (Date.now() - started < 25000) {
       if (child.exitCode !== null) {
+        if (child.__liziHotService && !retriedAfterRollback) {
+          console.warn(`  ${name} 边车热更版启动失败，自动回滚为内置版并重启`);
+          rollbackHotServiceDir(SIDECARS[name].dir, `启动退出 code=${child.exitCode}`);
+          return ensureSidecar(name, true);
+        }
         throw new Error(`${name} 边车直接退出了（code=${child.exitCode}）\n${scLogTail(name)}`);
       }
       const port = scPort(name);
       if (port && await scPing(name, port)) return port;
       await sleep(150);
     }
+    if (child.__liziHotService && !retriedAfterRollback) {
+      try { child.kill(); } catch { /* ignore */ }
+      console.warn(`  ${name} 边车热更版启动超时，自动回滚为内置版并重启`);
+      rollbackHotServiceDir(SIDECARS[name].dir, '25 秒内未就绪');
+      return ensureSidecar(name, true);
+    }
     throw new Error(`${name} 边车 25 秒内没有就绪\n` + scLogTail(name));
-  })().finally(() => { st.starting = null; });
+  })();
 
-  return st.starting;
+  if (!retriedAfterRollback) {
+    st.starting = task.finally(() => { st.starting = null; });
+    return st.starting;
+  }
+  return task;
 }
+
+/* 热更新音源边车脚本后，自动停止受影响的旧边车进程（下次请求或按需立即拉起新代码） */
+setHotServicesChangedHook(async (serviceDirs) => {
+  const dirSet = new Set(serviceDirs || []);
+  if (dirSet.has('qq-api')) {
+    if (qqChild && qqChild.exitCode === null) {
+      try { qqChild.kill(); } catch { /* ignore */ }
+    }
+    qqChild = null;
+    try { fs.unlinkSync(QQ_PORT_FILE); } catch { /* ignore */ }
+  }
+  for (const [name, meta] of Object.entries(SIDECARS)) {
+    if (!dirSet.has(meta.dir)) continue;
+    const st = scState[name];
+    if (st && st.child && st.child.exitCode === null) {
+      try { st.child.kill(); } catch { /* ignore */ }
+    }
+    if (st) st.child = null;
+    try { fs.unlinkSync(scPaths(name).portFile); } catch { /* ignore */ }
+  }
+});
 
 /** 跟边车说话（cookie 用 query 传的 `cookie=k=v; k=v` 形式，酷狗那套只认这个） */
 async function scRequest(name, pathname, { cookie = '', timeout = 20000, method = 'GET', payload, cookieHeaderOnly = false } = {}) {
@@ -2353,6 +2702,72 @@ async function handleNetease(req, res, url) {
       return json(res, 200, out);
     }
 
+    /* 网易云「每日推荐」专用路由（2026-11-26）：
+       1. 没登录（无 MUSIC_U）直接返回 301 + loggedIn:false，不误导前端；
+       2. 已登录时传 timestamp 绕过边车 2 分钟 apicache（避免缓存到登录前的空结果）；
+       3. 边车未起/超时/空返回时自动降级到本服务自带的 weapi /v1/discovery/recommend/songs；
+       4. 同时回 tracks（标准格式，供沉浸选歌用）和 data.dailySongs（兼容大厅原逻辑）。 */
+    if (part === 'recommend/songs') {
+      if (!cookies.MUSIC_U) {
+        return json(res, 200, {
+          code: 301,
+          loggedIn: false,
+          personal: false,
+          tracks: [],
+          data: { dailySongs: [], recommendReasons: [] },
+        });
+      }
+      let dailySongs = [];
+      let recommendReasons = [];
+      let via = '';
+      try {
+        const r = await ncRequest('/recommend/songs', {
+          params: { timestamp: Date.now(), ua: NETEASE_UA },
+          cookie: cookieHeader(),
+          timeout: 15000,
+        });
+        const d = (r && r.data && r.data.data) || {};
+        if (Array.isArray(d.dailySongs) && d.dailySongs.length) {
+          dailySongs = d.dailySongs;
+          recommendReasons = Array.isArray(d.recommendReasons) ? d.recommendReasons : [];
+          via = 'sidecar';
+        }
+      } catch { /* 边车不可用时走下面 weapi 直连 */ }
+
+      if (!dailySongs.length) {
+        try {
+          const w = await weapiRequest(ROUTES['recommend/songs'].path, {});
+          const arr = (w && w.data && Array.isArray(w.data.dailySongs) && w.data.dailySongs)
+            || (w && Array.isArray(w.recommend) && w.recommend)
+            || [];
+          if (arr.length) {
+            dailySongs = arr;
+            recommendReasons = (w && w.data && Array.isArray(w.data.recommendReasons)) ? w.data.recommendReasons : [];
+            via = 'weapi';
+          }
+        } catch { /* 双通道皆失败则交由前端提示 */ }
+      }
+
+      const why = Object.create(null);
+      for (const r of recommendReasons) {
+        if (r && r.songId) why[r.songId] = r.reason || '';
+      }
+      const tracks = dailySongs.map((it) => {
+        const t = toTrack(it);
+        if (!t) return null;
+        return { ...t, reason: why[t.id] || it.reason || '' };
+      }).filter(Boolean);
+
+      return json(res, 200, {
+        code: tracks.length ? 200 : 502,
+        loggedIn: true,
+        personal: tracks.length > 0,
+        via,
+        tracks,
+        data: { dailySongs, recommendReasons },
+      });
+    }
+
     /* 兜底透明转发：/api/netease/<其余> → 边车 /<其余>。
        客户端传来的 cookie / randomCNIP / realIP 一律丢掉：cookie 用我们自己的，
        IP 参数不许客户端指定（边车那边已经强制走随机 CN IP，见 start.mjs 的补丁）。
@@ -2683,43 +3098,112 @@ function kgUserContext() {
   return a;
 }
 
-/** 从 /user/detail、/user/vip/detail 的响应判断某个版本的 VIP。
- *  envelope / data 嵌套都看；普通版只认非 concept 条目，概念版只认 busi_type==='concept'
- *  （字段见 kugoumusicapi 的 user_vip_detail.js：busi_vip[].is_vip / busi_type）。 */
-function kgVipInfo(data, profile = 'normal') {
-  if (!data || typeof data !== 'object') return false;
+/** 判定日期字符串或时间戳是否仍在未来（酷狗 vip_end_time / m_end_time） */
+function kgFutureTime(v) {
+  if (!v) return false;
+  if (typeof v === 'number') return (v > 1e12 ? v : v * 1000) > Date.now();
+  const s = String(v).trim();
+  if (!s || /^0000|^1970/.test(s)) return false;
+  const t = Date.parse(s.includes('T') ? s : s.replace(' ', 'T') + '+08:00');
+  return Number.isFinite(t) && t > Date.now();
+}
+
+/** 从 /user/detail、/user/vip/detail、/youth/union/vip 的响应解析酷狗各类付费权益：
+ *  完整覆盖超级 VIP（SVIP）、豪华/普通 VIP、畅听 VIP（tvip/changting）、音乐包（m_type/roam/mp）、
+ *  概念版联合会员（dvip/qvip/concept）。返回 { vip, vipLabel, vipTypes }。 */
+function kgVipDetails(data, profile = 'normal') {
+  const empty = { vip: false, vipLabel: '', vipTypes: [] };
+  if (!data || typeof data !== 'object') return empty;
+  const types = new Set();
+  const addType = (label) => { if (label) types.add(label); };
   const layers = [data];
   if (data.data && typeof data.data === 'object') layers.push(data.data);
+
   for (const d of layers) {
-    if (Number(d.vip_type) > 0) return true;
-    if (d.is_vip === true || d.is_vip === 1 || Number(d.is_vip) > 0) return true;
+    const vt = Number(d.vip_type);
+    if (Number(d.svip_level) > 0 || kgFutureTime(d.su_vip_end_time) || vt === 6) addType('超级VIP');
+    if (
+      Number(d.tvip_type) > 0 || Number(d.t_vip) > 0
+      || d.is_tvip === true || Number(d.is_tvip) > 0
+      || kgFutureTime(d.tvip_end_time) || kgFutureTime(d.t_vip_end_time) || kgFutureTime(d.listen_vip_end_time)
+    ) {
+      addType('畅听VIP');
+    }
+    if (
+      Number(d.m_type) > 0 || Number(d.roam_type) > 0
+      || kgFutureTime(d.m_end_time) || kgFutureTime(d.roam_end_time)
+    ) {
+      addType('音乐包');
+    }
+    if (
+      (vt > 0 && vt !== 6)
+      || d.is_vip === true || d.is_vip === 1 || Number(d.is_vip) > 0
+      || Number(d.y_type) > 0
+      || kgFutureTime(d.vip_end_time)
+    ) {
+      addType('VIP');
+    }
   }
+
   const busi = [];
   for (const d of layers) {
     if (Array.isArray(d.busi_vip)) busi.push(...d.busi_vip);
   }
   for (const it of busi) {
     if (!it || typeof it !== 'object') continue;
-    if (!(it.is_vip === true || it.is_vip === 1 || Number(it.is_vip) > 0)) continue;
-    const type = String(it.busi_type || it.busiType || '').toLowerCase();
-    if (kgProfileName(profile) === 'lite') {
-      if (type === 'concept') return true;
-    } else if (type && type !== 'concept') {
-      return true;
-    }
+    const active = it.is_vip === true || it.is_vip === 1 || Number(it.is_vip) > 0
+      || it.is_paid_vip === true || it.is_paid_vip === 1 || Number(it.is_paid_vip) > 0
+      || kgFutureTime(it.vip_end_time) || kgFutureTime(it.m_end_time)
+      || kgFutureTime(it.tvip_end_time) || kgFutureTime(it.su_vip_end_time);
+    if (!active) continue;
+    const ptype = String(it.product_type || it.productType || '').toLowerCase();
+    const btype = String(it.busi_type || it.busiType || '').toLowerCase();
+    const combined = `${ptype} ${btype}`;
+    if (/svip|super/.test(combined)) addType('超级VIP');
+    else if (/tvip|changting|listen/.test(combined)) addType('畅听VIP');
+    else if (/(^|\s)(mp|m_type|music_pack|roam)(\s|$)/.test(combined)) addType('音乐包');
+    else if (/dvip|qvip|concept/.test(combined)) addType('概念VIP');
+    else addType('VIP');
   }
-  return false;
+
+  const list = [...types];
+  const order = ['超级VIP', 'VIP', '概念VIP', '畅听VIP', '音乐包'];
+  const vipLabel = order.find((k) => types.has(k)) || list[0] || '';
+  return { vip: list.length > 0, vipLabel, vipTypes: list };
+}
+
+function kgMergeVipDetails(...items) {
+  const types = new Set();
+  for (const it of items) {
+    if (!it) continue;
+    if (Array.isArray(it.vipTypes)) it.vipTypes.forEach((t) => { if (t) types.add(t); });
+    else if (it.vipLabel) types.add(it.vipLabel);
+    else if (it.vip === true) types.add('VIP');
+  }
+  const list = [...types];
+  const order = ['超级VIP', 'VIP', '概念VIP', '畅听VIP', '音乐包'];
+  return {
+    vip: list.length > 0,
+    vipLabel: order.find((k) => types.has(k)) || list[0] || '',
+    vipTypes: list,
+  };
+}
+
+function kgVipInfo(data, profile = 'normal') {
+  return kgVipDetails(data, profile).vip;
 }
 
 /* 状态结果缓存：只缓存「两版各自的登录 / VIP 显示」，不参与 active 选路。
-   登录 / 登出 / platform/evaluate 立即失效。 */
+   登录 / 登出 / platform/evaluate / ?refresh=1 立即失效。 */
 const KG_EVAL_TTL = 10 * 60 * 1000;
+const KG_TOKEN_REFRESH_MIN_MS = 60 * 1000;
+const kgTokenRefreshAt = { normal: 0, lite: 0 };
 const kgPlatform = {
   active: 'normal',
   activeProfile: 'normal',
   profileSource: 'default',
-  normal: { loggedIn: false, vip: false },
-  lite: { loggedIn: false, vip: false },
+  normal: { loggedIn: false, vip: false, vipLabel: '', vipTypes: [], nickname: '', avatar: '', uid: '' },
+  lite: { loggedIn: false, vip: false, vipLabel: '', vipTypes: [], nickname: '', avatar: '', uid: '' },
   checkedAt: 0,
   promise: null,
 };
@@ -2752,64 +3236,181 @@ function kgInvalidateEval() {
    （/youth/day/vip + /youth/day/vip/upgrade，同一天一次，记录落
    .auth-state/vip-claim.json）。用户明确要求不提供这种代领服务，整段移除；
    这里只读账号当前 VIP。 */
-async function kgLiteVipDetail(cookie, timeout = 20000) {
+async function kgVipDetail(profile, cookie, timeout = 12000) {
   try {
-    /* 加时间戳：边车给所有响应挂了 2 分钟 apicache，登录 / 退出前后同一个 URL 会读到旧结果 */
-    const r = await scRequest('kugouLite', `/user/vip/detail?_=${Date.now()}`,
+    const r = await scRequest(kgSidecarName(profile), `/user/vip/detail?_=${Date.now()}`,
       { cookie, timeout, cookieHeaderOnly: true });
     return r.data;
   } catch (e) {
-    console.warn('  酷狗概念版 VIP 详情请求失败:', (e && e.code) || 'network');
+    console.warn(`  酷狗(${profile}) VIP 详情请求失败:`, (e && e.code) || 'network');
     return null;
   }
 }
-/** 只计算显示用的登录 / VIP，不改 active。active 由 kgResolveActive 按登录记录决定。 */
+/** 联合 VIP 详情（/youth/union/vip → /v1/get_union_vip 带 opt_product_types=dvip,qvip & product_type=svip），
+ *  补齐概念版超级 VIP / 畅听 VIP / 音乐包 / 联合会员字段。 */
+async function kgUnionVipDetail(profile, cookie, timeout = 12000) {
+  try {
+    const r = await scRequest(kgSidecarName(profile), `/youth/union/vip?_=${Date.now()}`,
+      { cookie, timeout, cookieHeaderOnly: true });
+    return r.data;
+  } catch (e) {
+    console.warn(`  酷狗(${profile}) 联合 VIP 详情请求失败:`, (e && e.code) || 'network');
+    return null;
+  }
+}
+async function kgLiteVipDetail(cookie, timeout = 20000) {
+  return kgVipDetail('lite', cookie, timeout);
+}
+
+/** 通过 /login/token（/v5/login_by_token）续期并拉取最新的 vip_type / vip_token 写回 jar。
+ *  用户登录后再开通 VIP / 畅听 VIP / 音乐包，不刷新就拿不到新的 vip_token。 */
+async function kgRefreshToken(profile, force = false) {
+  const who = kgProfileName(profile);
+  const jar = kgJarGet(who);
+  if (!jar.token || !jar.userid) return { ok: false, changed: false };
+  const now = Date.now();
+  if (!force && now - (kgTokenRefreshAt[who] || 0) < KG_TOKEN_REFRESH_MIN_MS) {
+    return { ok: true, skipped: true, changed: false };
+  }
+  kgTokenRefreshAt[who] = now;
+  try {
+    const r = await scRequest(kgSidecarName(who), `/login/token?_=${now}`, {
+      cookie: kgCookie(who),
+      timeout: 10000,
+      cookieHeaderOnly: true,
+    });
+    if (Number(r.data && r.data.status) !== 1) return { ok: false, changed: false };
+    const fresh = kgLoginFields(r);
+    if (!fresh.token && !fresh.vip_token && fresh.vip_type === undefined) {
+      return { ok: false, changed: false };
+    }
+    const next = { ...jar };
+    let changed = false;
+    for (const k of ['token', 't1', 'userid', 'vip_type', 'vip_token']) {
+      if (fresh[k] !== undefined && String(fresh[k]) !== String(jar[k] ?? '')) {
+        next[k] = fresh[k];
+        changed = true;
+      }
+    }
+    if (changed) {
+      kgJarWrite(next, who);
+      console.log(`  酷狗(${who}) token 已热刷新（vip_type=${next.vip_type || '0'}, hasVipToken=${!!next.vip_token}）`);
+    }
+    return { ok: true, changed, vipType: next.vip_type || '' };
+  } catch (e) {
+    console.warn(`  酷狗(${who}) token 刷新失败:`, (e && e.code) || (e && e.message) || 'network');
+    return { ok: false, changed: false };
+  }
+}
+
+/** 只计算显示用的登录 / VIP，不改 active。active 由 kgResolveActive 按登录记录决定。
+ *  2026-12-02：普通版与概念版均并行查 /user/detail + /user/vip/detail + /youth/union/vip，
+ *  覆盖超级 VIP / 豪华 VIP / 畅听 VIP / 音乐包 / 概念联合 VIP；探测失败标 vip: null（未知）且不长缓存。 */
 async function kgEvaluatePlatform() {
   const act = kgResolveActive(true);
-  const normal = { loggedIn: !!kgJarGet('normal').token, vip: false };
-  const lite = { loggedIn: !!kgJarGet('lite').token, vip: false };
+  const normal = {
+    loggedIn: !!kgJarGet('normal').token,
+    vip: null,
+    vipLabel: '',
+    vipTypes: [],
+    nickname: '',
+    avatar: '',
+    uid: String(kgJarGet('normal').userid || ''),
+  };
+  const lite = {
+    loggedIn: !!kgJarGet('lite').token,
+    vip: null,
+    vipLabel: '',
+    vipTypes: [],
+    nickname: '',
+    avatar: '',
+    uid: String(kgJarGet('lite').userid || ''),
+  };
+  let uncertain = false;
 
-  /* 两版并行探测，单次 12s 上限；VIP 只用于显示，探测超时按「没探到」处理，
-     不能让它拖垮设置页的 20s 前端超时。 */
-  const normalProbe = (async () => {
-    if (!normal.loggedIn) return;
-    try {
-      const r = await scRequest(kgSidecarName('normal'), `/user/detail?_=${Date.now()}`,
-        { cookie: kgCookie('normal'), timeout: 12000, cookieHeaderOnly: true });
-      normal.vip = kgVipInfo(r.data, 'normal');
-      /* user/detail 明确回 status!=1 才算失效；网络/边车错误时保留 jar 里的登录态 */
-      if (Number(r.data && r.data.status) !== 1) normal.loggedIn = false;
-    } catch (e) {
-      console.warn('  酷狗普通版 VIP 检测失败:', (e && e.code) || 'network');
-    }
-  })();
-  const liteProbe = (async () => {
-    if (!lite.loggedIn) return;
-    const cookie = kgCookie('lite');
-    /* user/detail 和概念版 VIP 详情互不依赖，并行查；串行最坏 24s 太久了。
-       只读状态，不代领 —— 没有 VIP 就按没有处理。 */
+  const probeProfile = async (who, target) => {
+    if (!target.loggedIn) { target.vip = false; target.vipLabel = ''; target.vipTypes = []; target.uid = ''; return; }
+    const cookie = kgCookie(who);
+    const jarVip = Number(kgJarGet(who).vip_type) > 0;
+    let detailOk = false;
+    let vipOk = false;
+    let detailRes = null;
+    let vipRes = null;
+    let unionRes = null;
     const detailP = (async () => {
       try {
-        const r = await scRequest('kugouLite', `/user/detail?_=${Date.now()}`,
+        const r = await scRequest(kgSidecarName(who), `/user/detail?_=${Date.now()}`,
           { cookie, timeout: 12000, cookieHeaderOnly: true });
-        lite.vip = kgVipInfo(r.data, 'lite');
-        if (Number(r.data && r.data.status) !== 1) lite.loggedIn = false;
+        if (Number(r.data && r.data.status) !== 1) {
+          target.loggedIn = false;
+          target.nickname = '';
+          target.avatar = '';
+          detailOk = true;
+          return;
+        }
+        const d = (r.data && r.data.data) || {};
+        target.nickname = d.nickname || d.user_name || '';
+        target.avatar = d.pic || d.avatar || '';
+        target.uid = String(d.userid || kgJarGet(who).userid || '');
+        detailOk = true;
+        detailRes = kgVipDetails(r.data, who);
       } catch (e) {
-        console.warn('  酷狗概念版 VIP 检测失败:', (e && e.code) || 'network');
+        console.warn(`  酷狗(${who}) 详情检测失败:`, (e && e.code) || 'network');
       }
     })();
     const vipP = (async () => {
-      const v = kgVipInfo(await kgLiteVipDetail(cookie, 12000), 'lite');
-      if (v) lite.vip = true;
+      const vd = await kgVipDetail(who, cookie, 12000);
+      if (vd && typeof vd === 'object') {
+        vipOk = true;
+        vipRes = kgVipDetails(vd, who);
+      }
     })();
-    await Promise.all([detailP, vipP]);
-  })();
-  await Promise.all([normalProbe, liteProbe]);
+    const unionP = (async () => {
+      const ud = await kgUnionVipDetail(who, cookie, 12000);
+      if (ud && typeof ud === 'object') {
+        vipOk = true;
+        unionRes = kgVipDetails(ud, who);
+      }
+    })();
+    await Promise.all([detailP, vipP, unionP]);
+    const merged = kgMergeVipDetails(
+      detailRes,
+      vipRes,
+      unionRes,
+      jarVip ? { vip: true, vipLabel: Number(kgJarGet(who).vip_type) === 6 ? '超级VIP' : 'VIP' } : null,
+    );
+    if (!target.loggedIn) {
+      target.vip = false;
+      target.vipLabel = '';
+      target.vipTypes = [];
+    } else if (merged.vip) {
+      target.vip = true;
+      target.vipLabel = merged.vipLabel || 'VIP';
+      target.vipTypes = merged.vipTypes;
+    } else if (vipOk) {
+      target.vip = false;
+      target.vipLabel = '';
+      target.vipTypes = [];
+    } else if (detailOk) {
+      /* /user/vip/detail 失败时不能把 /user/detail 的缺省值当成「确定无 VIP」 */
+      target.vip = null;
+      target.vipLabel = '';
+      target.vipTypes = [];
+      uncertain = true;
+    } else {
+      target.vip = null;
+      target.vipLabel = '';
+      target.vipTypes = [];
+      uncertain = true;
+    }
+  };
+
+  await Promise.all([probeProfile('normal', normal), probeProfile('lite', lite)]);
 
   /* VIP 只影响显示，绝不参与 active */
   const active = act.profile;
-  console.log(`  酷狗版本：active=${active}(${act.source}) normal logged=${normal.loggedIn} vip=${normal.vip}；lite logged=${lite.loggedIn} vip=${lite.vip}`);
-  return { normal, lite, active, activeProfile: active, profileSource: act.source };
+  console.log(`  酷狗版本：active=${active}(${act.source}) normal logged=${normal.loggedIn} vip=${normal.vip}(${normal.vipLabel || '-'})；lite logged=${lite.loggedIn} vip=${lite.vip}(${lite.vipLabel || '-'})`);
+  return { normal, lite, active, activeProfile: active, profileSource: act.source, uncertain };
 }
 async function kgEnsureEvaluated(force = false) {
   const fresh = () => kgPlatform.checkedAt > 0 && Date.now() - kgPlatform.checkedAt < KG_EVAL_TTL;
@@ -2827,7 +3428,8 @@ async function kgEnsureEvaluated(force = false) {
       kgPlatform.active = out.active;
       kgPlatform.activeProfile = out.activeProfile || out.active;
       kgPlatform.profileSource = out.profileSource || kgResolveActive().source;
-      kgPlatform.checkedAt = Date.now();
+      /* 探测不确定（超时/网络抖动）只短缓存 20 秒，避免把「未查清」锁死 10 分钟 */
+      kgPlatform.checkedAt = out.uncertain ? (Date.now() - KG_EVAL_TTL + 20000) : Date.now();
     })
     .catch((e) => console.warn('  酷狗状态检测失败:', (e && e.code) || (e && e.message) || 'unknown'))
     .finally(() => { if (gen === kgEvalGen) kgPlatform.promise = null; });
@@ -2835,11 +3437,11 @@ async function kgEnsureEvaluated(force = false) {
   return kgPlatformSnapshot();
 }
 
-/** 扫码成功那一轮：token / userid / vip_type / vip_token 可能在 Set-Cookie，
+/** 扫码成功 / 续期那一轮：token / t1 / userid / vip_type / vip_token 可能在 Set-Cookie，
     也可能只在上游 body（data 里）。两处都抓；空值不覆盖已有字段。 */
 function kgLoginFields(r) {
   const out = {};
-  const keys = ['token', 'userid', 'vip_type', 'vip_token'];
+  const keys = ['token', 't1', 'userid', 'vip_type', 'vip_token'];
   const put = (k, v) => {
     if (!keys.includes(k) || v === undefined || v === null) return;
     const s = String(v).trim();
@@ -2891,13 +3493,20 @@ function kugouTrack(it) {
   const singers = Array.isArray(it.Singers) ? it.Singers : [];
   const artist = singers.map((s) => s.name).filter(Boolean).join(' / ')
     || String(it.SingerName || '').split(/[、,&]/).map((s) => s.trim()).filter(Boolean).join(' / ');
-  let name = it.SongName || '';
+  /* 合辑/翻唱条目偶尔没有 SongName（上游按文件建条目），OrSongName 是同一首的
+     原始歌名，比 FileName（「歌手 - 歌名」）更干净；两个都没有才去拆文件名。 */
+  let name = it.SongName || it.OrSongName || '';
   if (!name) {
     const fn = String(it.FileName || '');
     const cut = fn.indexOf(' - ');
     name = cut > 0 ? fn.slice(cut + 3) : fn;
   }
   const tpl = it.trans_param && it.trans_param.union_cover;
+  const privRaw = it.AlbumPrivilege !== undefined ? it.AlbumPrivilege
+    : (it.Privilege !== undefined ? it.Privilege : it.privilege);
+  const privilege = Number(privRaw);
+  const unplayable = privilege === 5;
+  const appidBlock = String((it.trans_param && it.trans_param.appid_block) || '');
   return {
     id: it.FileHash,
     source: 'kugou',
@@ -2910,6 +3519,11 @@ function kugouTrack(it) {
     duration: (it.Duration || 0) * 1000,
     // PayType: 0 免费 / 2 试听或付费 / 3 付费。只用来打小签，实际能不能放看 /song/url
     fee: Number(it.PayType) > 0 ? 1 : 0,
+    privilege: Number.isFinite(privilege) ? privilege : 0,
+    unplayable,
+    oldCpy: Number(it.OldCpy) === 1,
+    isOriginal: Number(it.IsOriginal) === 1,
+    appidBlock,
     hash: it.FileHash,
     /* 播放取流只认 FileHash + MixSongID。Audioid / Scid 不是 album_audio_id：
        实测把它当 album_audio_id 传给 /v5/url，上游会按它返回**另一首**的音频
@@ -3154,6 +3768,27 @@ async function handleKugou(req, res, url) {
     return json(res, 200, ev);
   }
 
+  /* 切换当前主页/播放使用的酷狗版本（normal / lite 都已登录时供设置页手动切换） */
+  if (part === 'profile/select') {
+    const target = q.get('profile') === 'lite' ? 'lite' : (q.get('profile') === 'normal' ? 'normal' : '');
+    if (!target) return json(res, 400, { code: 400, ok: false, error: 'profile must be normal or lite' });
+    if (!kgJarGet(target).token) {
+      return json(res, 200, {
+        code: 400, ok: false,
+        error: `${target === 'lite' ? '酷狗概念版' : '酷狗音乐'} 尚未登录`,
+      });
+    }
+    const act = kgSaveActive(target, 'manual');
+    kgInvalidateEval();
+    const evSnap = await kgEnsureEvaluated(false);
+    return json(res, 200, {
+      ...evSnap,
+      ok: true,
+      activeProfile: act.ok ? target : evSnap.activeProfile,
+      platform: act.ok ? target : evSnap.active,
+    });
+  }
+
   /* status 才需要探测两版 VIP；其它接口（含 health）不碰它。
      health 是存活/启动探测，没必要为了显示 VIP 先等两轮 /user/detail。 */
   let ev = null;
@@ -3193,18 +3828,30 @@ async function handleKugou(req, res, url) {
   try {
     if (part === 'status') {
       const diag = kgDiagnostics();
+      const reqProfile = q.get('profile') === 'lite' ? 'lite' : (q.get('profile') === 'normal' ? 'normal' : '');
+      const forceRefresh = q.get('refresh') === '1' || q.get('force') === '1';
       /* active / 两版有没有 token 都只看磁盘，不依赖 VIP 探测 */
       const act = kgResolveActive(true);
       const activeNow = act.profile;
+      /* 带了 ?profile=normal|lite（设置页两个独立登录行）时只查对应那一版；
+         不带 profile（大厅/歌单迁移等主页入口）按 active 优先并允许退到另一已登录版。 */
+      const candidates = [];
+      if (reqProfile) {
+        if (kgJarGet(reqProfile).token) candidates.push(reqProfile);
+      } else {
+        if (kgJarGet(activeNow).token) candidates.push(activeNow);
+        for (const p of ['normal', 'lite']) {
+          if (p !== activeNow && kgJarGet(p).token) candidates.push(p);
+        }
+      }
+      /* 强刷模式（如从后台切回、刚买完 VIP）：先跑一次 /login/token 同步最新 vip_type / vip_token，
+         再跳过 10 分钟缓存重新评估两版 VIP 状态。 */
+      if (forceRefresh && candidates.length) {
+        await Promise.all(candidates.map((who) => kgRefreshToken(who, false)));
+      }
       /* 两版 VIP 显示评估 + 当前版身份探测并行：以前先 await 评估再探测，
          两次等待叠加会顶穿前端 20s 超时。 */
-      const evalP = needEval();
-      /* 候选只看 jar 里有没有 token；VIP 判定失败不参与「是否登录」 */
-      const candidates = [];
-      if (kgJarGet(activeNow).token) candidates.push(activeNow);
-      for (const p of ['normal', 'lite']) {
-        if (p !== activeNow && kgJarGet(p).token) candidates.push(p);
-      }
+      const evalP = needEval(forceRefresh);
       /* 候选并行问；结果按 candidates 的顺序取第一个成功的（active 优先）。 */
       const probeP = candidates.length
         ? Promise.all(candidates.map(async (who) => {
@@ -3233,10 +3880,24 @@ async function handleKugou(req, res, url) {
         profiles: diag.profiles,
       };
       if (!candidates.length) {
-        return json(res, 200, { ...base, loggedIn: false, vip: false, error: null });
+        return json(res, 200, {
+          ...base,
+          ...(reqProfile ? { profile: reqProfile } : {}),
+          loggedIn: false, nickname: '', avatar: '', uid: '', vip: false, vipLabel: '', vipTypes: [], error: null,
+        });
       }
       if (hit) {
-        /* VIP 只属于「真正回答 /user/detail 的这一版」，不能拿另一版的 VIP 冒充 */
+        /* 合并 /user/detail 与 evalP（含 /user/vip/detail + /youth/union/vip）两处结果：
+           任一确认有 VIP 即 true 并带具体权益标签（超级VIP / 豪华VIP / 畅听VIP / 音乐包）。 */
+        const detailVip = kgVipDetails(hit.r.data, hit.who);
+        const evalSide = e && e[hit.who];
+        const merged = kgMergeVipDetails(
+          detailVip,
+          evalSide && evalSide.vip === true ? evalSide : null,
+        );
+        const mergedVip = merged.vip
+          ? true
+          : (evalSide && evalSide.vip === false ? false : null);
         return json(res, 200, {
           ...base,
           loggedIn: true,
@@ -3245,12 +3906,16 @@ async function handleKugou(req, res, url) {
           nickname: hit.d.nickname || hit.d.user_name || '酷狗用户',
           avatar: hit.d.pic || hit.d.avatar || '',
           uid: String(hit.d.userid || kgJarGet(hit.who).userid || ''),
-          vip: kgVipInfo(hit.r.data, hit.who),
+          vip: mergedVip,
+          vipLabel: merged.vip ? (merged.vipLabel || 'VIP') : '',
+          vipTypes: merged.vipTypes,
           error: null,
         });
       }
       return json(res, 200, {
-        ...base, loggedIn: false, vip: false,
+        ...base,
+        ...(reqProfile ? { profile: reqProfile } : {}),
+        loggedIn: false, nickname: '', avatar: '', uid: '', vip: false, vipLabel: '', vipTypes: [],
         error: '登录态可能已过期（重新扫码）',
       });
     }
@@ -3336,6 +4001,8 @@ async function handleKugou(req, res, url) {
            用户看到的是超时，登录其实已经保存了。另一个版本的 VIP/登录态
            由设置页 1.2s 后自己调 /status 校正。
            VIP 只用于显示，绝不参与版本选择。 */
+        let vipFound = Number(fields.vip_type) > 0;
+        let vipKnown = false;
         const detailProbe = (async () => {
           try {
             const who = await scRequest(loginSidecar, `/user/detail?_=${Date.now()}`,
@@ -3343,18 +4010,28 @@ async function handleKugou(req, res, url) {
             const d = (who.data && who.data.data) || {};
             out.nickname = d.nickname || d.user_name || '';
             out.avatar = d.pic || '';
-            if (loginProfile === 'normal' && Number(who.data && who.data.status) === 1) {
-              out.vip = kgVipInfo(who.data, 'normal');
+            if (Number(who.data && who.data.status) === 1 && kgVipInfo(who.data, loginProfile)) {
+              vipFound = true;
             }
           } catch { /* 昵称查不到不影响登录 */ }
         })();
-        const vipProbe = loginProfile === 'lite'
-          ? kgLiteVipDetail(kgCookie('lite'), 6000).then((v) => { out.vip = kgVipInfo(v, 'lite'); })
-          : Promise.resolve();
+        const vipProbe = kgVipDetail(loginProfile, kgCookie(loginProfile), 6000).then((v) => {
+          if (v && typeof v === 'object') {
+            vipKnown = true;
+            if (kgVipInfo(v, loginProfile)) vipFound = true;
+          }
+        });
         await Promise.all([detailProbe, vipProbe]);
-        out.vip = !!out.vip;
-        out.normal = { loggedIn: !!kgJarGet('normal').token, vip: loginProfile === 'normal' ? out.vip : false };
-        out.lite = { loggedIn: !!kgJarGet('lite').token, vip: loginProfile === 'lite' ? out.vip : false };
+        out.vip = vipFound ? true : (vipKnown ? false : null);
+        const prevOther = loginProfile === 'normal' ? kgPlatform.lite : kgPlatform.normal;
+        out.normal = {
+          loggedIn: !!kgJarGet('normal').token,
+          vip: loginProfile === 'normal' ? out.vip : (kgJarGet('normal').token ? (prevOther && prevOther.vip != null ? prevOther.vip : null) : false),
+        };
+        out.lite = {
+          loggedIn: !!kgJarGet('lite').token,
+          vip: loginProfile === 'lite' ? out.vip : (kgJarGet('lite').token ? (prevOther && prevOther.vip != null ? prevOther.vip : null) : false),
+        };
       }
       return json(res, 200, out);
     }
@@ -3399,11 +4076,40 @@ async function handleKugou(req, res, url) {
           error: (r.data && (r.data.error || r.data.message)) || (Number(r.data && r.data.status) === 1 ? '没有结果' : '酷狗搜索失败'),
         });
       }
+      /* 展开 Grp 可播子版本：当主条目 privilege===5（无音源已下架）而同曲 Grp 里有可播版本时，
+         把可播版本排到前面，避免搬运与搜索直接命中已下架空壳。 */
+      const expanded = [];
+      const seenHash = new Set();
+      const pushTrack = (tr) => {
+        if (!tr || !tr.id || !tr.name) return;
+        const hk = String(tr.hash || tr.id).toLowerCase();
+        if (seenHash.has(hk)) return;
+        seenHash.add(hk);
+        expanded.push(tr);
+      };
+      for (const it of lists) {
+        const main = kugouTrack(it);
+        const grp = Array.isArray(it && it.Grp) ? it.Grp.map(kugouTrack).filter((g) => g.id && g.name) : [];
+        if (main.unplayable && grp.length) {
+          const playableGrp = grp
+            .filter((g) => !g.unplayable)
+            .sort((a, b) => (Number(!a.oldCpy) - Number(!b.oldCpy)) * -1 || (Number(b.isOriginal) - Number(a.isOriginal)));
+          if (playableGrp.length) {
+            pushTrack(playableGrp[0]);
+          }
+        }
+        pushTrack(main);
+        /* 若当前是概念版（lite）且主条被 3124 屏蔽，把同曲未屏蔽的 Grp 子版本也带出来 */
+        if (active === 'lite' && /\b3124\b/.test(main.appidBlock || '') && grp.length) {
+          const unblocked = grp.find((g) => !g.unplayable && !/\b3124\b/.test(g.appidBlock || ''));
+          if (unblocked) pushTrack(unblocked);
+        }
+      }
       return json(res, 200, {
         code: 200,
         source: 'kugou',
-        tracks: lists.map(kugouTrack).filter((t) => t.id && t.name),
-        songCount: Number(d.total) || lists.length,
+        tracks: expanded,
+        songCount: Number(d.total) || expanded.length,
       });
     }
 
@@ -3412,19 +4118,15 @@ async function handleKugou(req, res, url) {
       if (!hash) return json(res, 400, { code: 400, error: 'hash required' });
       const albumId = Number(q.get('albumId')) || 0;
       const audioId = Number(q.get('albumAudioId')) || 0;
-      const quality = ['128', '320', 'flac'].includes(q.get('quality')) ? q.get('quality') : '128';
-      const base = `/song/url?hash=${hash}&album_id=${albumId}&album_audio_id=${audioId}&quality=${quality}`;
-      /* 上游 /v5/url 以 album_audio_id 为准：它指向哪首就返回哪首，URL 里写的是那首的
-         hash，我们传进去的 hash 被忽略。历史映射把 Audioid / audio_id 当成
-         album_audio_id 传，所以出现「点 A 放 B」（2026-11-13 实测：
-         热爱105°C的你 → You Are My Joy）。现在每个 URL 都核对 URL 里的文件 hash，
-         不一致就丢弃，再用 hash-only（album_id=0、album_audio_id=0）重取；
-         仍不一致就如实返回空地址，绝不把别人的音频交给播放器。 */
-      const hashOnly = `/song/url?hash=${hash}&album_id=0&album_audio_id=0&quality=${quality}`;
+      const requestedQuality = ['128', '320', 'flac'].includes(q.get('quality')) ? q.get('quality') : '128';
+      const KG_CHAIN = ['flac', '320', '128'];
+      const chain = KG_CHAIN.slice(KG_CHAIN.indexOf(requestedQuality));
       let upstream = '';
-      const tryOne = async (path) => {
+      let activeCookie = cookie;
+      let via = 'v5';
+      const tryOne = async (path, ck = activeCookie) => {
         try {
-          const r = await scRequest(sidecar, path, { cookie });
+          const r = await scRequest(sidecar, path, { cookie: ck });
           const p = kugouUrlOf(r.data);
           if (p.upstream && !upstream) upstream = p.upstream;
           if (!p.url) return null;
@@ -3439,13 +4141,84 @@ async function handleKugou(req, res, url) {
           return null;
         }
       };
+      const tryNewV6 = async (ck) => {
+        const audioIds = audioId > 0 ? [audioId, 0] : [0];
+        for (const aid of audioIds) {
+          try {
+            const r = await scRequest(
+              sidecar,
+              `/song/url/new?hash=${hash}&album_audio_id=${aid}`,
+              { cookie: ck, timeout: 12000, cookieHeaderOnly: true },
+            );
+            const p = kugouUrlNewOf(r.data, requestedQuality, hash);
+            if (p && p.url && !p.preview) return p;
+            if (p && p.upstream && !upstream) upstream = p.upstream;
+          } catch (e) {
+            if (!upstream) upstream = String((e && e.message) || e);
+          }
+        }
+        return null;
+      };
       let pick = null;
-      /* 先按条目给的 album_audio_id 取（有会员时这是唯一能定位到具体录音的键），
-         失败/串号再试 hash-only；试听片段最后（free_part=1）。
-         酷狗对匿名播放会回 20028「本次请求需要验证」（天御风控），四条都失败才算要登录。 */
-      for (const path of [base, hashOnly, base + '&free_part=1', hashOnly + '&free_part=1']) {
-        pick = await tryOne(path);
+      let previewBackup = null;
+      let resolvedQuality = requestedQuality;
+      /* 音质自动降级链（2026-11-25）：
+         先按高→低把「整曲」通道试完（flac → 320 → 128），每个档位先试 album_audio_id 再试 hash-only；
+         绝不因为高音质无权限就直接掉去 free_part=1 试听。 */
+      for (const tier of chain) {
+        const base = `/song/url?hash=${hash}&album_id=${albumId}&album_audio_id=${audioId}&quality=${tier}`;
+        const hashOnly = `/song/url?hash=${hash}&album_id=0&album_audio_id=0&quality=${tier}`;
+        for (const path of [base, hashOnly]) {
+          const cand = await tryOne(path);
+          if (!cand) continue;
+          if (!cand.preview) {
+            pick = cand;
+            resolvedQuality = tier;
+            break;
+          }
+          if (!previewBackup) previewBackup = cand;
+        }
         if (pick) break;
+      }
+      /* 2026-12-02 新版兜底：老 /v5/url 拿不到整曲时，若已登录：
+         1) 自动热刷一次 /login/token（限频 60s）拉取最新的 vip_token / vip_type；
+         2) 尝试新版 /song/url/new（POST /v6/priv_url，显式携带 vip_token + vip_type，覆盖畅听 VIP / 音乐包 / 概念版鉴权）；
+         3) 若刚刷新出新的 vip_type/vip_token，补试一次 /v5/url 整曲。 */
+      if (!pick && kgJarGet(active).token) {
+        const ref = await kgRefreshToken(active, false);
+        if (ref.changed) {
+          activeCookie = kgCookie(active);
+          kgInvalidateEval();
+        }
+        const v6 = await tryNewV6(activeCookie);
+        if (v6 && v6.url && !v6.preview) {
+          pick = v6;
+          resolvedQuality = v6.quality || resolvedQuality;
+          via = 'v6';
+        } else if (ref.changed) {
+          for (const tier of chain) {
+            const cand = await tryOne(`/song/url?hash=${hash}&album_id=${albumId}&album_audio_id=${audioId}&quality=${tier}`, activeCookie);
+            if (cand && !cand.preview) {
+              pick = cand;
+              resolvedQuality = tier;
+              via = 'v5-refreshed';
+              break;
+            }
+          }
+        }
+      }
+      if (!pick) {
+        if (previewBackup) {
+          pick = previewBackup;
+          resolvedQuality = 'preview';
+        } else {
+          const base128 = `/song/url?hash=${hash}&album_id=${albumId}&album_audio_id=${audioId}&quality=128&free_part=1`;
+          const hash128 = `/song/url?hash=${hash}&album_id=0&album_audio_id=0&quality=128&free_part=1`;
+          for (const path of [base128, hash128]) {
+            pick = await tryOne(path);
+            if (pick) { resolvedQuality = 'preview'; break; }
+          }
+        }
       }
       pick = pick || { url: '', preview: false };
       const needLogin = /20028|需要验证|check r failed/.test(String(upstream || ''));
@@ -3453,9 +4226,12 @@ async function handleKugou(req, res, url) {
         code: 200,
         hash,
         profile: active,          // 本次取流实际用的版本（排查用，不含 token）
+        via,
         url: pick.url || '',
         preview: !!pick.preview,
-        quality: pick.preview ? 'preview' : quality,
+        quality: pick.preview ? 'preview' : resolvedQuality,
+        requestedQuality,
+        degraded: !pick.preview && !!pick.url && resolvedQuality !== requestedQuality,
         reason: pick.url ? null : (needLogin ? 'login' : 'unavailable'),
         // 上游原话带出去，排查时不用猜（前端不显示）
         upstream: upstream || null,
@@ -3474,13 +4250,31 @@ async function handleKugou(req, res, url) {
          候选必须和当前曲目对得上（见 kugouLyricPick 上方实测记录），
          对不上就回空词 —— 绝不退回「随便挑第一个候选」。 */
       try {
-        const sr = await scRequest(sidecar,
-          `/search/lyric?keywords=${encodeURIComponent(keyword || hash)}&hash=${hash}&man=no&client=android`, { cookie });
-        const sd = sr.data || {};
-        /* 边车的 /search/lyric 是平铺返回；别的路由会包一层 data，两种都认 */
-        const cand = Array.isArray(sd.candidates) ? sd.candidates
-          : Array.isArray(sd.data && sd.data.candidates) ? sd.data.candidates : [];
-        const hit = kugouLyricPick(cand, { title: keyword, artists: singer, duration: durationMs });
+        const cand = await kgLyricCandidates(sidecar, cookie, keyword || hash, hash);
+        let hit = kugouLyricPick(cand, { title: keyword, artists: singer, duration: durationMs });
+        /* 合辑版回退（2026-11-24）：酷狗是按**文件 hash** 挂歌词的，同一录音的合辑
+           条目换了一条文件，上游这条 hash 没挂词 → candidates=0，整首没歌词。
+           只有「候选为空 / 候选都对不上」才回退去搜同名文件；有候选且命中就保持
+           原路径，不额外发请求。回退本身有 8s 预算 + try/catch，失败就当没发生。 */
+        let viaFallback = false;
+        let fallbackHash = '';
+        if ((!cand.length || !hit) && hash && keyword) {
+          try {
+            const fb = await kgLyricFallbackHash({
+              sidecar, cookie, hash, keyword, singer, duration: durationMs,
+            });
+            if (fb && fb.hash && fb.hash.toLowerCase() !== hash) {
+              const cand2 = await kgLyricCandidates(sidecar, cookie, keyword, fb.hash,
+                Math.max(1200, fb.deadline - Date.now()));
+              const hit2 = kugouLyricPick(cand2, { title: keyword, artists: singer, duration: durationMs });
+              if (hit2 && hit2.id && hit2.accesskey) {
+                hit = hit2;
+                fallbackHash = fb.hash;
+                viaFallback = !fb.cached; // 命中缓存不重复打日志，避免每次播放都刷一行
+              }
+            }
+          } catch { /* 回退失败：保持原来的空词，不把错误带出去 */ }
+        }
         if (!hit || !hit.id || !hit.accesskey) {
           return json(res, 200, { code: 200, lyric: '', yrc: '', tlyric: '', format: 'none' });
         }
@@ -3493,6 +4287,10 @@ async function handleKugou(req, res, url) {
         const isKrc = /^\[\d+,\d+\]/m.test(content);
         const lyric = isKrc ? krcToLrc(content) : content;
         const yrc = isKrc ? krcToYrc(content) : '';
+        /* 只有回退真的发生、并且最后拿到了词，才打这一行；每首歌最多一条。 */
+        if (viaFallback && lyric) {
+          console.log(`  酷狗歌词回退：${keyword}${singer ? ' / ' + singer : ''}（合辑 ${hash.slice(0, 8)}… → 同名文件 ${fallbackHash.slice(0, 8)}…）`);
+        }
         return json(res, 200, {
           code: 200, lyric, yrc, tlyric: '',
           format: yrc ? 'yrc' : (lyric ? 'lrc' : 'none'),
@@ -3630,28 +4428,55 @@ async function handleKugou(req, res, url) {
           error: l.error || '没找到酷狗的「我喜欢」歌单（在酷狗 App 里点几首红心再回来）',
         });
       }
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
       const PAGE_SIZE = 100;
-      const limit = Math.min(500, Math.max(1, Number(q.get('limit')) || PAGE_SIZE));
+      const MAX_PAGES = 20;
+      const limit = wantAll
+        ? PAGE_SIZE * MAX_PAGES
+        : Math.min(500, Math.max(1, Number(q.get('limit')) || PAGE_SIZE));
+      const maxPages = wantAll ? MAX_PAGES : Math.ceil(limit / PAGE_SIZE);
+      const seen = new Set();
       const tracks = [];
       let trackCount = like.trackCount || 0;
-      for (let page = 1; page <= Math.ceil(limit / PAGE_SIZE); page++) {
-        const r = await scRequest(u.sidecar,
-          `/playlist/track/all?id=${encodeURIComponent(like.id)}&page=${page}&pagesize=${PAGE_SIZE}&_=${Date.now()}`,
-          { cookie: u.cookie });
+      let limited = false;
+      for (let page = 1; page <= maxPages; page++) {
+        let r;
+        try {
+          r = await scRequest(u.sidecar,
+            `/playlist/track/all?id=${encodeURIComponent(like.id)}&page=${page}&pagesize=${PAGE_SIZE}&_=${Date.now()}`,
+            { cookie: u.cookie });
+        } catch (e) {
+          if (page === 1) throw e;
+          limited = true;
+          break;
+        }
         const d = (r.data && r.data.data) || {};
         const rows = Array.isArray(d.songs) ? d.songs
           : Array.isArray(d.info) ? d.info
             : (Array.isArray(d.list) ? d.list : []);
-        trackCount = Number(d.count || d.total || 0) || trackCount;
+        const n = Number(d.count || d.total || 0);
+        if (n > trackCount) trackCount = n;
+        let added = 0;
         for (const it of rows) {
           const t = kugouPlaylistTrack(it);
-          if (!t.id || !t.name) continue;
+          if (!t.id || !t.name || seen.has(t.id)) continue;
+          seen.add(t.id);
           tracks.push(t);
-          if (tracks.length >= limit) break;
+          added += 1;
+          if (!wantAll && tracks.length >= limit) break;
         }
-        if (!rows.length || rows.length < PAGE_SIZE || tracks.length >= limit) break;
+        if (wantAll) {
+          if (!rows.length || rows.length < PAGE_SIZE || added === 0) break;
+          if (trackCount > 0 && tracks.length >= trackCount) break;
+          if (page === maxPages) limited = true;
+        } else if (!rows.length || rows.length < PAGE_SIZE || added === 0 || tracks.length >= limit) {
+          break;
+        }
       }
-      return json(res, 200, { code: 200, source: 'kugou', profile: u.profile, tracks, trackCount });
+      if (wantAll && trackCount > 0 && tracks.length < trackCount) limited = true;
+      return json(res, 200, wantAll
+        ? { code: 200, source: 'kugou', profile: u.profile, tracks, trackCount: trackCount || tracks.length, limited }
+        : { code: 200, source: 'kugou', profile: u.profile, tracks, trackCount });
     }
 
     if (part === 'user/playlists') {
@@ -3857,8 +4682,13 @@ async function handleKugou(req, res, url) {
       for (const p of picks) {
         const hash = String(p.hash || (/^[0-9a-f]{32}$/i.test(String(p.id || '')) ? p.id : ''));
         if (!hash) { missing++; continue; }
+        const rawName = String(p.name || '').replace(/[|,]/g, ' ').trim();
+        const rawArtists = String(p.artists || '').replace(/[|,]/g, ' ').trim();
+        const displayName = (rawArtists && !rawName.includes(' - '))
+          ? `${rawArtists} - ${rawName}`
+          : rawName;
         rows.push([
-          String(p.name || '').replace(/[|,]/g, ' '),
+          displayName,
           hash,
           Number(p.albumIdNum || 0),
           Number(p.albumAudioId || 0),
@@ -4010,6 +4840,140 @@ function kugouLyricPick(cands, req) {
     if (score > bestScore) { best = c; bestScore = score; }
   }
   return best;
+}
+
+/* --------------------------------------------------------------------------
+   合辑版歌词回退（2026-11-24）
+   --------------------------------------------------------------------------
+   酷狗官方 App 的「全部音源 / 更多音源」里，同一录音会挂多条文件（原专辑、
+   合辑、精选集…），每条是独立 hash。歌词只挂在其中一部分 hash 上，合辑条目
+   的 hash 经常一条候选都没有，于是整首没词（实测 Bruno Mars - That's What I
+   Like 合辑条 0 候选，原版条 1 条且歌名/歌手/时长全对）。
+   这里只在候选为空 / 对不上时，用歌名+歌手再搜一次同名录音，拿它的 hash
+   重查歌词。规则从严：宁可没有词，也绝不猜别的版本。
+   -------------------------------------------------------------------------- */
+const KG_LYRIC_FALLBACK_BUDGET_MS = 8000;          // 回退总预算（搜索 + 重查候选）
+const KG_LYRIC_FALLBACK_TTL_MS = 6 * 3600 * 1000;  // 回退结果缓存 6 小时
+const KG_LYRIC_FALLBACK_CACHE_MAX = 300;           // 内存缓存上限，防止无限增长
+const kgLyricFallbackCache = new Map();            // 原文件 hash → { hash, at }
+
+/** 调边车 /search/lyric 拿候选；平铺返回和包一层 data 的两种形状都认。 */
+async function kgLyricCandidates(sidecar, cookie, keyword, hash, timeout) {
+  const sr = await scRequest(sidecar,
+    `/search/lyric?keywords=${encodeURIComponent(keyword || hash)}&hash=${hash}&man=no&client=android`,
+    timeout ? { cookie, timeout } : { cookie });
+  const sd = sr.data || {};
+  return Array.isArray(sd.candidates) ? sd.candidates
+    : Array.isArray(sd.data && sd.data.candidates) ? sd.data.candidates : [];
+}
+
+/** 缓存命中返回回退 hash（'' 表示已确认没有可回退的同名文件）；没命中返回 null。 */
+function kgLyricFallbackCached(hash) {
+  const key = String(hash || '').toLowerCase();
+  if (!key) return null;
+  const hit = kgLyricFallbackCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > KG_LYRIC_FALLBACK_TTL_MS) {
+    kgLyricFallbackCache.delete(key);
+    return null;
+  }
+  return hit.hash;
+}
+
+/** 写缓存并按插入顺序淘汰最旧的条目（Map 保序，够用了，不用真 LRU）。 */
+function kgLyricFallbackRemember(hash, fallbackHash) {
+  const key = String(hash || '').toLowerCase();
+  if (!key) return;
+  kgLyricFallbackCache.delete(key);
+  kgLyricFallbackCache.set(key, { hash: fallbackHash || '', at: Date.now() });
+  while (kgLyricFallbackCache.size > KG_LYRIC_FALLBACK_CACHE_MAX) {
+    kgLyricFallbackCache.delete(kgLyricFallbackCache.keys().next().value);
+  }
+}
+
+/** 从搜索结果里挑「同一录音的另一条文件」。返回 hash；没有合格的就返回 ''。
+ *  必须严格同名（含括号别名）+ 歌手吻合 + 时长差 ≤8%；只是包含关系（翻译名/
+ *  别名）要歌手和时长同时吻合才收。IsOriginal=1（原版文件）同分时优先，因为
+ *  歌词通常挂在原版那条上。 */
+function kgFallbackPick(items, req, excludeHash) {
+  const titles = kgTitleVariants(req && req.title);
+  const artists = kgArtistTokens(req && req.artists);
+  const wantMs = kgDurationMs(req && req.duration);
+  if (!titles.length) return '';
+  const exclude = String(excludeHash || '').toLowerCase();
+  let best = '';
+  let bestScore = -1;
+  for (const it of Array.isArray(items) ? items : []) {
+    const t = kugouTrack(it);
+    const candHash = String(t.hash || t.id || '');
+    if (!candHash || !t.name) continue;
+    if (candHash.toLowerCase() === exclude) continue;  // 原来那条没词，不用再试
+    const ctitles = kgTitleVariants(t.name);
+    let titleScore = 0;                   // 100=严格同名，50=包含
+    for (const a of titles) {
+      for (const b of ctitles) {
+        if (a === b) { titleScore = 100; break; }
+        if (titleScore < 50 && a.length >= 4 && b.length >= 4
+            && (a.includes(b) || b.includes(a))) titleScore = 50;
+      }
+      if (titleScore === 100) break;
+    }
+    if (titleScore < 50) continue;
+    const candArtists = kgArtistTokens(t.artists);
+    let artistOk = null;                  // null = 信息不足
+    if (artists.length && candArtists.length) {
+      artistOk = artists.some((a) => candArtists.some((b) => a === b || a.includes(b) || b.includes(a)));
+    }
+    const candMs = kgDurationMs(t.duration);
+    let durOk = null;
+    if (wantMs && candMs) durOk = Math.abs(candMs - wantMs) <= Math.max(8000, wantMs * 0.08);
+
+    /* 规则：
+       - 严格同名：歌手明确对不上就淘汰；调用方给了时长就必须在 8% 内；
+         没给时长时要求歌手吻合（两边歌手都未知的不收，避免盲选）；
+       - 只是包含：歌手和时长都要对上；
+       - 信息不足时宁可放过，不拿别的版本顶替。 */
+    let acceptable;
+    if (titleScore >= 100) {
+      if (artistOk === false) acceptable = false;
+      else if (wantMs && candMs) acceptable = durOk === true;
+      else acceptable = artistOk === true;
+    } else {
+      acceptable = artistOk === true && durOk === true;
+    }
+    if (!acceptable) continue;
+    const score = titleScore + (artistOk ? 40 : 0) + (durOk ? 20 : 0)
+      + (Number(it.IsOriginal) === 1 ? 30 : 0)
+      + (/官方/.test(String(it.product_from || '')) ? 5 : 0);
+    if (score > bestScore) { bestScore = score; best = candHash; }
+  }
+  return best;
+}
+
+/** 合辑版回退主流程：搜索 → 挑同名文件 → 返回它的 hash。
+ *  返回 { hash, cached, deadline }；搜索失败/超时返回 null（不写缓存）。
+ *  deadline 给调用方算第二次 /search/lyric 还剩多少预算。 */
+async function kgLyricFallbackHash({ sidecar, cookie, hash, keyword, singer, duration }) {
+  const deadline = Date.now() + KG_LYRIC_FALLBACK_BUDGET_MS;
+  const cached = kgLyricFallbackCached(hash);
+  if (cached !== null) return { hash: cached, cached: true, deadline };
+  /* 「未知歌手 / 群星」放进搜索词只会添噪声；kgArtistTokens 为空就说明没有可用歌手。 */
+  const singerQ = kgArtistTokens(singer).length ? singer : '';
+  const q = [keyword, singerQ].filter(Boolean).join(' ').trim();
+  if (!q) return { hash: '', cached: false, deadline };
+  try {
+    const r = await scRequest(sidecar,
+      `/search?keywords=${encodeURIComponent(q)}&page=1&pagesize=30`,
+      { cookie, timeout: Math.max(1200, Math.min(4500, deadline - Date.now())) });
+    const d = (r.data && r.data.data) || {};
+    const lists = Array.isArray(d.lists) ? d.lists : [];
+    const picked = kgFallbackPick(lists, { title: keyword, artists: singer, duration }, hash);
+    kgLyricFallbackRemember(hash, picked);
+    return { hash: picked, cached: false, deadline };
+  } catch {
+    /* 搜索失败 / 超时：当成没回退过，不写缓存（下次播放还有机会） */
+    return null;
+  }
 }
 
 /** 酷狗「列表型」条目（新歌速递 / 每日推荐 / 歌单曲目）：小写字段，播放键仍是 hash */
@@ -4235,6 +5199,56 @@ function kugouUrlOf(data) {
   };
 }
 
+/** 解析酷狗新版 /song/url/new（POST /v6/priv_url）响应：
+ *  可能返回数组 [{ quality, info: { tracker_url: [...], is_free_part }, ... }] 或单对象。
+ *  按用户目标音质降级选取整曲（跳过 is_free_part 试听片段），优先返回最高可用整曲。 */
+function kugouUrlNewOf(data, requestedQuality = '128', wantHash = '') {
+  const root = (data && data.data) || data || null;
+  const items = Array.isArray(root)
+    ? root
+    : (root && Array.isArray(root.data) ? root.data : (root && typeof root === 'object' ? [root] : []));
+  const rankOrder = ['128', '320', 'flac', 'high', 'super', 'viper_clear', 'viper_atmos', 'viper_tape'];
+  const normQ = (q) => {
+    const s = String(q || '').toLowerCase();
+    if (s === '128' || s === '320' || s === 'flac') return s;
+    if (s === 'high' || s === 'super' || s.startsWith('viper_')) return 'flac';
+    return s || '128';
+  };
+  const targetIdx = rankOrder.indexOf(requestedQuality);
+  const extractUrl = (it) => {
+    const info = (it && it.info && typeof it.info === 'object') ? it.info : it;
+    if (!info || typeof info !== 'object') return '';
+    const cand = info.tracker_url || info.urls || info.url || it.tracker_url || it.urls || it.url;
+    if (Array.isArray(cand)) return String(cand.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u)) || '');
+    return (typeof cand === 'string' && /^https?:\/\//i.test(cand)) ? cand : '';
+  };
+  const cands = [];
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue;
+    const info = (it.info && typeof it.info === 'object') ? it.info : it;
+    const url = extractUrl(it);
+    if (!url) continue;
+    const preview = !!(it.is_free_part || it.free_part || info.is_free_part || info.free_part);
+    if (preview) continue;
+    /* /v6/priv_url 可能返回同曲不同音质的 hash，仅在 URL 明确带了不同曲目且无 info.hash 时放行 */
+    const rawQ = String(it.quality || info.quality || '128').toLowerCase();
+    const qNorm = normQ(rawQ);
+    const idx = rankOrder.indexOf(rawQ);
+    const score = idx >= 0 ? idx : rankOrder.indexOf(qNorm);
+    cands.push({ url, quality: qNorm, rawQ, score, hash: String(it.hash || info.hash || '').toLowerCase() });
+  }
+  if (!cands.length) {
+    const up = (data && (data.error || data.message || (data.error_code && ('errcode ' + data.error_code)) || (data.errcode && ('errcode ' + data.errcode)))) || null;
+    return { url: '', preview: false, quality: requestedQuality, upstream: up };
+  }
+  /* 优先选不超过目标音质的最高档；若只有更高档（或同曲 128）则就近取用 */
+  const within = targetIdx >= 0 ? cands.filter((c) => c.score <= targetIdx) : cands;
+  const pool = within.length ? within : cands;
+  pool.sort((a, b) => b.score - a.score);
+  const best = pool[0];
+  return { url: best.url, preview: false, quality: best.quality, upstream: null };
+}
+
 /* ---------------- /api/qishui/* ---------------- */
 async function handleQishui(req, res, url) {
   const part = url.pathname.slice('/api/qishui/'.length);
@@ -4348,6 +5362,52 @@ async function handleQishui(req, res, url) {
     if (part === 'playlist/tracks') {
       const id = q.get('id') || '';
       if (!id) return json(res, 400, { code: 400, error: 'id required' });
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
+      if (wantAll) {
+        const PAGE = 100;
+        const MAX_PAGES = 20;
+        const seen = new Set();
+        const tracks = [];
+        let limited = false;
+        let curOffset = 0;
+        for (let p = 0; p < MAX_PAGES; p += 1) {
+          let r;
+          try {
+            r = await scRequest('qishui',
+              `/playlist/tracks?id=${encodeURIComponent(id)}&limit=${PAGE}&offset=${curOffset}`, { timeout: 25000 });
+          } catch (e) {
+            if (p === 0) throw e;
+            limited = true;
+            break;
+          }
+          const d = r.data || {};
+          if (d.code !== 200) {
+            if (p === 0) {
+              return json(res, 200, { code: d.code || 502, source: 'qishui', tracks: [], error: d.error || '歌单取不到' });
+            }
+            limited = true;
+            break;
+          }
+          const rawItems = Array.isArray(d.items) ? d.items : [];
+          let added = 0;
+          for (const it of rawItems) {
+            const t = qishuiTrack(it);
+            if (!t.id || !t.name || seen.has(t.id)) continue;
+            seen.add(t.id);
+            tracks.push(t);
+            added += 1;
+          }
+          curOffset += rawItems.length;
+          if (!rawItems.length || !d.hasMore || added === 0) break;
+          if (p === MAX_PAGES - 1) limited = true;
+        }
+        return json(res, 200, {
+          code: 200, source: 'qishui',
+          tracks,
+          more: !!limited,
+          limited,
+        });
+      }
       /* 搬运工具按 offset/limit 翻页：offset 透传给边车（边车回包只有 hasMore，没有 total） */
       const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 50));
       const offset = Math.max(0, Number(q.get('offset')) || 0);
@@ -4643,16 +5703,34 @@ async function handleBodian(req, res, url) {
     if (part === 'song/url') {
       const id = q.get('id') || '';
       if (!id) return json(res, 400, { code: 400, error: 'id required' });
-      const quality = ['standard', 'high', 'lossless', 'hires'].includes(q.get('quality')) ? q.get('quality') : 'standard';
-      const r = await scRequest('bodian', `/audio?id=${encodeURIComponent(id)}&quality=${quality}`, { timeout: 25000 });
-      const d = r.data || {};
+      const requestedQuality = ['standard', 'high', 'lossless', 'hires'].includes(q.get('quality')) ? q.get('quality') : 'standard';
+      const BD_CHAIN = ['hires', 'lossless', 'high', 'standard'];
+      const chain = BD_CHAIN.slice(BD_CHAIN.indexOf(requestedQuality));
+      let d = {};
+      let previewBackup = null;
+      let resolvedQuality = requestedQuality;
+      for (const tier of chain) {
+        const r = await scRequest('bodian', `/audio?id=${encodeURIComponent(id)}&quality=${tier}`, { timeout: 25000 });
+        const cur = r.data || {};
+        if (cur.url && !cur.preview) {
+          d = cur;
+          resolvedQuality = cur.quality || tier;
+          break;
+        }
+        if (cur.url && cur.preview && !previewBackup) previewBackup = cur;
+        if (!d.error && cur.error) d = cur;
+        if (cur.region) { d = cur; break; }
+      }
+      if (!d.url && previewBackup) d = previewBackup;
       return json(res, 200, {
         code: 200,
         id,
         url: d.url || '',
         preview: !!d.preview,
         previewRange: d.previewRange || null,
-        quality: d.quality || quality,
+        quality: d.quality || resolvedQuality,
+        requestedQuality,
+        degraded: !d.preview && !!d.url && (d.quality || resolvedQuality) !== requestedQuality,
         reason: d.url ? (d.preview ? 'preview' : null) : (d.region ? 'region' : (d.reason || 'unavailable')),
         error: d.url ? null : (d.error || null),
       });
@@ -4677,6 +5755,7 @@ async function handleBodian(req, res, url) {
     if (part === 'playlist/tracks') {
       const id = q.get('id') || '';
       if (!id) return json(res, 400, { code: 400, error: 'id required' });
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
       /* 搬运工具按 offset/limit 翻页：offset 透传给边车；source / count 逻辑不动 */
       const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 50));
       const offset = Math.max(0, Number(q.get('offset')) || 0);
@@ -4686,6 +5765,57 @@ async function handleBodian(req, res, url) {
          而是回 code=200 + 空列表；只有拿到 count 才能把「参数不对」和「真空歌单」区分开，
          否则界面只会显示一个没有任何提示的空列表。 */
       const expect = Math.max(0, Number(q.get('count')) || 0);
+      if (wantAll) {
+        const PAGE = 100;
+        const MAX_PAGES = 20;
+        const seen = new Set();
+        const tracks = [];
+        let limited = false;
+        let curOffset = 0;
+        for (let p = 0; p < MAX_PAGES; p += 1) {
+          let r;
+          try {
+            r = await scRequest('bodian',
+              `/playlist/tracks?id=${encodeURIComponent(id)}&limit=${PAGE}&offset=${curOffset}${sourceQs}`, { timeout: 25000 });
+          } catch (e) {
+            if (p === 0) throw e;
+            limited = true;
+            break;
+          }
+          const d = r.data || {};
+          if (d.code !== 200) {
+            if (p === 0) {
+              return json(res, 200, { code: d.code || 502, source: 'bodian', tracks: [], error: d.error || '歌单取不到' });
+            }
+            limited = true;
+            break;
+          }
+          const rawItems = Array.isArray(d.items) ? d.items : [];
+          let added = 0;
+          for (const it of rawItems) {
+            const t = bodianTrack(it);
+            if (!t.id || !t.name || seen.has(t.id)) continue;
+            seen.add(t.id);
+            tracks.push(t);
+            added += 1;
+          }
+          if (p === 0 && !tracks.length && expect > 0) {
+            return json(res, 200, {
+              code: 502, source: 'bodian', tracks: [],
+              error: `上游返回 0 首（歌单标记 ${expect} 首，source=${source || '默认 4'}）；来源参数可能和歌单类型不匹配`,
+            });
+          }
+          curOffset += rawItems.length;
+          if (!rawItems.length || !(d.more || d.hasMore) || added === 0) break;
+          if (p === MAX_PAGES - 1) limited = true;
+        }
+        return json(res, 200, {
+          code: 200, source: 'bodian',
+          tracks,
+          more: !!limited,
+          limited,
+        });
+      }
       const r = await scRequest('bodian',
         `/playlist/tracks?id=${encodeURIComponent(id)}&limit=${limit}&offset=${offset}${sourceQs}`, { timeout: 25000 });
       const d = r.data || {};
@@ -4824,6 +5954,58 @@ async function handleBodian(req, res, url) {
     }
 
     if (part === 'liked_songs') {
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
+      if (wantAll) {
+        const PAGE = 100;
+        const MAX_PAGES = 20;
+        const seen = new Set();
+        const tracks = [];
+        let total = 0;
+        let limited = false;
+        let curOffset = 0;
+        for (let p = 0; p < MAX_PAGES; p += 1) {
+          let r;
+          try {
+            r = await scRequest('bodian', `/liked_songs?limit=${PAGE}&offset=${curOffset}`, { timeout: 25000 });
+          } catch (e) {
+            if (p === 0) throw e;
+            limited = true;
+            break;
+          }
+          const d = r.data || {};
+          if (d.code !== 200) {
+            if (p === 0) {
+              return json(res, 200, {
+                code: d.code || 401, source: 'bodian', tracks: [],
+                error: d.code === 401 ? '先在卡片上扫码登录波点音乐' : (d.error || '取「我喜欢」失败'),
+              });
+            }
+            limited = true;
+            break;
+          }
+          const rawItems = Array.isArray(d.items) ? d.items : [];
+          const n = Number(d.total) || 0;
+          if (n > total) total = n;
+          let added = 0;
+          for (const it of rawItems) {
+            const t = bodianTrack(it);
+            if (!t.id || !t.name || seen.has(t.id)) continue;
+            seen.add(t.id);
+            tracks.push(t);
+            added += 1;
+          }
+          curOffset += rawItems.length;
+          if (!rawItems.length || !d.more || added === 0 || (total > 0 && tracks.length >= total)) break;
+          if (p === MAX_PAGES - 1) limited = true;
+        }
+        return json(res, 200, {
+          code: 200, source: 'bodian',
+          tracks,
+          total: total || tracks.length,
+          more: !!limited,
+          limited,
+        });
+      }
       const r = await scRequest('bodian', '/liked_songs', { timeout: 25000 });
       const d = r.data || {};
       if (d.code !== 200) {
@@ -5585,6 +6767,77 @@ async function handleKuwo(req, res, url) {
     if (part === 'playlist/tracks') {
       const id = String(q.get('id') || '').trim();
       if (!id) return json(res, 400, { code: 400, error: 'id required' });
+      const wantAll = q.get('all') === '1' || q.get('all') === 'true';
+      if (wantAll) {
+        const PAGE = 100;
+        const MAX_PAGES = 20;
+        const seen = new Set();
+        const tracks = [];
+        let meta = { id: String(id), name: '', cover: '', creator: '' };
+        let total = 0;
+        let limited = false;
+        for (let p = 1; p <= MAX_PAGES; p += 1) {
+          let r;
+          try {
+            r = await scRequest('kuwo', `/playlist/tracks?id=${encodeURIComponent(id)}&limit=${PAGE}&page=${p}`, { timeout: 25000 });
+          } catch (e) {
+            if (p === 1) throw e;
+            limited = true;
+            break;
+          }
+          const d = (r && r.data) || {};
+          if (d.code !== 200) {
+            if (p === 1) {
+              return json(res, 200, {
+                code: d.code || 502,
+                source: 'kuwo',
+                id: String(d.id || id),
+                name: d.name || '',
+                cover: d.cover || '',
+                creator: d.creator || '',
+                total: Number(d.total) || 0,
+                tracks: [],
+                error: d.error || null,
+              });
+            }
+            limited = true;
+            break;
+          }
+          if (p === 1) {
+            meta = {
+              id: String(d.id || id),
+              name: d.name || '',
+              cover: d.cover || '',
+              creator: d.creator || '',
+            };
+          }
+          const n = Number(d.total) || 0;
+          if (n > total) total = n;
+          const list = Array.isArray(d.list) ? d.list : [];
+          let added = 0;
+          for (const it of list) {
+            const t = kuwoTrack(it);
+            if (!t.id || !t.name || seen.has(t.id)) continue;
+            seen.add(t.id);
+            tracks.push(t);
+            added += 1;
+          }
+          if (!list.length || list.length < PAGE || (total > 0 && tracks.length >= total) || added === 0) break;
+          if (p === MAX_PAGES) limited = true;
+        }
+        return json(res, 200, {
+          code: 200,
+          source: 'kuwo',
+          id: meta.id,
+          name: meta.name,
+          cover: meta.cover,
+          creator: meta.creator,
+          total: total || tracks.length,
+          tracks,
+          error: null,
+          limited,
+        });
+      }
       const limit = Math.min(200, Math.max(1, Number(q.get('limit')) || 100));
       const page = Math.max(1, Number(q.get('page')) || 1);
       const d = (await scRequest('kuwo', `/playlist/tracks?id=${encodeURIComponent(id)}&limit=${limit}&page=${page}`, { timeout: 25000 })).data || {};
@@ -6133,6 +7386,8 @@ async function normalize(name, data, channel = 'weapi') {
           url: s.url || null,
           br: s.br,
           size: s.size,
+          type: s.type || null,
+          code: s.code ?? 200,
           fee: s.fee ?? 0,
           // code -110 = 无版权/需付费；前端据此决定降级
           reason: s.url ? null : (s.code === -110 ? 'vip' : 'unavailable'),
@@ -6236,11 +7491,15 @@ async function normalize(name, data, channel = 'weapi') {
       };
     }
 
-    case 'recommend/songs':
+    case 'recommend/songs': {
+      const arr = (data.data && Array.isArray(data.data.dailySongs) && data.data.dailySongs)
+        || (Array.isArray(data.recommend) && data.recommend)
+        || [];
       return {
         code: data.code ?? 200,
-        tracks: (data.recommend || []).map((it) => toTrack(it)).filter(Boolean),
+        tracks: arr.map((it) => toTrack(it)).filter(Boolean),
       };
+    }
 
     case 'login/qr/check': {
       /* 801 等待扫码 / 802 待确认 / 803 成功 / 800 过期。
@@ -6262,9 +7521,14 @@ async function normalize(name, data, channel = 'weapi') {
 
     case 'login/status': {
       const p = data.profile;
-      return p
-        ? { loggedIn: true, profile: { userId: p.userId, nickname: p.nickname, avatar: p.avatarUrl, vipType: p.vipType } }
-        : { loggedIn: false };
+      if (!p) return { loggedIn: false };
+      const acc = data.account || {};
+      const vipType = Number(p.vipType) || Number(acc.vipType) || 0;
+      const vip = vipType > 0 || Number(p.redVipLevel) > 0;
+      return {
+        loggedIn: true,
+        profile: { userId: p.userId, nickname: p.nickname, avatar: p.avatarUrl, vipType, vip },
+      };
     }
 
     /* 个人主页。字段名统一成前端好用的短名字。
@@ -6506,7 +7770,175 @@ const LOCAL_AUDIO_MIME = {
   '.aiff': 'audio/aiff',
 };
 const LOCAL_FILE_ROOTS = ['/storage/emulated/', '/sdcard/', '/storage/self/primary/'];
+const LOCAL_SD_RE = /^\/storage\/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}\//;
 const LOCAL_FILE_MAX = 300 * 1024 * 1024;
+const LOCAL_LYRIC_MAX = 2 * 1024 * 1024;
+const LOCAL_REF_FILE = path.join(process.env.LIZI_USER_DATA || __dirname, '.local-refs.json');
+const LOCAL_REF_ALLOWED = new Map(); // normKey -> realPath
+let localRefsLoaded = false;
+
+function normLocalRefKey(realPath) {
+  const s = String(realPath || '');
+  return process.platform === 'win32' ? s.toLowerCase() : s;
+}
+
+function isLoopbackReq(req) {
+  const addr = String((req && req.socket && req.socket.remoteAddress) || '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function ensureLocalRefsLoaded() {
+  if (localRefsLoaded) return;
+  localRefsLoaded = true;
+  try {
+    if (!fs.existsSync(LOCAL_REF_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(LOCAL_REF_FILE, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const p of raw) {
+        if (typeof p === 'string' && p && p.indexOf('\0') < 0) {
+          LOCAL_REF_ALLOWED.set(normLocalRefKey(p), p);
+        }
+      }
+    }
+  } catch { /* 读取失败不影响启动 */ }
+}
+
+function saveLocalRefs() {
+  try {
+    const dir = path.dirname(LOCAL_REF_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmp = LOCAL_REF_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify([...LOCAL_REF_ALLOWED.values()], null, 2), 'utf8');
+    fs.renameSync(tmp, LOCAL_REF_FILE);
+  } catch { /* 写入失败时内存白名单本次会话依然生效 */ }
+}
+
+function isAllowedLocalRoot(realFile) {
+  return LOCAL_FILE_ROOTS.some((root) => realFile.startsWith(root)) || LOCAL_SD_RE.test(realFile);
+}
+
+/** 放行条件：安卓系统媒体目录 OR 桌面端由用户主动挑选并登记过的音频白名单路径。 */
+function isAllowedLocalAudio(realFile) {
+  if (isAllowedLocalRoot(realFile)) return true;
+  ensureLocalRefsLoaded();
+  return LOCAL_REF_ALLOWED.has(normLocalRefKey(realFile));
+}
+
+/** 桌面按需引用登记：POST /api/local-ref（仅限本机回环）
+    只登记用户手动选中的音频路径（realpath + 音频扩展名 + <=300MB），不复制任何音频数据。
+    DELETE /api/local-ref 可在移除曲目时撤销对应路径。 */
+async function handleLocalRef(req, res) {
+  if (!isLoopbackReq(req)) return json(res, 403, { error: 'loopback only' });
+  ensureLocalRefsLoaded();
+
+  if (req.method === 'DELETE') {
+    const body = await readBody(req);
+    const list = Array.isArray(body && body.paths)
+      ? body.paths
+      : (body && body.path ? [body.path] : []);
+    let removed = 0;
+    for (const raw of list) {
+      if (typeof raw !== 'string' || !raw || raw.indexOf('\0') >= 0) continue;
+      const k1 = normLocalRefKey(path.resolve(raw));
+      if (LOCAL_REF_ALLOWED.delete(k1)) removed++;
+      try {
+        const rp = await fs.promises.realpath(path.resolve(raw));
+        if (LOCAL_REF_ALLOWED.delete(normLocalRefKey(rp))) removed++;
+      } catch { /* 原文件已不在，按原路径删即可 */ }
+    }
+    if (removed > 0) saveLocalRefs();
+    return json(res, 200, { ok: true, removed });
+  }
+
+  if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+  const body = await readBody(req);
+  const rawList = Array.isArray(body && body.paths)
+    ? body.paths
+    : (body && body.path ? [body.path] : []);
+  if (!rawList.length) return json(res, 200, { ok: true, items: [], skipped: [] });
+
+  const capped = rawList.slice(0, 2000);
+  const items = [];
+  const skipped = [];
+  let changed = false;
+
+  for (const raw of capped) {
+    if (typeof raw !== 'string' || !raw || raw.indexOf('\0') >= 0) continue;
+    let realFile;
+    try { realFile = await fs.promises.realpath(path.resolve(raw)); }
+    catch { skipped.push({ path: raw, reason: 'not-found' }); continue; }
+    const ext = path.extname(realFile).toLowerCase();
+    if (!LOCAL_AUDIO_EXT.has(ext)) {
+      skipped.push({ path: raw, reason: 'unsupported-ext' });
+      continue;
+    }
+    let stat;
+    try { stat = await fs.promises.stat(realFile); }
+    catch { skipped.push({ path: raw, reason: 'stat-failed' }); continue; }
+    if (!stat.isFile() || stat.size > LOCAL_FILE_MAX) {
+      skipped.push({ path: raw, reason: stat.isFile() ? 'too-large' : 'not-file' });
+      continue;
+    }
+
+    const key = normLocalRefKey(realFile);
+    if (!LOCAL_REF_ALLOWED.has(key)) {
+      LOCAL_REF_ALLOWED.set(key, realFile);
+      changed = true;
+    }
+
+    /* 顺手探测同目录同名伴生歌词（仅 stat 极轻，不读内容） */
+    const dir = path.dirname(realFile);
+    const stem = path.basename(realFile, path.extname(realFile));
+    let hasYrc = false;
+    let hasLrc = false;
+    try { await fs.promises.access(path.join(dir, stem + '.yrc')); hasYrc = true; } catch { /* none */ }
+    if (!hasYrc) {
+      try { await fs.promises.access(path.join(dir, stem + '.lrc')); hasLrc = true; } catch { /* none */ }
+    }
+
+    items.push({
+      path: realFile,
+      fileName: path.basename(realFile),
+      folder: path.basename(dir) || '',
+      size: stat.size,
+      mime: LOCAL_AUDIO_MIME[ext] || '',
+      ext,
+      hasYrc,
+      hasLrc,
+    });
+  }
+
+  if (changed) saveLocalRefs();
+  return json(res, 200, { ok: true, items, skipped });
+}
+
+function decodeLyricBuffer(buf) {
+  if (!buf || !buf.length) return '';
+  if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+    try { return new TextDecoder('utf-16le').decode(buf).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); } catch { /* 继续 */ }
+  }
+  if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+    try { return new TextDecoder('utf-16be').decode(buf).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); } catch { /* 继续 */ }
+  }
+  const countBad = (s) => { let n = 0; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 0xFFFD) n++; return n; };
+  let best = '';
+  let bestBad = Infinity;
+  try {
+    best = new TextDecoder('utf-8').decode(buf);
+    bestBad = countBad(best);
+  } catch { best = ''; bestBad = Infinity; }
+  if (bestBad > 0) {
+    for (const enc of ['gb18030', 'gbk']) {
+      try {
+        const alt = new TextDecoder(enc).decode(buf);
+        const bad = countBad(alt);
+        if (bad < bestBad) { best = alt; bestBad = bad; }
+        if (bestBad === 0) break;
+      } catch { /* 当前 Node 不含该编码 */ }
+    }
+  }
+  return best.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
 
 async function handleLocalFile(req, res, url) {
   if (req.method !== 'GET') {
@@ -6514,8 +7946,9 @@ async function handleLocalFile(req, res, url) {
     return res.end(JSON.stringify({ error: 'method not allowed' }));
   }
 
-  let raw = url.searchParams.get('path') || '';
-  try { raw = decodeURIComponent(raw); } catch { /* 路径里本来就有 % 之类，保持原样 */ }
+  /* url.searchParams.get('path') 已经做过一次 URL 解码，绝不能再 decodeURIComponent 一次，
+     否则文件名里带 %（如 "100% 恋爱.mp3"）会被二次解码导致 404。 */
+  const raw = url.searchParams.get('path') || '';
   if (!raw || raw.indexOf('\0') >= 0) return json(res, 404, { error: 'not found' });
 
   let file;
@@ -6524,7 +7957,7 @@ async function handleLocalFile(req, res, url) {
   } catch {
     return json(res, 404, { error: 'not found' });
   }
-  if (!LOCAL_FILE_ROOTS.some((root) => file.startsWith(root))) {
+  if (!isAllowedLocalAudio(file)) {
     return json(res, 403, { error: 'forbidden' });
   }
   const ext = path.extname(file).toLowerCase();
@@ -6580,6 +8013,455 @@ async function handleLocalFile(req, res, url) {
   }, start, end);
 }
 
+/** 手机扫描导入曲目的伴生本地歌词：GET /api/local-lyric?path=<音频绝对路径>
+    严格复用 handleLocalFile 的目录白名单，只在音频同目录查找同名 .yrc / .lrc / .txt。 */
+async function handleLocalLyric(req, res, url) {
+  if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
+  const raw = url.searchParams.get('path') || '';
+  if (!raw || raw.indexOf('\0') >= 0) return json(res, 404, { error: 'not found' });
+  let audioFile;
+  try { audioFile = await fs.promises.realpath(path.resolve(raw)); } catch { return json(res, 404, { error: 'not found' }); }
+  if (!isAllowedLocalAudio(audioFile)) return json(res, 403, { error: 'forbidden' });
+  if (!LOCAL_AUDIO_EXT.has(path.extname(audioFile).toLowerCase())) return json(res, 403, { error: 'forbidden' });
+
+  const dir = path.dirname(audioFile);
+  const stem = path.basename(audioFile, path.extname(audioFile)).toLowerCase();
+  let entries;
+  try { entries = await fs.promises.readdir(dir); } catch { return json(res, 404, { error: 'not found' }); }
+
+  /* 优先级：.yrc > .lrc > .txt（大小写不敏感） */
+  const rank = { '.yrc': 1, '.lrc': 2, '.txt': 3 };
+  const cands = entries
+    .map((name) => {
+      const ext = path.extname(name).toLowerCase();
+      if (!rank[ext]) return null;
+      const base = path.basename(name, path.extname(name)).toLowerCase();
+      if (base !== stem) return null;
+      return { name, ext, score: rank[ext] };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.score - b.score);
+
+  if (!cands.length) return json(res, 404, { error: 'no sibling lyric' });
+  const picked = cands[0];
+  let lyricFile;
+  try { lyricFile = await fs.promises.realpath(path.join(dir, picked.name)); } catch { return json(res, 404, { error: 'not found' }); }
+  if (!isAllowedLocalRoot(lyricFile) && normLocalRefKey(path.dirname(lyricFile)) !== normLocalRefKey(dir)) {
+    return json(res, 403, { error: 'forbidden' });
+  }
+
+  let stat;
+  try { stat = await fs.promises.stat(lyricFile); } catch { return json(res, 404, { error: 'not found' }); }
+  if (!stat.isFile() || stat.size > LOCAL_LYRIC_MAX) return json(res, 404, { error: 'invalid lyric' });
+
+  const buf = await fs.promises.readFile(lyricFile);
+  const text = decodeLyricBuffer(buf);
+  if (!text.trim()) return json(res, 404, { error: 'empty lyric' });
+  const isYrc = /^[ \t]*\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(text);
+  return json(res, 200, { code: 200, text, format: isYrc ? 'yrc' : 'lrc', name: picked.name });
+}
+
+/* ==========================================================================
+   自定义 API 音源（2026-11-25 用户自接 HTTP 音乐 API）
+   --------------------------------------------------------------------------
+   支持 4 种模式，全部由本机 server.mjs 代理请求并转发 Range 音频（零 CORS 障碍）：
+     · standard : 标准 JSON 接口（{base}/search、{base}/url、{base}/lyric）
+     · netease  : 自建 NeteaseCloudMusicApi 兼容镜像
+     · meting   : Meting / GDStudio 风格单入口（?types=search|url|lyric）
+     · custom   : 完全自定义 URL 模板（支持 {q}/{limit}/{id}/{name}/{artist}/{quality}/{br}）
+   配置落盘在项目根目录 .custom-api.json，重启后保留。
+   ========================================================================== */
+const CUSTOM_API_FILE = path.join(__dirname, '.custom-api.json');
+const CUSTOM_API_DEFAULT = {
+  enabled: false,
+  name: '自定义 API',
+  preset: 'standard',         // standard | netease | meting | custom
+  baseUrl: '',
+  metingSource: 'netease',    // meting/GD 模式下的子源：netease | tencent | kugou | kuwo
+  searchTpl: '',
+  urlTpl: '',
+  lyricTpl: '',
+  authHeader: '',             // 可选："Bearer xxx" 或 "X-API-Key: xxx"
+  proxyAudio: true,
+};
+
+function sanitizeCustomCfg(raw) {
+  const d = (raw && typeof raw === 'object') ? raw : {};
+  const preset = ['standard', 'netease', 'meting', 'custom'].includes(d.preset) ? d.preset : 'standard';
+  const metingSource = ['netease', 'tencent', 'kugou', 'kuwo', 'spotify', 'joox'].includes(d.metingSource)
+    ? d.metingSource : 'netease';
+  const cleanStr = (v, max = 500) => String(v == null ? '' : v).trim().slice(0, max);
+  return {
+    enabled: !!d.enabled,
+    name: cleanStr(d.name, 24) || '自定义 API',
+    preset,
+    baseUrl: cleanStr(d.baseUrl, 400).replace(/\/+$/, ''),
+    metingSource,
+    searchTpl: cleanStr(d.searchTpl, 600),
+    urlTpl: cleanStr(d.urlTpl, 600),
+    lyricTpl: cleanStr(d.lyricTpl, 600),
+    authHeader: cleanStr(d.authHeader, 400),
+    proxyAudio: d.proxyAudio !== false,
+  };
+}
+
+let customApiCfg = (() => {
+  try {
+    return sanitizeCustomCfg(JSON.parse(fs.readFileSync(CUSTOM_API_FILE, 'utf8')));
+  } catch {
+    return { ...CUSTOM_API_DEFAULT };
+  }
+})();
+
+function saveCustomApiCfg(next) {
+  customApiCfg = sanitizeCustomCfg(next);
+  try {
+    fs.writeFileSync(CUSTOM_API_FILE, JSON.stringify(customApiCfg, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[custom-api] 写入配置失败:', e.message);
+  }
+  return customApiCfg;
+}
+
+function customApiHeaders(cfg) {
+  const headers = {
+    'User-Agent': 'LIZI-Player/1.0',
+    Accept: 'application/json, text/plain, */*',
+  };
+  const auth = String((cfg && cfg.authHeader) || '').trim();
+  if (auth) {
+    const colon = auth.indexOf(':');
+    if (colon > 0 && /^[A-Za-z0-9-]+$/.test(auth.slice(0, colon).trim())) {
+      headers[auth.slice(0, colon).trim()] = auth.slice(colon + 1).trim();
+    } else {
+      headers.Authorization = auth;
+    }
+  }
+  return headers;
+}
+
+function qualityToBr(q) {
+  const s = String(q || '').toLowerCase();
+  if (s === 'hires' || s === 'jymaster' || s === 'sky') return '999';
+  if (s === 'lossless' || s === 'flac' || s === '999') return '999';
+  if (s === 'exhigh' || s === '320' || s === 'high') return '320';
+  if (s === 'standard' || s === '128') return '128';
+  return '320';
+}
+
+function qualityToNcmLevel(q) {
+  const s = String(q || '').toLowerCase();
+  if (['standard', 'higher', 'exhigh', 'lossless', 'hires', 'jyeffect', 'sky', 'jymaster'].includes(s)) return s;
+  if (s === 'flac' || s === '999') return 'lossless';
+  if (s === '320') return 'exhigh';
+  if (s === '128') return 'standard';
+  return 'exhigh';
+}
+
+function fillCustomTpl(tpl, vars) {
+  return String(tpl || '').replace(/\{(base|q|limit|id|name|artist|quality|br|level|source)\}/g, (_m, k) => {
+    if (k === 'base') return String(vars.base || '');
+    return encodeURIComponent(String(vars[k] == null ? '' : vars[k]));
+  });
+}
+
+function buildCustomEndpoint(cfg, kind, vars) {
+  const base = cfg.baseUrl;
+  const v = {
+    base,
+    q: vars.q || '',
+    limit: vars.limit || 20,
+    id: vars.id || '',
+    name: vars.name || '',
+    artist: vars.artist || '',
+    quality: vars.quality || 'exhigh',
+    br: qualityToBr(vars.quality),
+    level: qualityToNcmLevel(vars.quality),
+    source: cfg.metingSource || 'netease',
+  };
+  let raw = '';
+  if (cfg.preset === 'custom') {
+    raw = kind === 'search' ? cfg.searchTpl : kind === 'url' ? cfg.urlTpl : cfg.lyricTpl;
+  } else if (cfg.preset === 'netease') {
+    if (!base) return '';
+    if (kind === 'search') raw = `${base}/cloudsearch?keywords={q}&limit={limit}`;
+    else if (kind === 'url') raw = `${base}/song/url/v1?id={id}&level={level}`;
+    else raw = `${base}/lyric/new?id={id}`;
+  } else if (cfg.preset === 'meting') {
+    if (!base) return '';
+    const sep = base.includes('?') ? '&' : '?';
+    if (kind === 'search') raw = `${base}${sep}types=search&source={source}&name={q}&count={limit}`;
+    else if (kind === 'url') raw = `${base}${sep}types=url&source={source}&id={id}&br={br}`;
+    else raw = `${base}${sep}types=lyric&source={source}&id={id}`;
+  } else {
+    /* standard 通用 JSON 接口 */
+    if (!base) return '';
+    if (kind === 'search') raw = `${base}/search?keywords={q}&limit={limit}`;
+    else if (kind === 'url') raw = `${base}/url?id={id}&quality={quality}&name={name}&artist={artist}`;
+    else raw = `${base}/lyric?id={id}&name={name}&artist={artist}`;
+  }
+  const built = fillCustomTpl(raw, v).trim();
+  if (!/^https?:\/\//i.test(built)) return '';
+  return built;
+}
+
+async function customFetchSmart(targetUrl, cfg, timeoutMs = 15000) {
+  const r = await fetch(targetUrl, {
+    headers: customApiHeaders(cfg),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const ct = String(r.headers.get('content-type') || '').toLowerCase();
+  const txt = await r.text();
+  let data = null;
+  if (ct.includes('json') || /^\s*[\[{]/.test(txt)) {
+    try { data = JSON.parse(txt); } catch { data = null; }
+  }
+  return { ok: r.ok, status: r.status, text: txt, data };
+}
+
+function normalizeCustomArtist(item) {
+  if (!item) return '未知歌手';
+  if (typeof item.artists === 'string' && item.artists.trim()) return item.artists.trim();
+  if (typeof item.artist === 'string' && item.artist.trim()) return item.artist.trim();
+  if (typeof item.singer === 'string' && item.singer.trim()) return item.singer.trim();
+  const arr = item.ar || item.artists || item.artist;
+  if (Array.isArray(arr)) {
+    const joined = arr.map((x) => (typeof x === 'string' ? x : (x && x.name) || '')).filter(Boolean).join(' / ');
+    if (joined) return joined;
+  }
+  return '未知歌手';
+}
+
+function normalizeCustomTracks(raw) {
+  let list = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (raw && typeof raw === 'object') {
+    list = raw.tracks
+      || raw.songs
+      || (raw.result && (raw.result.songs || raw.result.tracks || raw.result.list))
+      || (Array.isArray(raw.data) ? raw.data : (raw.data && (raw.data.songs || raw.data.tracks || raw.data.list)))
+      || raw.list
+      || [];
+  }
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (let i = 0; i < list.length && out.length < 50; i++) {
+    const s = list[i];
+    if (!s || typeof s !== 'object') continue;
+    const id = s.id ?? s.songid ?? s.song_id ?? s.rid ?? s.mid ?? s.hash ?? s.url_id;
+    const name = String(s.name || s.title || s.songname || '').trim();
+    if (id == null && !name) continue;
+    let dur = Number(s.duration ?? s.dt ?? s.interval ?? 0) || 0;
+    if (dur > 0 && dur < 1000) dur = Math.round(dur * 1000);   // 秒 → 毫秒
+    const albumObj = s.al || s.album;
+    const album = typeof albumObj === 'string' ? albumObj : ((albumObj && albumObj.name) || '');
+    const cover = String(
+      s.cover || s.pic || s.picUrl || s.img || (albumObj && albumObj.picUrl) || ''
+    ).trim();
+    const directUrl = (typeof s.url === 'string' && /^https?:\/\//i.test(s.url)) ? s.url : '';
+    out.push({
+      id: String(id != null ? id : `c-${i}`),
+      source: 'custom',
+      name: name || '未命名',
+      artists: normalizeCustomArtist(s),
+      album,
+      duration: dur,
+      cover,
+      customUrl: directUrl || undefined,
+      lyricId: s.lyric_id != null ? String(s.lyric_id) : undefined,
+    });
+  }
+  return out;
+}
+
+function extractCustomAudioUrl(data, text) {
+  if (data && typeof data === 'object') {
+    const direct = data.url || data.playUrl || data.src;
+    if (typeof direct === 'string' && /^https?:\/\//i.test(direct.trim())) return direct.trim();
+    if (data.data) {
+      if (typeof data.data === 'string' && /^https?:\/\//i.test(data.data.trim())) return data.data.trim();
+      if (Array.isArray(data.data) && data.data[0] && typeof data.data[0].url === 'string') {
+        const u = data.data[0].url.trim();
+        if (/^https?:\/\//i.test(u)) return u;
+      }
+      if (typeof data.data === 'object' && typeof data.data.url === 'string') {
+        const u = data.data.url.trim();
+        if (/^https?:\/\//i.test(u)) return u;
+      }
+    }
+  }
+  const t = String(text || '').trim();
+  if (/^https?:\/\/\S+$/i.test(t)) return t;
+  return '';
+}
+
+function extractCustomLyric(data, text) {
+  if (data && typeof data === 'object') {
+    const pick = (v) => (typeof v === 'string' ? v : (v && typeof v.lyric === 'string' ? v.lyric : ''));
+    const yrc = pick(data.yrc) || pick(data.data && data.data.yrc) || '';
+    const lyric = pick(data.lyric) || pick(data.lrc) || pick(data.data && (data.data.lyric || data.data.lrc)) || '';
+    const tlyric = pick(data.tlyric) || pick(data.t_lyric) || pick(data.data && data.data.tlyric) || '';
+    if (yrc || lyric) return { yrc, lyric, tlyric };
+  }
+  const t = String(text || '').trim();
+  if (t && /\[\d+[: ,]\d+/.test(t)) {
+    const isYrc = /^[ \t]*\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(t);
+    return isYrc ? { yrc: t, lyric: '', tlyric: '' } : { yrc: '', lyric: t, tlyric: '' };
+  }
+  return { yrc: '', lyric: '', tlyric: '' };
+}
+
+async function handleCustomApi(req, res, url) {
+  const sub = url.pathname.slice('/api/custom'.length) || '/';
+
+  /* 配置读取 / 保存 */
+  if (sub === '/config') {
+    if (req.method === 'GET') {
+      return json(res, 200, { code: 200, config: customApiCfg });
+    }
+    if (req.method === 'POST') {
+      const body = await readBody(req);
+      const saved = saveCustomApiCfg(body);
+      return json(res, 200, { code: 200, config: saved });
+    }
+    return json(res, 405, { error: 'method not allowed' });
+  }
+
+  /* 连通性测试：允许传入未保存的表单草稿直接测 */
+  if (sub === '/test' && req.method === 'POST') {
+    const body = await readBody(req);
+    const cfg = sanitizeCustomCfg(body && Object.keys(body).length ? body : customApiCfg);
+    const q = String((body && body.keyword) || '周杰伦').trim() || '周杰伦';
+    const endpoint = buildCustomEndpoint(cfg, 'search', { q, limit: 5 });
+    if (!endpoint) {
+      return json(res, 200, { code: 400, ok: false, error: '请先填写合法的 http:// 或 https:// 接口地址' });
+    }
+    const t0 = Date.now();
+    try {
+      const r = await customFetchSmart(endpoint, cfg, 12000);
+      const ms = Date.now() - t0;
+      if (!r.ok) {
+        return json(res, 200, { code: r.status, ok: false, ms, error: `接口返回 HTTP ${r.status}` });
+      }
+      const tracks = normalizeCustomTracks(r.data);
+      return json(res, 200, {
+        code: 200,
+        ok: tracks.length > 0,
+        ms,
+        count: tracks.length,
+        sample: tracks[0] ? `${tracks[0].name} - ${tracks[0].artists}` : '',
+        error: tracks.length ? '' : '接口连通了，但未解析出歌曲列表（请确认预设类型或自定义模板）',
+      });
+    } catch (e) {
+      return json(res, 200, {
+        code: 502,
+        ok: false,
+        ms: Date.now() - t0,
+        error: `连接失败：${(e && e.message) || e}`,
+      });
+    }
+  }
+
+  /* 搜索 */
+  if (sub === '/search') {
+    const q = (url.searchParams.get('s') || url.searchParams.get('keywords') || '').trim();
+    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 20) || 20));
+    if (!q) return json(res, 200, { code: 200, tracks: [], songCount: 0 });
+    const endpoint = buildCustomEndpoint(customApiCfg, 'search', { q, limit });
+    if (!endpoint) return json(res, 200, { code: 400, tracks: [], error: '尚未配置自定义 API 地址' });
+    try {
+      const r = await customFetchSmart(endpoint, customApiCfg, 15000);
+      if (!r.ok) return json(res, 200, { code: r.status, tracks: [], error: `自定义 API 返回 HTTP ${r.status}` });
+      const tracks = normalizeCustomTracks(r.data);
+      return json(res, 200, { code: 200, tracks, songCount: tracks.length });
+    } catch (e) {
+      return json(res, 200, { code: 502, tracks: [], error: `自定义 API 搜索失败：${(e && e.message) || e}` });
+    }
+  }
+
+  /* 播放直链 */
+  if (sub === '/song/url') {
+    const id = url.searchParams.get('id') || '';
+    const name = url.searchParams.get('name') || '';
+    const artist = url.searchParams.get('artist') || '';
+    const quality = url.searchParams.get('quality') || 'exhigh';
+    const direct = url.searchParams.get('direct') || '';
+    if (direct && /^https?:\/\//i.test(direct)) {
+      return json(res, 200, { code: 200, url: direct, quality, preview: false });
+    }
+    const endpoint = buildCustomEndpoint(customApiCfg, 'url', { id, name, artist, quality });
+    if (!endpoint) return json(res, 200, { code: 400, url: '', reason: 'unavailable', error: '未配置自定义 API 取链地址' });
+    try {
+      const r = await customFetchSmart(endpoint, customApiCfg, 15000);
+      if (!r.ok) return json(res, 200, { code: r.status, url: '', reason: 'unavailable', error: `取链失败（HTTP ${r.status}）` });
+      const audioUrl = extractCustomAudioUrl(r.data, r.text);
+      if (!audioUrl) return json(res, 200, { code: 200, url: '', reason: 'unavailable', error: '自定义 API 未返回可用音频地址' });
+      return json(res, 200, { code: 200, url: audioUrl, quality, preview: false, proxy: customApiCfg.proxyAudio });
+    } catch (e) {
+      return json(res, 200, { code: 502, url: '', reason: 'unavailable', error: `取链异常：${(e && e.message) || e}` });
+    }
+  }
+
+  /* 歌词 */
+  if (sub === '/lyric') {
+    const id = url.searchParams.get('id') || '';
+    const name = url.searchParams.get('name') || '';
+    const artist = url.searchParams.get('artist') || '';
+    const endpoint = buildCustomEndpoint(customApiCfg, 'lyric', { id, name, artist });
+    if (!endpoint) return json(res, 200, { code: 200, lyric: '', tlyric: '', yrc: '' });
+    try {
+      const r = await customFetchSmart(endpoint, customApiCfg, 12000);
+      if (!r.ok) return json(res, 200, { code: 200, lyric: '', tlyric: '', yrc: '' });
+      const ly = extractCustomLyric(r.data, r.text);
+      return json(res, 200, { code: 200, ...ly });
+    } catch {
+      return json(res, 200, { code: 200, lyric: '', tlyric: '', yrc: '' });
+    }
+  }
+
+  /* 音频 Range 代理：解决外部 API 直链无 CORS / HTTP 混合内容 / 防盗链问题 */
+  if (sub === '/audio') {
+    const target = url.searchParams.get('url') || '';
+    if (!/^https?:\/\//i.test(target)) return json(res, 400, { error: 'bad url' });
+    try {
+      const fwdHeaders = { ...customApiHeaders(customApiCfg) };
+      delete fwdHeaders.Accept;
+      if (req.headers.range) fwdHeaders.Range = req.headers.range;
+      const upstream = await fetch(target, {
+        headers: fwdHeaders,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        return json(res, upstream.status || 502, { error: `upstream ${upstream.status}` });
+      }
+      const respHeaders = {
+        'Content-Type': upstream.headers.get('content-type') || 'audio/mpeg',
+        'Accept-Ranges': upstream.headers.get('accept-ranges') || 'bytes',
+        'Cache-Control': 'no-store',
+      };
+      const cl = upstream.headers.get('content-length');
+      const cr = upstream.headers.get('content-range');
+      if (cl) respHeaders['Content-Length'] = cl;
+      if (cr) respHeaders['Content-Range'] = cr;
+      res.writeHead(upstream.status, respHeaders);
+      if (!upstream.body) return res.end();
+      const { Readable } = await import('node:stream');
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+      req.on('close', () => { try { nodeStream.destroy(); } catch { /* ignore */ } });
+      nodeStream.pipe(res);
+      return;
+    } catch (e) {
+      if (!res.headersSent) return json(res, 502, { error: String((e && e.message) || e) });
+      try { res.destroy(); } catch { /* ignore */ }
+      return;
+    }
+  }
+
+  return json(res, 404, { error: 'unknown custom api: ' + sub });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
@@ -6599,6 +8481,15 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/wallpaper' || url.pathname.startsWith('/api/wallpaper/')) {
     return handleWallpaper(req, res, url);
   }
+
+  /* ---- 运行错误与排障日志报告（已脱敏，供设置页一键复制） ---- */
+  if (url.pathname === '/api/logs/recent') {
+    return handleRecentLogs(req, res);
+  }
+
+  /* ---- 工具箱与形态扩展中心（/api/plugins/* & /plugins/*） ----
+     必须排在 /api/ 通用转发之前 */
+  if (await handlePlugins(req, res, url)) return;
 
   /* ---- 统一红心：网易云 / QQ / 酷狗 / 汽水 / 波点 ----
      必须排在下面 /api/ 通用转发之前，否则会被当成 unknown api。
@@ -6680,10 +8571,21 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  /* ---- 手机扫描导入的曲目：按路径流式读本机音频（白名单见 handleLocalFile） ----
+  /* ---- 本机音频按需引用（安卓 MediaStore + 桌面白名单）+ 同目录伴生歌词 ----
      必须排在下面 /api/ 通用转发之前，否则会被当成 unknown api 直接 404。 */
+  if (url.pathname === '/api/local-ref') {
+    return handleLocalRef(req, res, url);
+  }
   if (url.pathname === '/api/local-file') {
     return handleLocalFile(req, res, url);
+  }
+  if (url.pathname === '/api/local-lyric') {
+    return handleLocalLyric(req, res, url);
+  }
+
+  /* ---- 自定义 API 音源（用户自接 HTTP 音乐 API） ---- */
+  if (url.pathname === '/api/custom' || url.pathname.startsWith('/api/custom/')) {
+    return handleCustomApi(req, res, url);
   }
 
   /* ---- 网易云接口转发 ---- */
@@ -6711,15 +8613,40 @@ const server = http.createServer(async (req, res) => {
         break;
       case 'song/url': {
         const ids = idList(payload.ids);
-        /* 音质：level 决定档位，encodeType 必须跟着走 —— lossless/hires 要 flac，
-           否则上游按 mp3 回（实测：encodeType=mp3 时请求 lossless 只会拿到 exhigh）。
-           注意：**未登录时上游仍然降级到 exhigh 320kbps**，不是我们吞掉的；
-           返回体的 level / br 原样透传，界面据此如实显示"实际拿到的音质"。 */
+        /* 音质：level 决定档位，encodeType 必须跟着走 —— 只有无损及以上才要 flac，
+           standard / higher / exhigh 一律走 mp3。
+           高音质自动保底（2026-11-25）：部分曲目/非会员账号在请求 lossless / hires 时
+           上游会返回空链接或 30s 试听（freeTrialInfo），但请求 exhigh / standard 可以
+           拿到完整歌曲；单曲取址时如果高档位只给试听或空链，自动回退试低一档整曲，
+           只有低档位也同样拿不到整曲时才保留原结果。 */
         const LEVELS = ['standard', 'higher', 'exhigh', 'lossless', 'hires', 'jymaster', 'jyeffect'];
         const level = LEVELS.includes(payload.level) ? payload.level : 'exhigh';
-        const encodeType = level === 'standard' || level === 'higher' ? 'mp3' : 'flac';
-        payload = { ids: JSON.stringify(ids), level, encodeType };
-        break;
+        const encFor = (lv) => (lv === 'standard' || lv === 'higher' || lv === 'exhigh' ? 'mp3' : 'flac');
+        const send = route.channel === 'eapi' ? eapiRequest : weapiRequest;
+        try {
+          const primaryRaw = await send(route.path, { ids: JSON.stringify(ids), level, encodeType: encFor(level) });
+          const primary = await normalize('song/url', primaryRaw, route.channel || 'weapi');
+          const first = Array.isArray(primary.data) ? primary.data[0] : null;
+          if (ids.length === 1 && (!first || !first.url || first.freeTrialInfo) && level !== 'standard') {
+            const fallbacks = ['lossless', 'hires', 'jymaster', 'jyeffect'].includes(level)
+              ? ['exhigh', 'standard']
+              : ['standard'];
+            for (const fb of fallbacks) {
+              if (fb === level) continue;
+              try {
+                const fbRaw = await send(route.path, { ids: JSON.stringify(ids), level: fb, encodeType: encFor(fb) });
+                const fbNorm = await normalize('song/url', fbRaw, route.channel || 'weapi');
+                const fbItem = Array.isArray(fbNorm.data) ? fbNorm.data[0] : null;
+                if (fbItem && fbItem.url && !fbItem.freeTrialInfo) {
+                  return json(res, 200, fbNorm);
+                }
+              } catch { /* 降级探测失败忽略，退回主结果 */ }
+            }
+          }
+          return json(res, 200, primary);
+        } catch (e) {
+          return json(res, 502, { code: 502, error: String(e.message) });
+        }
       }
       case 'song/detail': {
         const ids = idList(payload.ids);
@@ -6846,18 +8773,204 @@ const server = http.createServer(async (req, res) => {
   const filePath = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[\\/])+/, ''));
   if (!filePath.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'forbidden' });
 
-  fs.readFile(filePath, (err, buf) => {
+  /* 核心界面启动健康自检：若连续多次未报活，在返回 index.html 或 /m/index.html 前即自动回滚核心热补丁 */
+  const isEntryHtml = (rel === '/index.html' || rel === '/m/index.html');
+  let bootCheck = { guardNeeded: false, rolledBack: false, reason: '' };
+  if (isEntryHtml) {
+    try { bootCheck = onIndexHtmlServed(); } catch { /* ignore */ }
+  }
+
+  /* 若该路径命中 GitHub 热更新叠加层，优先返回热更后的最新版本（支持一键还原内置版） */
+  const hotFile = (isEntryHtml && bootCheck.rolledBack) ? null : resolveHotOverride(rel);
+  const servePath = hotFile || filePath;
+  fs.readFile(servePath, (err, buf) => {
+    const finish = (rawBuf, usedHot) => {
+      let outBuf = rawBuf;
+      let androidPatched = false;
+      /* Android 热更新适配：当热更覆盖 index.html / stages/*.html / app.js 时，
+         自动保留安卓 1280 固定视口、触屏命中区、系统返回键与防选字补丁，实现 PC/安卓共用一套 GitHub 热更源 */
+      if (usedHot && IS_ANDROID_SERVER) {
+        const transformed = applyAndroidHotTransform(rel, outBuf);
+        if (transformed) {
+          outBuf = transformed;
+          androidPatched = true;
+        }
+      }
+      /* 若核心界面热补丁处于活跃/待验证态，向入口 HTML 注入 8 秒启动自检 + 自动回滚守卫 */
+      if (isEntryHtml && (bootCheck.guardNeeded || bootCheck.rolledBack)) {
+        outBuf = injectCoreHotGuard(outBuf, bootCheck);
+      }
+      const headers = {
+        'Content-Type': MIME[path.extname(usedHot ? servePath : filePath).toLowerCase()] || 'application/octet-stream',
+        'Cache-Control': usedHot ? 'no-store' : 'no-cache',
+        'Content-Length': outBuf.length,
+      };
+      if (usedHot) headers['X-Lizi-Hot'] = '1';
+      if (androidPatched) headers['X-Lizi-Android-Patched'] = '1';
+      if (bootCheck.rolledBack) headers['X-Lizi-Hot-RolledBack'] = '1';
+      res.writeHead(200, headers);
+      res.end(outBuf);
+    };
+
     if (err) {
+      if (hotFile) {
+        return fs.readFile(filePath, (err2, buf2) => {
+          if (err2) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('404');
+          }
+          finish(buf2, false);
+        });
+      }
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('404');
     }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-    });
-    res.end(buf);
+    finish(buf, !!hotFile);
   });
 });
+
+/* ==========================================================================
+   Android 热更新动态适配 + 核心界面 8 秒启动健康自检守卫
+   ========================================================================== */
+const IS_ANDROID_SERVER =
+  process.env.LIZI_ANDROID === '1'
+  || process.platform === 'android'
+  || fs.existsSync(path.join(__dirname, 'no-credentials.marker'));
+
+let androidIndexSnippetsCache = null;
+function getBundledAndroidIndexSnippets() {
+  if (androidIndexSnippetsCache !== null) return androidIndexSnippetsCache;
+  let fitCss = '';
+  let touchJs = '';
+  try {
+    const raw = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+    const mCss = raw.match(/<style\s+id="lizi-android-fit"[^>]*>[\s\S]*?<\/style>/i);
+    const mJs = raw.match(/<script\s+id="lizi-android-touch"[^>]*>[\s\S]*?<\/script>/i);
+    if (mCss) fitCss = mCss[0];
+    if (mJs) touchJs = mJs[0];
+  } catch { /* ignore */ }
+  if (!touchJs) {
+    touchJs = '<script id="lizi-android-touch">window.__liziAndroid=true;</script>';
+  }
+  androidIndexSnippetsCache = { fitCss, touchJs };
+  return androidIndexSnippetsCache;
+}
+
+const ANDROID_STAGE_PATCH = `\n<style id="lizi-android-select">
+* { -webkit-tap-highlight-color: transparent; }
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, a, img { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"], [contenteditable=""] {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+</style>
+<script id="lizi-android-flag">window.__liziAndroid=true;</script>\n`;
+
+function applyAndroidHotTransform(rel, buf) {
+  if (rel === '/index.html') {
+    let html = buf.toString('utf8');
+    const { fitCss, touchJs } = getBundledAndroidIndexSnippets();
+    html = html.replace(
+      /<meta\s+name="viewport"[^>]*>/i,
+      '<meta name="viewport" content="width=1280, user-scalable=no, maximum-scale=1">'
+    );
+    let inject = '';
+    if (fitCss && !html.includes('id="lizi-android-fit"')) inject += '\n' + fitCss;
+    if (touchJs && !html.includes('id="lizi-android-touch"')) inject += '\n' + touchJs;
+    if (inject) {
+      if (/<\/head\s*>/i.test(html)) html = html.replace(/<\/head\s*>/i, inject + '\n</head>');
+      else html = inject + '\n' + html;
+    }
+    return Buffer.from(html, 'utf8');
+  }
+  if (rel.startsWith('/stages/') && rel.endsWith('.html')) {
+    let html = buf.toString('utf8');
+    if (!html.includes('id="lizi-android-flag"')) {
+      if (/<\/head\s*>/i.test(html)) html = html.replace(/<\/head\s*>/i, ANDROID_STAGE_PATCH + '</head>');
+      else html = ANDROID_STAGE_PATCH + html;
+      return Buffer.from(html, 'utf8');
+    }
+    return null;
+  }
+  if (rel === '/app.js') {
+    let js = buf.toString('utf8');
+    const orig = js;
+    const patches = [
+      ['Math.max(156, Math.min(320, (panelH - 28) * 0.578))', 'Math.max(96, Math.min(320, (panelH - 28) * 0.578))'],
+      ['if (!dragging && moved > 4) {', 'if (!dragging && moved > 10) {'],
+      ['marqMoved = marqDrag.moved > 5;', 'marqMoved = marqDrag.moved > 12;'],
+    ];
+    for (const [from, to] of patches) {
+      if (js.includes(from)) js = js.replace(from, to);
+    }
+    if (!js.includes("hud.classList.contains('is-near') && matchMedia('(pointer: coarse)').matches")) {
+      js = js.replace(
+        /([ \t]*if \(hud\.matches\(':hover'\)\) \{ armIdle\(\); return; \}\r?\n)([ \t]*hud\.classList\.remove\('is-near'\);)/,
+        "$1        if (hud.classList.contains('is-near') && matchMedia('(pointer: coarse)').matches) { armIdle(); return; }\n$2"
+      );
+    }
+    return js !== orig ? Buffer.from(js, 'utf8') : null;
+  }
+  return null;
+}
+
+function injectCoreHotGuard(buf, bootCheck) {
+  let html = buf.toString('utf8');
+  if (html.includes('id="lizi-hot-guard"')) return buf;
+  const rolledMsg = bootCheck && bootCheck.rolledBack ? JSON.stringify(bootCheck.reason || '核心界面热补丁异常，已自动回滚内置版') : 'null';
+  const needGuard = !!(bootCheck && bootCheck.guardNeeded);
+  const guardScript = `<script id="lizi-hot-guard">
+(function(){
+  var ROLLED = ${rolledMsg};
+  if (ROLLED) { window.__liziHotRolledBack = ROLLED; }
+  var NEED = ${needGuard ? 'true' : 'false'};
+  if (!NEED) {
+    window.__liziMarkBootHealthy = function(){ window.__liziBootHealthy = true; };
+    return;
+  }
+  var settled = false;
+  var rolling = false;
+  function triggerRollback(reason) {
+    if (settled || rolling) return;
+    rolling = true;
+    try {
+      var payload = JSON.stringify({ reason: String(reason || '启动自检失败') });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/plugins/hot-rollback-core', new Blob([payload], { type: 'application/json' }));
+        setTimeout(function(){ location.reload(); }, 180);
+      } else {
+        fetch('/api/plugins/hot-rollback-core', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
+        }).finally(function(){ location.reload(); });
+      }
+    } catch(e) { location.reload(); }
+  }
+  var timer = setTimeout(function(){
+    if (!settled) triggerRollback('核心界面热补丁 8 秒内未完成启动握手');
+  }, 8000);
+  window.addEventListener('error', function(ev) {
+    if (settled) return;
+    var src = (ev && ev.filename) || '';
+    if (!src || /\\/(?:app|player|api)\\.js(?:\\?|$)/i.test(src)) {
+      triggerRollback('核心脚本启动错误：' + ((ev && ev.message) || 'SyntaxError/RuntimeError'));
+    }
+  }, true);
+  window.__liziMarkBootHealthy = function() {
+    if (settled) return;
+    settled = true;
+    window.__liziBootHealthy = true;
+    clearTimeout(timer);
+    try { fetch('/api/plugins/hot-health', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function(){}); } catch(e) {}
+  };
+})();
+</script>`;
+  if (/<head\b[^>]*>/i.test(html)) {
+    html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${guardScript}`);
+  } else {
+    html = `${guardScript}\n${html}`;
+  }
+  return Buffer.from(html, 'utf8');
+}
 
 /* ==========================================================================
    进程级兜底（11-04 加）

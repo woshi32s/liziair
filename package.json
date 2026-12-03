@@ -1,7 +1,7 @@
 {
   "name": "lyric-glass-player",
   "productName": "LIZI",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "粒子播放器",
   "author": "LIZI",
   "license": "MIT",
@@ -39,6 +39,7 @@
       "desktop/**",
       "public/**",
       "!public/**/*.bak*",
+      "!public/**/previews.bak*/**",
       "!public/site/download/**",
       "!public/m/**",
       "server.mjs",
@@ -101,6 +102,7 @@
     "electron-builder": "^25.1.8"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "onnxruntime-node": "^1.31.1"
   }
 }

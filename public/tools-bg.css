@@ -1,0 +1,737 @@
+/* ==========================================================================
+   tools-bg.css —— 「更多」页面 React Bits 官方同款 5 款动态背景 + 轻蒙版 + 全字色可读性适配
+   --------------------------------------------------------------------------
+   - 5 款官方 React Bits 背景：ShapeWaves / CRTWarp / PixelBlast / FaultyTerminal / ShapeGrid
+   - 无手动切换条：每 3 小时自动随机切换背景效果与配色
+   - 画布之上叠一层不深的柔和蒙版（.tools-bg__scrim），保留背景层次同时保证全部文字与按钮清晰可读
+   - 完整覆盖 .tp-* 双栏工作台、顶栏 .topbar 与窗口三键 .win-controls 的暗底高对比配色
+   ========================================================================== */
+
+.view--tools.has-tools-bg {
+  background: var(--tools-bg-base, #0b0c12);
+  padding-top: 0;
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+.view--tools.has-tools-bg::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 隐藏式悬浮滚动条：平时完全隐身不占边宽，滚动或贴右边悬停时优雅浮现 */
+.tools-sbar {
+  position: fixed;
+  top: calc(var(--topbar-h, 64px) + 8px);
+  right: 4px;
+  bottom: calc(var(--player-h, 0px) + 8px);
+  width: 14px;
+  z-index: 65;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.tools-sbar[hidden] {
+  display: none !important;
+}
+body.is-tools-bg-active .tools-sbar.is-ready {
+  pointer-events: auto;
+}
+body.is-tools-bg-active .tools-sbar.is-visible,
+body.is-tools-bg-active .tools-sbar:hover,
+body.is-tools-bg-active .tools-sbar.is-dragging {
+  opacity: 1;
+  transition: opacity 120ms ease;
+}
+.tools-sbar__thumb {
+  position: absolute;
+  right: 2px;
+  top: 0;
+  width: 5px;
+  min-height: 36px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.38);
+  transform: translate3d(0, 0, 0);
+  cursor: grab;
+  will-change: transform;
+  transition:
+    width 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    right 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 150ms ease;
+}
+.tools-sbar:hover .tools-sbar__thumb {
+  width: 7px;
+  right: 1px;
+  background: rgba(255, 255, 255, 0.58);
+}
+.tools-sbar.is-dragging .tools-sbar__thumb {
+  width: 7px;
+  right: 1px;
+  background: rgba(255, 255, 255, 0.80);
+  cursor: grabbing;
+}
+
+.view--tools.has-tools-bg .toolpage {
+  position: relative;
+  z-index: 2;
+  padding-top: calc(var(--topbar-h) + var(--sp-5));
+  --ink: #ffffff;
+  --ink-2: rgba(255, 255, 255, 0.84);
+  --ink-3: rgba(255, 255, 255, 0.66);
+  --ink-4: rgba(255, 255, 255, 0.46);
+  color: #ffffff;
+}
+
+/* 粘性满屏背景舞台（锁死视口不随列表滚动） */
+.tools-bg {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  margin-bottom: -100vh;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--tools-bg-base, #0b0c12);
+}
+
+.tools-bg[hidden] {
+  display: none !important;
+}
+
+/* React Bits 引擎挂载层 */
+.tools-bg__stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 柔和轻蒙版（类似铺色面板氛围遮罩，不深但稳住顶栏与文字可读性） */
+.tools-bg__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 86% 74% at 50% 42%,
+      rgba(9, 10, 16, 0.22) 0%,
+      rgba(9, 10, 16, 0.44) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(9, 10, 16, 0.44) 0%,
+      rgba(9, 10, 16, 0.20) 24%,
+      rgba(9, 10, 16, 0.22) 72%,
+      rgba(9, 10, 16, 0.42) 100%
+    );
+}
+
+/* ---------- 5 款 React Bits 官方容器与画布样式 ---------- */
+.shape-waves {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+.shape-waves__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.shape-waves[data-ready='true'] .shape-waves__canvas {
+  opacity: 1;
+}
+
+.crt-warp-container,
+.pixel-blast-container,
+.faulty-terminal-container,
+.shape-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.crt-warp-canvas,
+.pixel-blast-canvas,
+.faulty-terminal-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.shape-grid-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shape-waves__canvas {
+    transition: none;
+  }
+}
+
+/* ---------- 进入「更多」页时：顶栏图标、品牌、搜索框、窗口三键同步亮色高对比 ---------- */
+body.is-tools-bg-active .topbar {
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar.is-stuck {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.72);
+}
+body.is-tools-bg-active .topbar .tbtn {
+  color: rgba(255, 255, 255, 0.88);
+}
+body.is-tools-bg-active .topbar .tbtn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar .tbtn--more.is-on {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar .brand {
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar .brand__air {
+  color: rgba(255, 255, 255, 0.72);
+}
+body.is-tools-bg-active .topbar .search .ico {
+  color: rgba(255, 255, 255, 0.82);
+}
+body.is-tools-bg-active .topbar .search:hover,
+body.is-tools-bg-active .topbar .search:focus-within {
+  background: rgba(255, 255, 255, 0.14);
+}
+body.is-tools-bg-active .topbar .search:hover .ico,
+body.is-tools-bg-active .topbar .search:focus-within .ico {
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar .search input {
+  color: #ffffff;
+}
+body.is-tools-bg-active .topbar .search input::placeholder {
+  color: rgba(255, 255, 255, 0.54);
+}
+body.is-tools-bg-active .win-controls button {
+  color: rgba(255, 255, 255, 0.84);
+}
+body.is-tools-bg-active .win-controls button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+body.is-tools-bg-active .win-controls .win-close:hover {
+  background: rgba(232, 17, 35, 0.88);
+  color: #ffffff;
+}
+
+/* ---------- 「更多」页头与计数 ---------- */
+.view--tools.has-tools-bg .toolpage__head {
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+}
+.view--tools.has-tools-bg .toolpage__title {
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.36);
+}
+.view--tools.has-tools-bg .toolpage__stats {
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.36);
+}
+.view--tools.has-tools-bg .tp-stat b {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-stat-sep {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+/* ---------- 分栏标题、计数、分段筛选 ---------- */
+.view--tools.has-tools-bg .tp-col-title,
+.view--tools.has-tools-bg .tp-col-count.is-accent {
+  color: #ffffff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.36);
+}
+.view--tools.has-tools-bg .tp-col-count {
+  color: rgba(255, 255, 255, 0.66);
+}
+.view--tools.has-tools-bg .tp-subsec__title {
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.36);
+}
+
+.view--tools.has-tools-bg .tp-seg {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(11, 13, 20, 0.56);
+}
+.view--tools.has-tools-bg .tp-seg__btn {
+  border-right-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.78);
+}
+.view--tools.has-tools-bg .tp-seg__btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-seg__btn.is-on {
+  background: #ffffff;
+  color: #111318;
+}
+
+/* ---------- 左栏：双焦点卡（形态长廊 / 我的专辑） ---------- */
+.view--tools.has-tools-bg .tp-hero {
+  background: rgba(11, 13, 20, 0.74);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+.view--tools.has-tools-bg .tp-hero:hover {
+  background: rgba(16, 19, 28, 0.84);
+  border-color: rgba(255, 255, 255, 0.38);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+}
+.view--tools.has-tools-bg .tp-hero__title {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-hero__desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+.view--tools.has-tools-bg .tp-hero__go {
+  color: rgba(255, 255, 255, 0.62);
+}
+.view--tools.has-tools-bg .tp-hero:hover .tp-hero__go {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-hero__strip img {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.view--tools.has-tools-bg .tp-hero__print {
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 0 1px,
+    transparent 1px 14px
+  );
+}
+.view--tools.has-tools-bg .tp-hero__cover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* ---------- 左栏：内置功能卡 + 已安装扩展卡 ---------- */
+.view--tools.has-tools-bg .tp-card,
+.view--tools.has-tools-bg .tp-ext-owned {
+  background: rgba(11, 13, 20, 0.72);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.20);
+}
+.view--tools.has-tools-bg .tp-card:hover,
+.view--tools.has-tools-bg .tp-ext-owned:hover {
+  background: rgba(16, 19, 28, 0.84);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+.view--tools.has-tools-bg .tp-card__name {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-card__desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+.view--tools.has-tools-bg .tp-card__dev {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.86);
+}
+.view--tools.has-tools-bg .tp-legend {
+  background: rgba(11, 13, 20, 0.62);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.view--tools.has-tools-bg .tp-legend__item {
+  color: rgba(255, 255, 255, 0.72);
+}
+.view--tools.has-tools-bg .tp-legend__item svg {
+  color: rgba(255, 255, 255, 0.90);
+}
+.view--tools.has-tools-bg .tp-mtag {
+  background: rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.86);
+}
+.view--tools.has-tools-bg .tp-mtag.is-stage {
+  background: rgba(255, 255, 255, 0.20);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-mtag.is-audio {
+  background: rgba(255, 118, 108, 0.20);
+  color: #ffb8b2;
+}
+.view--tools.has-tools-bg .tp-stage-mini {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-card__go {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-ext-owned__foot {
+  border-top-color: rgba(255, 255, 255, 0.10);
+}
+.view--tools.has-tools-bg .tp-ext-owned__meta {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.view--tools.has-tools-bg .tp-mini-btn {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+}
+.view--tools.has-tools-bg .tp-mini-btn:hover {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-mini-btn.is-primary {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #111318;
+}
+.view--tools.has-tools-bg .tp-mini-btn.is-primary:hover {
+  background: rgba(255, 255, 255, 0.88);
+  color: #111318;
+}
+.view--tools.has-tools-bg .tp-mini-btn.is-danger:hover {
+  border-color: rgba(255, 120, 120, 0.72);
+  background: rgba(239, 68, 68, 0.22);
+  color: #ffd4d4;
+}
+
+.view--tools.has-tools-bg .tp-owned-empty {
+  background: rgba(11, 13, 20, 0.64);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+.view--tools.has-tools-bg .tp-owned-empty b {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-owned-empty p {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+/* ---------- 右栏：未安装扩展货架 ---------- */
+.view--tools.has-tools-bg .tp-discover {
+  background: rgba(11, 13, 20, 0.62);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+}
+.view--tools.has-tools-bg .tp-col-head--shelf {
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+.view--tools.has-tools-bg .tp-source-pill {
+  color: rgba(255, 255, 255, 0.66);
+}
+.view--tools.has-tools-bg .tp-ghost-btn {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.88);
+}
+.view--tools.has-tools-bg .tp-ghost-btn:hover {
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-ghost-btn.is-on {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #111318;
+}
+
+.view--tools.has-tools-bg .tp-repo-drawer {
+  background: rgba(15, 18, 26, 0.84);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.view--tools.has-tools-bg .tp-repo-input {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.20);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-repo-input::placeholder {
+  color: rgba(255, 255, 255, 0.46);
+}
+.view--tools.has-tools-bg .tp-repo-input:focus {
+  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.view--tools.has-tools-bg .tp-repo-chk {
+  color: rgba(255, 255, 255, 0.80);
+}
+
+.view--tools.has-tools-bg .tp-dtab {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.80);
+}
+.view--tools.has-tools-bg .tp-dtab:hover {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-dtab.is-on {
+  background: #ffffff;
+  color: #111318;
+  border-color: #ffffff;
+}
+
+.view--tools.has-tools-bg .tp-shelf-notice {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.view--tools.has-tools-bg .tp-shelf-card {
+  background: rgba(16, 19, 28, 0.78);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.view--tools.has-tools-bg .tp-shelf-card:hover {
+  background: rgba(22, 26, 38, 0.88);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+.view--tools.has-tools-bg .tp-shelf-card__title {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-shelf-card__desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+.view--tools.has-tools-bg .tp-install-btn {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #111318;
+}
+.view--tools.has-tools-bg .tp-install-btn:hover {
+  background: rgba(255, 255, 255, 0.88);
+  color: #111318;
+}
+
+.view--tools.has-tools-bg .tp-shelf-empty {
+  background: rgba(15, 18, 26, 0.66);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.70);
+}
+.view--tools.has-tools-bg .tp-shelf-empty__mark,
+.view--tools.has-tools-bg .tp-shelf-empty b {
+  color: #ffffff;
+}
+
+/* ---------- 独立未安装形态展栏（高对比暗底玻璃适配） ---------- */
+.view--tools.has-tools-bg .tp-stage-bar {
+  background: rgba(11, 13, 20, 0.64);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+.view--tools.has-tools-bg .tp-stage-bar__head {
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+.view--tools.has-tools-bg .tp-stage-bar__ico {
+  background: #ffffff;
+  color: #111318;
+}
+.view--tools.has-tools-bg .tp-stage-bar__title {
+  color: #ffffff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.36);
+}
+.view--tools.has-tools-bg .tp-stage-bar__sub {
+  color: rgba(255, 255, 255, 0.64);
+}
+.view--tools.has-tools-bg .tp-stage-card {
+  background: rgba(16, 19, 28, 0.84);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
+}
+.view--tools.has-tools-bg .tp-stage-card:hover {
+  background: rgba(22, 26, 38, 0.92);
+  border-color: rgba(255, 255, 255, 0.42);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.40);
+}
+.view--tools.has-tools-bg .tp-stage-card__title {
+  color: #ffffff;
+}
+.view--tools.has-tools-bg .tp-stage-card__desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+.view--tools.has-tools-bg .tp-stage-thumb {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+.view--tools.has-tools-bg .tp-stage-thumb.is-compact {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.view--tools.has-tools-bg .tp-stage-empty {
+  background: rgba(15, 18, 26, 0.66);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.74);
+}
+
+/* ---------- F4 隐藏式背景调试控制面板（仅在「更多」页按 F4 呼出） ---------- */
+.view--tools.is-bg-solo .toolpage {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 200ms ease, transform 220ms ease;
+}
+.view--tools.has-tools-bg .toolpage {
+  transition: opacity 200ms ease, transform 220ms ease;
+}
+
+.tools-bgpanel {
+  position: fixed;
+  right: 22px;
+  bottom: calc(var(--player-h, 0px) + 22px);
+  z-index: 90;
+  width: 286px;
+  padding: 14px 15px 15px;
+  border-radius: 14px;
+  background: rgba(14, 16, 23, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.56);
+  color: #f4f4f6;
+  font-size: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tools-bgpanel[hidden] {
+  display: none !important;
+}
+.tools-bgpanel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.tools-bgpanel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.tools-bgpanel__kbd {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.10);
+  color: rgba(255, 255, 255, 0.72);
+}
+.tools-bgpanel__close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tools-bgpanel__close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.tools-bgpanel__sec {
+  margin-bottom: 11px;
+}
+.tools-bgpanel__sec:last-child {
+  margin-bottom: 0;
+}
+.tools-bgpanel__lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+}
+.tools-bgpanel__swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tools-bgpanel__dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.tools-bgpanel__modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.tools-bgpanel__modes .tools-bgpanel__btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.tools-bgpanel__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.tools-bgpanel__btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.84);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.tools-bgpanel__btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+.tools-bgpanel__btn.is-on {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #111318;
+}
+.tools-bgpanel__row .tools-bgpanel__btn {
+  flex: 1 1 auto;
+}
+.tools-bgpanel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 10px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+.tools-bgpanel__hint {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.44);
+}

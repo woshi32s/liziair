@@ -1,0 +1,2124 @@
+/* ==========================================================================
+   LIZI · 视频导出工坊（video-export.css）
+   --------------------------------------------------------------------------
+   深色玻璃工作台浮层（#lizi-video-export）：
+     · 桌面双栏：左 440px 独立滚动控制面板 + 右自适应大画幅实时预览与导出区
+     · 窄屏/手机自适应上下堆叠
+     · 遵循 LIZI 透明窗口性能约束：避免全屏大面积 backdrop-filter，
+       采用深黑曜石分层底色 + 1px 细玻璃高光描边 + 曲目主色氛围光晕
+   ========================================================================== */
+
+#lizi-video-export {
+  --vexp-accent-rgb: 235, 238, 245;
+  --vexp-accent: rgb(var(--vexp-accent-rgb));
+  --vexp-bg: #0c0d10;
+  --vexp-bg-panel: #111318;
+  --vexp-bg-card: #15181f;
+  --vexp-bg-card-2: #1b1f28;
+  --vexp-bg-input: #0e1015;
+  --vexp-line: rgba(255, 255, 255, 0.085);
+  --vexp-line-strong: rgba(255, 255, 255, 0.17);
+  --vexp-ink: #f4f5f8;
+  --vexp-ink-2: rgba(244, 245, 248, 0.80);
+  --vexp-ink-3: rgba(244, 245, 248, 0.62);
+  --vexp-ok: #3cd48a;
+  --vexp-warn: #f5b449;
+  --vexp-err: #ff6b72;
+  --vexp-radius: 10px;
+  --vexp-radius-sm: 7px;
+  --vexp-font: "Geist", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --vexp-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  inset: 0;
+  z-index: 280;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--vexp-bg);
+  color: var(--vexp-ink);
+  color-scheme: dark;
+  font-family: var(--vexp-font);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+#lizi-video-export[hidden],
+#lizi-video-export [hidden] { display: none !important; }
+
+#lizi-video-export,
+#lizi-video-export *,
+#lizi-video-export *::before,
+#lizi-video-export *::after {
+  box-sizing: border-box;
+}
+
+:where(#lizi-video-export) button,
+:where(#lizi-video-export) input,
+:where(#lizi-video-export) select {
+  font-family: inherit;
+  color: inherit;
+}
+
+#lizi-video-export input[type="text"],
+#lizi-video-export input[type="search"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Electron 桌面壳顶部三键避让 & 撤掉窗口拖动带，防止吞掉关闭按钮点击 */
+body.is-desktop .vexp__head { padding-right: 162px; }
+body.is-desktop.is-video-export-open .topbar__grip,
+body.is-desktop.is-video-export-open .drag-strip { display: none; }
+
+/* ------------------------------------------------------------------ *
+ * 顶栏
+ * ------------------------------------------------------------------ */
+.vexp__head {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 20px 12px;
+  background: var(--vexp-bg-panel);
+  border-bottom: 1px solid var(--vexp-line);
+}
+
+.vexp__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vexp__logo {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--vexp-line-strong);
+  color: #fff;
+}
+
+.vexp__logo svg {
+  width: 18px;
+  height: 18px;
+}
+
+.vexp__titles {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vexp__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--vexp-ink);
+  white-space: nowrap;
+}
+
+.vexp__sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--vexp-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp__head-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vexp__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--vexp-line);
+  color: var(--vexp-ink-2);
+  white-space: nowrap;
+}
+
+.vexp__badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vexp-ink-3);
+  flex: none;
+}
+
+.vexp__badge.is-ok {
+  border-color: rgba(60, 212, 138, 0.28);
+  background: rgba(60, 212, 138, 0.10);
+  color: #9bf3c4;
+}
+.vexp__badge.is-ok .vexp__badge-dot {
+  background: var(--vexp-ok);
+  box-shadow: 0 0 8px rgba(60, 212, 138, 0.7);
+}
+
+.vexp__badge.is-warn {
+  border-color: rgba(245, 180, 73, 0.30);
+  background: rgba(245, 180, 73, 0.11);
+  color: #ffd78d;
+}
+.vexp__badge.is-warn .vexp__badge-dot { background: var(--vexp-warn); }
+
+.vexp__badge.is-web {
+  border-color: rgba(var(--vexp-accent-rgb), 0.34);
+  background: rgba(var(--vexp-accent-rgb), 0.13);
+  color: #cfe0ff;
+}
+.vexp__badge.is-web .vexp__badge-dot { background: var(--vexp-accent); }
+
+.vexp__badge.is-auto {
+  border-color: rgba(var(--vexp-accent-rgb), 0.34);
+  background: rgba(var(--vexp-accent-rgb), 0.12);
+  color: #cfe0ff;
+}
+.vexp__badge.is-auto .vexp__badge-dot {
+  background: var(--vexp-accent);
+  box-shadow: 0 0 8px rgba(var(--vexp-accent-rgb), 0.65);
+}
+
+.vexp__close {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--vexp-line-strong);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--vexp-ink-2);
+  font-size: 19px;
+  line-height: 1;
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.vexp__close:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.vexp__close:active { transform: scale(0.92); }
+
+/* ------------------------------------------------------------------ *
+ * 主体双栏
+ * ------------------------------------------------------------------ */
+.vexp__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+/* 左控制面板 */
+.vexp__sidebar {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 14px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: rgba(12, 15, 22, 0.72);
+  border-right: 1px solid var(--vexp-line);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.vexp__sidebar::-webkit-scrollbar,
+.vexp-tracklist::-webkit-scrollbar,
+.vexp-lyrics::-webkit-scrollbar,
+.vexp-stagelist::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.vexp__sidebar::-webkit-scrollbar-thumb,
+.vexp-tracklist::-webkit-scrollbar-thumb,
+.vexp-lyrics::-webkit-scrollbar-thumb,
+.vexp-stagelist::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+.vexp__sidebar::-webkit-scrollbar-track,
+.vexp-tracklist::-webkit-scrollbar-track,
+.vexp-lyrics::-webkit-scrollbar-track,
+.vexp-stagelist::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 分区卡片 */
+.vexp-card {
+  border-radius: var(--vexp-radius);
+  background: var(--vexp-bg-card);
+  border: 1px solid var(--vexp-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  overflow: hidden;
+  flex: none;
+}
+
+.vexp-card__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  text-align: left;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.vexp-card__head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vexp-card__head-l {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.vexp-card__num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(var(--vexp-accent-rgb), 0.18);
+  border: 1px solid rgba(var(--vexp-accent-rgb), 0.34);
+  color: #dce8ff;
+  font-family: var(--vexp-mono);
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+
+.vexp-card__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--vexp-ink);
+}
+
+.vexp-card__meta {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+  font-family: var(--vexp-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+.vexp-card__chev {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--vexp-ink-3);
+  transition: transform 180ms ease;
+}
+
+.vexp-card.is-collapsed .vexp-card__chev {
+  transform: rotate(-90deg);
+}
+
+.vexp-card__body {
+  padding: 2px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.vexp-card.is-collapsed .vexp-card__body {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ *
+ * ① 选歌区
+ * ------------------------------------------------------------------ */
+.vexp-songcard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  border-radius: var(--vexp-radius-sm);
+  background: linear-gradient(135deg, rgba(var(--vexp-accent-rgb), 0.14), rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(var(--vexp-accent-rgb), 0.24);
+}
+
+.vexp-songcard__art {
+  width: 48px;
+  height: 48px;
+  border-radius: 9px;
+  flex: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+  color: var(--vexp-ink-3);
+  font-size: 18px;
+}
+
+.vexp-songcard__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vexp-songcard__info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vexp-songcard__name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-songcard__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--vexp-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-plattag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--vexp-ink);
+  flex: none;
+}
+
+.vexp-songcard__status {
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vexp-songcard__status.is-err { color: var(--vexp-err); }
+.vexp-songcard__status.is-ok { color: #9bf3c4; }
+
+.vexp-linkbtn {
+  color: #a9c6ff;
+  font-size: 11.5px;
+  text-decoration: underline;
+  padding: 0 2px;
+}
+.vexp-linkbtn:hover { color: #fff; }
+
+/* 来源标签页 */
+.vexp-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--vexp-radius-sm);
+  background: var(--vexp-bg-input);
+  border: 1px solid var(--vexp-line);
+}
+
+.vexp-tab {
+  height: 30px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vexp-ink-2);
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.vexp-tab:hover { color: #fff; }
+.vexp-tab.is-on {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* 平台胶囊 */
+.vexp-platpills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.vexp-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--vexp-ink-2);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--vexp-line);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.vexp-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.vexp-pill.is-on {
+  background: rgba(var(--vexp-accent-rgb), 0.22);
+  border-color: rgba(var(--vexp-accent-rgb), 0.55);
+  color: #fff;
+}
+
+/* 搜索框 */
+.vexp-searchbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vexp-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--vexp-line-strong);
+  background: var(--vexp-bg-input);
+  color: var(--vexp-ink);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.vexp-input::placeholder { color: var(--vexp-ink-3); }
+.vexp-input:focus {
+  border-color: rgba(var(--vexp-accent-rgb), 0.7);
+  box-shadow: 0 0 0 2px rgba(var(--vexp-accent-rgb), 0.18);
+}
+
+.vexp-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid var(--vexp-line-strong);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--vexp-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.vexp-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.vexp-btn:active:not(:disabled) { transform: scale(0.97); }
+.vexp-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+.vexp-btn--sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.vexp-btn--accent {
+  background: rgba(var(--vexp-accent-rgb), 0.24);
+  border-color: rgba(var(--vexp-accent-rgb), 0.52);
+  color: #fff;
+}
+.vexp-btn--accent:hover:not(:disabled) {
+  background: rgba(var(--vexp-accent-rgb), 0.34);
+  border-color: rgba(var(--vexp-accent-rgb), 0.72);
+}
+
+/* 歌曲列表 */
+.vexp-tracklist {
+  max-height: 196px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.vexp-trackrow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.vexp-trackrow:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.vexp-trackrow.is-on {
+  background: rgba(var(--vexp-accent-rgb), 0.18);
+  border-color: rgba(var(--vexp-accent-rgb), 0.46);
+}
+
+.vexp-trackrow__img {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  flex: none;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.vexp-trackrow__ph {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--vexp-ink-3);
+  font-size: 13px;
+}
+
+.vexp-trackrow__text {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vexp-trackrow__name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--vexp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-trackrow__sub {
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-trackrow__dur {
+  flex: none;
+  font-family: var(--vexp-mono);
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.vexp-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--vexp-ink-3);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.09);
+}
+
+/* ------------------------------------------------------------------ *
+ * ② 时间段 & 交互式歌词框选
+ * ------------------------------------------------------------------ */
+.vexp-timegrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.vexp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vexp-field label {
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-timeinput {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--vexp-line-strong);
+  background: var(--vexp-bg-input);
+  color: #fff;
+  font-family: var(--vexp-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.vexp-timeinput:focus {
+  border-color: rgba(var(--vexp-accent-rgb), 0.72);
+}
+
+.vexp-durpill {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(var(--vexp-accent-rgb), 0.16);
+  border: 1px solid rgba(var(--vexp-accent-rgb), 0.34);
+  color: #dce8ff;
+  font-family: var(--vexp-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* 双向范围滑块 */
+.vexp-dualrange {
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.vexp-dualrange__track {
+  position: absolute;
+  left: 0; right: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.vexp-dualrange__fill {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: linear-gradient(90deg, rgba(var(--vexp-accent-rgb), 0.8), rgba(var(--vexp-accent-rgb), 1));
+  border-radius: 999px;
+}
+
+.vexp-dualrange__playhead {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.vexp-dualrange__playhead.is-on { opacity: 1; }
+
+.vexp-dualrange input[type="range"] {
+  position: absolute;
+  left: 0; top: 0;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.vexp-dualrange input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  background: transparent;
+}
+
+.vexp-dualrange input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--vexp-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  cursor: ew-resize;
+  transition: transform 120ms ease;
+}
+
+.vexp-dualrange input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+.vexp-dualrange input[type="range"]::-moz-range-thumb {
+  pointer-events: auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--vexp-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  cursor: ew-resize;
+}
+
+.vexp-quickrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vexp-quickbtns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 交互式歌词框选列表 */
+.vexp-lrchead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.vexp-lrchint {
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-lyrics {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--vexp-radius-sm);
+  background: var(--vexp-bg-input);
+  border: 1px solid var(--vexp-line);
+}
+
+.vexp-lrcrow {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.vexp-lrcrow:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.vexp-lrcrow.is-in-range {
+  background: rgba(var(--vexp-accent-rgb), 0.14);
+  border-color: rgba(var(--vexp-accent-rgb), 0.22);
+}
+
+.vexp-lrcrow.is-anchor {
+  border-color: rgba(var(--vexp-accent-rgb), 0.72);
+  box-shadow: inset 2px 0 0 var(--vexp-accent);
+}
+
+.vexp-lrcrow.is-active {
+  background: rgba(var(--vexp-accent-rgb), 0.28);
+  border-color: rgba(var(--vexp-accent-rgb), 0.65);
+}
+
+.vexp-lrcrow__t {
+  flex: none;
+  font-family: var(--vexp-mono);
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+  font-variant-numeric: tabular-nums;
+  padding-top: 1px;
+  width: 40px;
+}
+
+.vexp-lrcrow.is-in-range .vexp-lrcrow__t { color: #b9d1ff; }
+
+.vexp-lrcrow__txt {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vexp-lrcrow__orig {
+  font-size: 12.5px;
+  color: var(--vexp-ink-2);
+  word-break: break-word;
+}
+
+.vexp-lrcrow.is-in-range .vexp-lrcrow__orig,
+.vexp-lrcrow.is-active .vexp-lrcrow__orig {
+  color: #fff;
+}
+
+.vexp-lrcrow__tr {
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-lrcrow__acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+
+.vexp-lrcrow:hover .vexp-lrcrow__acts,
+.vexp-lrcrow:focus-within .vexp-lrcrow__acts {
+  opacity: 1;
+}
+
+.vexp-lrcact {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.vexp-lrcact:hover {
+  background: rgba(var(--vexp-accent-rgb), 0.45);
+  border-color: rgba(var(--vexp-accent-rgb), 0.8);
+}
+
+/* ------------------------------------------------------------------ *
+ * ③ 形态选择 & 动态参数区
+ * ------------------------------------------------------------------ */
+.vexp-stagelist {
+  max-height: 176px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding-right: 2px;
+}
+
+.vexp-stageitem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  min-width: 0;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.vexp-stageitem:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vexp-stageitem.is-on {
+  background: rgba(var(--vexp-accent-rgb), 0.22);
+  border-color: rgba(var(--vexp-accent-rgb), 0.62);
+}
+
+.vexp-stageitem__id {
+  flex: none;
+  font-family: var(--vexp-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--vexp-ink-2);
+}
+
+.vexp-stageitem.is-on .vexp-stageitem__id {
+  background: rgba(var(--vexp-accent-rgb), 0.4);
+  color: #fff;
+}
+
+.vexp-stageitem__name {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+  color: var(--vexp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 动态形态参数区 */
+.vexp-params {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vexp-line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vexp-params__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vexp-params__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vexp-ink-2);
+}
+
+.vexp-params__hint {
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+  margin: -4px 0 0;
+}
+
+.vexp-params__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vexp-prow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vexp-prow--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vexp-prow__lab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--vexp-ink-2);
+}
+
+.vexp-prow__val {
+  font-family: var(--vexp-mono);
+  font-size: 11.5px;
+  color: #c5d9ff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Switch 开关 */
+.vexp-sw {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.vexp-sw::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms ease;
+}
+
+.vexp-sw[aria-checked="true"] {
+  background: rgba(var(--vexp-accent-rgb), 0.85);
+  border-color: rgba(var(--vexp-accent-rgb), 0.95);
+}
+
+.vexp-sw[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+/* Range 滑块 */
+.vexp-range {
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.vexp-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vexp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--vexp-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* Segment 分段按钮 */
+.vexp-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--vexp-bg-input);
+  border: 1px solid var(--vexp-line);
+}
+
+.vexp-seg button {
+  flex: 1 1 auto;
+  min-width: 44px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--vexp-ink-2);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.vexp-seg button:hover { color: #fff; }
+.vexp-seg button.is-on,
+.vexp-seg button.is-on:hover {
+  background: #ffffff;
+  color: #0c0d10;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* Select 下拉 */
+.vexp-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vexp-line-strong);
+  background: var(--vexp-bg-input);
+  color: var(--vexp-ink);
+  font-size: 12.5px;
+  outline: none;
+  cursor: pointer;
+}
+
+.vexp-select option {
+  background: #141824;
+  color: #f3f5fa;
+}
+
+/* Color 颜色 */
+.vexp-colorwrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vexp-colorinp {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--vexp-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Gallery 缩略图格 */
+.vexp-gal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.vexp-galcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--vexp-line);
+  text-align: left;
+  transition: border-color 120ms ease;
+}
+
+.vexp-galcard.is-on {
+  border-color: var(--vexp-accent);
+  box-shadow: 0 0 0 1px var(--vexp-accent);
+}
+
+.vexp-galcard img {
+  width: 100%;
+  height: 54px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.vexp-galcard span {
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--vexp-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-params__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.vexp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--vexp-ink-2);
+  cursor: pointer;
+}
+
+.vexp-check input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--vexp-accent);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ *
+ * ④ 画面规格与字幕
+ * ------------------------------------------------------------------ */
+.vexp-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vexp-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--vexp-line);
+  text-align: left;
+  transition: background 130ms ease, border-color 130ms ease;
+}
+
+.vexp-preset:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vexp-preset.is-on {
+  background: rgba(var(--vexp-accent-rgb), 0.20);
+  border-color: rgba(var(--vexp-accent-rgb), 0.65);
+}
+
+.vexp-preset__t {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vexp-ink);
+}
+
+.vexp-preset__s {
+  font-family: var(--vexp-mono);
+  font-size: 11px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-preset.is-on .vexp-preset__s { color: #c7dcff; }
+
+.vexp-specrow {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+/* ------------------------------------------------------------------ *
+ * 右栏：实时大预览 + 试听条 + 底部导出区
+ * ------------------------------------------------------------------ */
+.vexp__studio {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px 20px 16px;
+  gap: 12px;
+}
+
+.vexp-stagewrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #08090c;
+  border: 1px solid var(--vexp-line);
+  padding: 14px;
+}
+
+.vexp-stagebox {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #050608;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.58);
+}
+
+.vexp-preview__frame {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #05060a;
+}
+
+.vexp-stagebadge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(8, 10, 16, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--vexp-mono);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.88);
+  pointer-events: none;
+}
+
+/* 预览底部字幕层（与导出字幕同步） */
+.vexp-sub {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 5.5%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.vexp-sub.is-on { opacity: 1; }
+.vexp-sub[hidden],
+.vexp-sub__line[hidden] { display: none !important; }
+
+.vexp-sub__line {
+  margin: 0;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: rgba(6, 8, 12, 0.46);
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+  word-break: break-word;
+}
+
+.vexp-sub__line--orig {
+  font-size: clamp(13px, 1.9vw, 22px);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.vexp-sub__line--tr {
+  font-size: clamp(11px, 1.35vw, 16px);
+  font-weight: 400;
+  color: rgba(240, 245, 255, 0.88);
+}
+
+.vexp-stageempty {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  background: rgba(7, 9, 14, 0.78);
+  color: var(--vexp-ink-2);
+  font-size: 13px;
+}
+
+.vexp-stageempty[hidden] { display: none; }
+
+/* 预览控制条 */
+.vexp-transport {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--vexp-bg-card);
+  border: 1px solid var(--vexp-line);
+}
+
+.vexp-playbtn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  transition: background 140ms ease, transform 120ms ease;
+}
+
+.vexp-playbtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.vexp-playbtn:active:not(:disabled) { transform: scale(0.96); }
+.vexp-playbtn:disabled { opacity: 0.42; cursor: not-allowed; }
+.vexp-playbtn.is-playing {
+  background: rgba(var(--vexp-accent-rgb), 0.30);
+  border-color: rgba(var(--vexp-accent-rgb), 0.65);
+}
+
+.vexp-scrub {
+  flex: 1 1 auto;
+  min-width: 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vexp-scrub__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.vexp-scrub__lyric {
+  min-width: 0;
+  color: var(--vexp-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-scrub__time {
+  flex: none;
+  font-family: var(--vexp-mono);
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.vexp-scrub__bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.vexp-scrub__fill {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--vexp-accent);
+}
+
+/* ------------------------------------------------------------------ *
+ * 底部导出动作条 / 进度 / 成功卡片
+ * ------------------------------------------------------------------ */
+.vexp-exportbar {
+  flex: none;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--vexp-bg-card);
+  border: 1px solid var(--vexp-line-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vexp-exportbar__idle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.vexp-exportbar__meta {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vexp-fnrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vexp-fnrow label {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-fninput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--vexp-line);
+  background: var(--vexp-bg-input);
+  color: var(--vexp-ink);
+  font-size: 12px;
+  outline: none;
+}
+
+.vexp-fninput:focus {
+  border-color: rgba(var(--vexp-accent-rgb), 0.7);
+}
+
+.vexp-fnext {
+  flex: none;
+  font-family: var(--vexp-mono);
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-summary {
+  font-family: var(--vexp-mono);
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-layouthint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #ffe0a8;
+  line-height: 1.4;
+}
+
+.vexp-layouthint::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vexp-warn);
+  flex: none;
+}
+
+.vexp-layouthint[hidden] { display: none; }
+
+.vexp-cta {
+  flex: none;
+  height: 42px;
+  padding: 0 22px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  color: #0c0d10;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: none;
+  transition: transform 130ms ease, background 130ms ease, opacity 130ms ease;
+}
+
+.vexp-cta:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.90);
+  color: #0c0d10;
+  transform: translateY(-1px);
+}
+.vexp-cta:active:not(:disabled) { transform: scale(0.98); }
+.vexp-cta:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.vexp-cta svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* 导出进度态 */
+.vexp-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vexp-progress__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vexp-progress__msg {
+  font-size: 13px;
+  font-weight: 500;
+  color: #fff;
+}
+
+.vexp-progress__stat {
+  font-family: var(--vexp-mono);
+  font-size: 12px;
+  color: #c7dcff;
+  font-variant-numeric: tabular-nums;
+}
+
+.vexp-progress__bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+}
+
+.vexp-progress__fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(var(--vexp-accent-rgb), 0.78), #fff);
+  transition: width 160ms linear;
+}
+
+.vexp-progress__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--vexp-ink-3);
+}
+
+.vexp-progress__acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 后台渲染悬浮胶囊（不阻塞主界面操作） */
+.vexp-bgpill {
+  position: fixed;
+  top: 62px;
+  right: 20px;
+  z-index: 265;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  color: #f4f5f8;
+  font-family: "Geist", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.vexp-bgpill[hidden],
+.vexp-bgpill [hidden] {
+  display: none !important;
+}
+
+.vexp-bgpill__main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.vexp-bgpill__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #e6ebf5;
+  box-shadow: 0 0 0 3px rgba(230, 235, 245, 0.18);
+  animation: vexpBgPulse 1.4s ease-in-out infinite;
+}
+
+.vexp-bgpill.is-done .vexp-bgpill__dot {
+  background: #3cd48a;
+  box-shadow: 0 0 0 3px rgba(60, 212, 138, 0.22);
+  animation: none;
+}
+
+.vexp-bgpill.is-err .vexp-bgpill__dot {
+  background: #ff6b72;
+  box-shadow: 0 0 0 3px rgba(255, 107, 114, 0.22);
+  animation: none;
+}
+
+@keyframes vexpBgPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+
+.vexp-bgpill__body {
+  min-width: 150px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vexp-bgpill__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vexp-bgpill__title {
+  font-weight: 600;
+  font-size: 12px;
+  color: #fff;
+}
+
+.vexp-bgpill.is-done .vexp-bgpill__title { color: #b7f7d3; }
+.vexp-bgpill.is-err .vexp-bgpill__title { color: #ffc2c5; }
+
+.vexp-bgpill__pct {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  color: #c7dcff;
+  font-variant-numeric: tabular-nums;
+}
+
+.vexp-bgpill__sub {
+  font-size: 11px;
+  color: rgba(244, 245, 248, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-bgpill__track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.vexp-bgpill__fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(235, 238, 245, 0.78), #ffffff);
+  transition: width 160ms linear;
+}
+
+.vexp-bgpill__acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.vexp-bgpill__btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.vexp-bgpill__btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.vexp-bgpill__btn.is-close {
+  width: 24px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* 导出成功卡片 */
+.vexp-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vexp-done__info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.vexp-done__ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: rgba(60, 212, 138, 0.16);
+  border: 1px solid rgba(60, 212, 138, 0.4);
+  color: var(--vexp-ok);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.vexp-done__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vexp-done__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #b7f7d3;
+}
+
+.vexp-done__path {
+  font-family: var(--vexp-mono);
+  font-size: 11.5px;
+  color: var(--vexp-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vexp-done__acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+/* 提示/错误条 */
+.vexp-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  background: rgba(255, 107, 114, 0.12);
+  border: 1px solid rgba(255, 107, 114, 0.34);
+  color: #ffc2c5;
+}
+
+.vexp-notice.is-warn {
+  background: rgba(245, 180, 73, 0.12);
+  border-color: rgba(245, 180, 73, 0.34);
+  color: #ffe0a8;
+}
+
+.vexp-notice[hidden] { display: none; }
+
+/* ------------------------------------------------------------------ *
+ * 响应式：窄屏 / 手机自适应上下堆叠
+ * ------------------------------------------------------------------ */
+@media (max-width: 960px) {
+  .vexp__body {
+    display: flex;
+    flex-direction: column-reverse;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .vexp__studio {
+    flex: none;
+    padding: 12px 12px 10px;
+    gap: 10px;
+  }
+
+  .vexp-stagewrap {
+    height: min(44vh, 360px);
+    min-height: 220px;
+    padding: 10px;
+  }
+
+  .vexp__sidebar {
+    flex: none;
+    overflow: visible;
+    border-right: 0;
+    border-top: 1px solid var(--vexp-line);
+    padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  }
+
+  .vexp__sub { display: none; }
+  .vexp-lrcrow__acts { opacity: 0.92; }
+}
+
+@media (max-width: 640px) {
+  .vexp__head {
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px;
+    gap: 8px;
+  }
+
+  .vexp__title {
+    font-size: 15px;
+  }
+
+  .vexp__badge {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  .vexp-stagewrap {
+    height: min(46vh, 380px);
+    min-height: 230px;
+    padding: 8px;
+  }
+
+  .vexp-transport {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .vexp-playbtn {
+    height: 34px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .vexp-exportbar {
+    padding: 11px 12px;
+  }
+
+  .vexp-exportbar__idle {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .vexp-exportbar__meta {
+    flex: none;
+  }
+
+  .vexp-cta {
+    width: 100%;
+    height: 44px;
+    font-size: 14px;
+  }
+
+  .vexp-done {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .vexp-done__acts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .vexp-done__acts .vexp-btn {
+    justify-content: center;
+    padding: 0 8px;
+    height: 36px;
+  }
+
+  .vexp-specrow {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 安卓原生硬件录制全屏纯净态（PixelCopy 采集 #vexp-stagebox 零遮挡边到边画面）
+ * ------------------------------------------------------------------ */
+#lizi-video-export.is-native-recording {
+  background: #000;
+}
+
+#lizi-video-export.is-native-recording .vexp__head,
+#lizi-video-export.is-native-recording .vexp__sidebar,
+#lizi-video-export.is-native-recording .vexp-transport,
+#lizi-video-export.is-native-recording .vexp-stagebadge,
+#lizi-video-export.is-native-recording .vexp-notice {
+  display: none !important;
+}
+
+#lizi-video-export.is-native-recording .vexp__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  overflow: hidden;
+  background: #000;
+}
+
+#lizi-video-export.is-native-recording .vexp__studio {
+  flex: 1 1 auto;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 0 calc(env(safe-area-inset-bottom, 0px) + 10px);
+  gap: 10px;
+  background: #000;
+}
+
+#lizi-video-export.is-native-recording .vexp-stagewrap {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+
+#lizi-video-export.is-native-recording .vexp-stagebox {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+#lizi-video-export.is-native-recording .vexp-exportbar {
+  margin: 0 12px;
+  padding: 10px 12px;
+  background: rgba(18, 20, 26, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #lizi-video-export *,
+  #lizi-video-export *::before,
+  #lizi-video-export *::after {
+    transition-duration: 1ms !important;
+  }
+}

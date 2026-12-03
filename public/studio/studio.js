@@ -429,6 +429,161 @@ window.LIZI_STUDIO = (() => {
   let toastTimer = 0;
   let lastFocus = null;
   let switching = false;         // 「应用」进行中：防止连点两次排两条 iris 转场
+  let currentStep = '1';         // '1' | '2' | '3' | 'lib'
+  let userIdea = '';             // Step 01 用户填写的形态描述
+  let generatedPrompt = PROMPT;  // Step 02 生成好的完整提示词
+  let lastSavedRec = null;       // 刚保存的那条记录（方便一键应用）
+
+  /* 5 个 AI 客户端定义（真实官方 SVG + 桌面网页 + 手机唤起协议） */
+  const AI_CLIENTS = [
+    {
+      id: 'doubao', name: '豆包', color: '#37E1BE',
+      web: 'https://www.doubao.com/chat/',
+      scheme: 'doubao://',
+      schemeName: 'doubao',
+      androidPkg: 'com.larus.nova',
+      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z" fill="#1E37FC"/><path d="M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002z" fill="#37E1BE"/><path d="M14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z" fill="#A569FF"/><path d="M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z" fill="#1E37FC"/></svg>'
+    },
+    {
+      id: 'deepseek', name: 'DeepSeek', color: '#4D6BFE',
+      web: 'https://chat.deepseek.com/',
+      scheme: 'deepseek://',
+      schemeName: 'deepseek',
+      androidPkg: 'com.deepseek.chat',
+      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z" fill="#4D6BFE"/></svg>'
+    },
+    {
+      id: 'qianwen', name: '千问', color: '#4F5BFF',
+      web: 'https://tongyi.aliyun.com/qianwen/',
+      scheme: 'tongyi://',
+      schemeName: 'tongyi',
+      androidPkg: 'com.aliyun.tongyi',
+      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z" fill="#082dff"/></svg>'
+    },
+    {
+      id: 'chatgpt', name: 'ChatGPT', color: '#10A37F',
+      web: 'https://chatgpt.com/',
+      scheme: 'chatgpt://',
+      schemeName: 'chatgpt',
+      androidPkg: 'com.openai.chatgpt',
+      svg: '<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>'
+    },
+    {
+      id: 'kimi', name: 'Kimi', color: '#1783FF',
+      web: 'https://kimi.moonshot.cn/',
+      scheme: 'kimi://',
+      schemeName: 'kimi',
+      androidPkg: 'com.moonshot.kimichat',
+      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z" fill="#1783FF"/><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z" fill="currentColor"/></svg>'
+    }
+  ];
+
+  const INSPIRATIONS = [
+    {
+      tag: '深海水母', dot: '#0e8a62',
+      text: '深海星空里漂浮半透明水母和上升气泡，歌词像水波光影缓缓浮现，鼓点时水母轻柔扩散光晕。'
+    },
+    {
+      tag: '黑胶胶片', dot: '#d97706',
+      text: '复古黑胶唱片旋转配合柔和胶片颗粒与暖色光斑，歌词如电影字幕居中缓缓渐显，重拍时唱片微脉冲。'
+    },
+    {
+      tag: '落日海岸', dot: '#e33946',
+      text: '傍晚海面反射落日余晖与粼粼波光，歌词像海风吹拂般轻盈浮现，随节奏荡开一圈圈水纹。'
+    },
+    {
+      tag: '冬日初雪', dot: '#2563eb',
+      text: '静谧冬夜飘落细雪与柔和路灯光晕，歌词如暖白雾气缓缓展开，鼓点时雪花轻微加速飘舞。'
+    }
+  ];
+
+  function isMobileEnv() {
+    try {
+      if (document.documentElement.classList.contains('is-lizi-android')) return true;
+      if (window.__liziNative && typeof window.__liziNative.openExternal === 'function') return true;
+      if (window.location && window.location.pathname && window.location.pathname.indexOf('/m') === 0) return true;
+      if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return true;
+    } catch { /* ignore */ }
+    return false;
+  }
+
+  function isAndroidEnv() {
+    try {
+      return /Android/i.test(navigator.userAgent || '') || document.documentElement.classList.contains('is-lizi-android');
+    } catch { return false; }
+  }
+
+  function buildPrompt(idea) {
+    const desc = String(idea || '').trim();
+    if (!desc) return PROMPT;
+    const head = [
+      '你现在要为一个叫 LIZI 的本地音乐播放器做一个「自定义播放形态」。',
+      '它本质上是一个全屏网页：跟着音乐进度实时演出歌词。',
+      '',
+      '==== 我想要的形态画面描述（核心要求，请重点实现）====',
+      desc,
+      '',
+      '请完全围绕上面这段描述来设计画面、配色、字体、构图、动效与音乐节拍联动；',
+      '不要敷衍套用素白骨架，务必做出惊艳、有细节、且满足下面全部协议与性能约束的完整作品。',
+      '',
+    ].join('\n');
+    const body = PROMPT.replace(
+      /^你现在要为一个叫 LIZI 的本地音乐播放器做一个「自定义播放形态」。\n它本质上是一个全屏网页：跟着音乐进度实时演出歌词。\n\n/,
+      ''
+    );
+    return head + body;
+  }
+
+  function launchAiClient(ai) {
+    if (!ai) return;
+    const promptToCopy = generatedPrompt || buildPrompt(userIdea);
+    copyText(promptToCopy).then((ok) => {
+      if (el.copyMsg) {
+        el.copyMsg.textContent = ok
+          ? `已复制提示词，正在打开 ${ai.name}… 直接粘贴发送即可`
+          : `正在打开 ${ai.name}（若未自动复制，请先点上方「一键复制提示词」）`;
+      }
+      const mobile = isMobileEnv();
+      if (mobile) {
+        toast(ok ? `提示词已复制 · 正在唤起 ${ai.name} 客户端` : `正在唤起 ${ai.name} 客户端`, 'ok');
+        const android = isAndroidEnv();
+        const intentUrl = `intent://#Intent;scheme=${ai.schemeName};package=${ai.androidPkg};S.browser_fallback_url=${encodeURIComponent(ai.web)};end`;
+        let hidden = false;
+        const onVis = () => { if (document.hidden) hidden = true; };
+        document.addEventListener('visibilitychange', onVis, { once: true });
+
+        try {
+          if (window.__liziNative && typeof window.__liziNative.openExternal === 'function') {
+            window.__liziNative.openExternal(android ? intentUrl : ai.scheme);
+          } else if (android) {
+            window.location.href = intentUrl;
+          } else {
+            window.location.href = ai.scheme;
+          }
+        } catch {
+          try { window.open(ai.web, '_blank', 'noopener'); } catch { /* ignore */ }
+        }
+
+        setTimeout(() => {
+          document.removeEventListener('visibilitychange', onVis);
+          if (!hidden && !document.hidden) {
+            try {
+              if (window.__liziNative && typeof window.__liziNative.openExternal === 'function') {
+                window.__liziNative.openExternal(ai.web);
+              } else {
+                window.open(ai.web, '_blank', 'noopener');
+              }
+            } catch { /* ignore */ }
+          }
+        }, 1450);
+      } else {
+        toast(ok ? `提示词已复制 · 正在浏览器打开 ${ai.name}` : `正在浏览器打开 ${ai.name}`, 'ok');
+        try {
+          window.open(ai.web, '_blank', 'noopener,noreferrer');
+        } catch { /* ignore */ }
+      }
+    });
+  }
 
   /* 内联图标：不用字体、不上 CDN，颜色全部交给 CSS 的 currentColor */
   /* 2026-11-17：图标跟着界面方正化 —— 外框圆角从 3 收到 1.5，放大镜的
@@ -705,9 +860,8 @@ window.LIZI_STUDIO = (() => {
     readyTimedOut = false;
     el.screen.innerHTML = `
       <div class="studio__ph">
-        <span class="studio__ph-ico">${ICON_FRAME}</span>
-        <p class="studio__ph-t">这里会显示你的形态</p>
-        <p class="studio__ph-s">粘上代码点「检查并预览」，或从形态库点一个</p>
+        <span class="studio__ph-ico">${ICON_STAR}</span>
+        <p class="studio__ph-t">粘贴代码后，预览画面会显示在这里</p>
       </div>`;
     paintPreviewBar();
   }
@@ -833,25 +987,21 @@ window.LIZI_STUDIO = (() => {
 
   function cardHtml(r) {
     const name = esc(r.name || '未命名');
-    const kb = Math.max(1, Math.round(String(r.html || '').length / 1024));
     const p = paintOf(r);
     return `<li class="lib__card" data-id="${esc(r.id)}" data-name="${esc(String(r.name || '').toLowerCase())}" aria-current="false">
       <button class="lib__open" type="button" data-act="lib-preview" data-id="${esc(r.id)}" aria-label="预览 ${name}">
         <span class="lib__poster">
           <span class="lib__glyph" aria-hidden="true">${esc(p.glyph)}</span>
-          <span class="lib__kind">自定义</span>
-          <span class="lib__date">${esc(fmtShort(r.at))}</span>
           <span class="lib__swatches" aria-hidden="true"><i style="background:${p.bars[0]}"></i><i style="background:${p.bars[1]}"></i><i style="background:${p.bars[2]}"></i></span>
         </span>
         <span class="lib__meta">
           <span class="lib__name">${name}</span>
-          <span class="lib__sub">${kb} KB · ${esc(fmtWhen(r.at))}</span>
         </span>
       </button>
       <div class="lib__acts">
-        <button class="lib__act" type="button" data-act="lib-load" title="载入到左边编辑器">编辑</button>
-        <button class="lib__act lib__act--del" type="button" data-act="lib-del" title="删除这个形态">删除</button>
-        <button class="lib__act lib__act--go" type="button" data-act="lib-stage" title="把当前播放形态切换成它">应用</button>
+        <button class="lib__act" type="button" data-act="lib-load">编辑</button>
+        <button class="lib__act lib__act--del" type="button" data-act="lib-del">删除</button>
+        <button class="lib__act lib__act--go" type="button" data-act="lib-stage">应用</button>
       </div>
       <span class="lib__arm" aria-hidden="true">再点一次删除</span>
     </li>`;
@@ -923,17 +1073,19 @@ window.LIZI_STUDIO = (() => {
     /* 说清楚去哪儿找：右边形态库 / 形态长廊面 / 播放页抽屉里的形态列表
        都是同一份数据，用户在第一处没看到就会以为没保存成功 */
     const warns = warn(html);
-    setMsg(`已保存《${name}》—— 右边形态库里能看到；播放页「形态」菜单和形态长廊里也有`
+    lastSavedRec = rec;
+    setMsg(`已保存《${name}》—— 点「立即应用」可马上切换，或在「我的形态库」里查看`
       + (warns.length ? `（提示：${warns[0]}）` : ''), 'ok');
     el.name.value = '';
     el.save.disabled = true;
+    if (el.applyLast) el.applyLast.hidden = false;
     await refreshLibrary({ justSaved: rec.id, clearSearch: true });
     toast(`已保存《${name}》`, 'ok');
     /* 通知宿主：形态列表变了（app.js 监听这个事件重排菜单） */
     try { document.dispatchEvent(new CustomEvent('lizi:studio', { detail: { action: 'save', id: rec.id } })); } catch { /* 忽略 */ }
   }
 
-  /** 在形态库里点一张卡：中间的预览台直接跑它 */
+  /** 在形态库里点一张卡：右侧预览台直接跑它 */
   function previewSaved(rec) {
     if (!rec) return;
     showError('');
@@ -942,15 +1094,17 @@ window.LIZI_STUDIO = (() => {
     mountPreview(String(rec.html || ''), { kind: 'lib', id: rec.id, name: rec.name || '未命名' });
   }
 
-  /** 把库里的形态抄进左边编辑器（保存时会存成新的一条，不改原记录） */
+  /** 把库里的形态抄进第 3 步编辑器并切过去（保存时会存成新的一条，不改原记录） */
   function loadIntoEditor(rec) {
     if (!rec) return;
     el.code.value = String(rec.html || '');
     el.name.value = rec.name || '';
     el.save.disabled = !el.name.value.trim();
+    if (el.applyLast) el.applyLast.hidden = true;
     markSelected(rec.id);
+    goStep('3');
     try { el.code.focus(); } catch { /* 忽略 */ }
-    setMsg(`已载入《${rec.name || '未命名'}》到左边。改完再保存会存成一个新形态，原来的不动`, 'ok');
+    setMsg(`已载入《${rec.name || '未命名'}》到编辑器。改完再保存会存成新形态，原来的不动`, 'ok');
   }
 
   async function removeOne(id) {
@@ -1105,111 +1259,267 @@ window.LIZI_STUDIO = (() => {
     });
   }
 
+  function aiCardHtml(ai, mobile) {
+    const actText = mobile ? '打开 App' : '打开网页';
+    return `<button class="mg-ai" type="button" data-act="open-ai" data-ai="${esc(ai.id)}" style="--ai-col:${esc(ai.color)}" title="复制提示词并打开 ${esc(ai.name)}">
+      <span class="mg-ai__ico">${ai.svg}</span>
+      <span>
+        <span class="mg-ai__name">${esc(ai.name)}</span>
+        <span class="mg-ai__sub">${actText} ↗</span>
+      </span>
+    </button>`;
+  }
+
+  function goStep(step) {
+    if (!root) return;
+    const next = (step === '1' || step === '2' || step === '3' || step === 'lib') ? step : '1';
+    currentStep = next;
+    const isWork = next === '3' || next === 'lib';
+    if (el.pane1) el.pane1.hidden = next !== '1';
+    if (el.pane2) el.pane2.hidden = next !== '2';
+    if (el.paneWork) el.paneWork.hidden = !isWork;
+    if (el.leftCode) el.leftCode.hidden = next !== '3';
+    if (el.leftLib) el.leftLib.hidden = next !== 'lib';
+
+    if (el.stepBtns) {
+      const order = { '1': 1, '2': 2, '3': 3 };
+      const curOrder = order[next] || 0;
+      el.stepBtns.forEach((btn) => {
+        const s = btn.dataset.step;
+        const n = order[s] || 0;
+        btn.classList.toggle('is-on', s === next);
+        btn.classList.toggle('is-done', curOrder > n && next !== 'lib');
+        btn.setAttribute('aria-current', s === next ? 'step' : 'false');
+      });
+    }
+    if (el.libToggle) {
+      el.libToggle.classList.toggle('is-on', next === 'lib');
+      el.libToggle.setAttribute('aria-pressed', next === 'lib' ? 'true' : 'false');
+    }
+    if (el.body) el.body.scrollTop = 0;
+
+    if (next === '1' && el.idea) {
+      setTimeout(() => { try { el.idea.focus({ preventScroll: true }); } catch { /* 忽略 */ } }, 30);
+    } else if (next === '2') {
+      updatePromptDisplay();
+    } else if (next === '3') {
+      if (userIdea && el.name && !el.name.value.trim()) {
+        const guess = userIdea.replace(/[\r\n，。,、；;：:！？!?\s]+/g, ' ').trim().slice(0, 10);
+        if (guess) {
+          el.name.value = guess;
+          el.save.disabled = false;
+        }
+      }
+      if (!previewFrame) {
+        if (previewHtml) mountPreview(previewHtml, previewMeta);
+        else renderPlaceholder();
+      }
+    } else if (next === 'lib') {
+      refreshLibrary();
+      if (!previewFrame) {
+        if (previewHtml) mountPreview(previewHtml, previewMeta);
+        else renderPlaceholder();
+      }
+    }
+  }
+
+  function updatePromptDisplay() {
+    generatedPrompt = buildPrompt(userIdea);
+    if (el.ideaPreview) {
+      el.ideaPreview.textContent = userIdea
+        ? `「${userIdea.length > 36 ? userIdea.slice(0, 36) + '…' : userIdea}」`
+        : '已准备好通用提示词';
+    }
+    if (el.copyBtn) {
+      el.copyBtn.textContent = '一键复制提示词';
+      el.copyBtn.classList.remove('mg-btn--mint');
+      el.copyBtn.classList.add('mg-btn--gold');
+    }
+  }
+
   function build() {
+    const mobile = isMobileEnv();
+    const half1 = AI_CLIENTS.concat(AI_CLIENTS, AI_CLIENTS);
+    const lane1 = half1.concat(half1).map((ai) => aiCardHtml(ai, mobile)).join('');
+    const revClients = AI_CLIENTS.slice().reverse();
+    const half2 = revClients.concat(revClients, revClients);
+    const lane2 = half2.concat(half2).map((ai) => aiCardHtml(ai, mobile)).join('');
+    const chipsHtml = INSPIRATIONS.map((it, i) =>
+      `<button class="mg-chip" type="button" data-act="chip" data-idx="${i}" style="--chip-dot:${it.dot}">${esc(it.tag)}</button>`
+    ).join('');
+
     root = document.createElement('div');
     root.className = 'studio';
     root.hidden = true;
     root.setAttribute('role', 'region');
-    root.setAttribute('aria-label', 'AI 自定义工坊');
+    root.setAttribute('aria-label', 'AI 工坊');
     root.innerHTML = `
       <header class="studio__head">
-        <button class="studio__back" type="button" data-act="close" aria-label="返回" title="返回（Esc）">
+        <button class="studio__back" type="button" data-act="close" aria-label="返回" title="返回">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
         </button>
-        <div class="studio__titles">
-          <h2 class="studio__h2">AI 自定义工坊</h2>
-          <p class="studio__sub">让网页版 AI 帮你写一个播放形态 · 存在本机，不上传</p>
+
+        <div class="studio__brand">
+          <span class="studio__wand" aria-hidden="true">${ICON_STAR}</span>
+          <h2 class="studio__h2">AI 工坊</h2>
         </div>
-        <span class="studio__esc" aria-hidden="true">Esc 返回</span>
+
+        <nav class="studio__stepper" aria-label="三步制作">
+          <button class="studio__stepbtn is-on" type="button" data-act="go-step" data-step="1">
+            <span class="studio__stepnum">1</span>描述画面
+          </button>
+          <span class="studio__stepsep" aria-hidden="true"></span>
+          <button class="studio__stepbtn" type="button" data-act="go-step" data-step="2">
+            <span class="studio__stepnum">2</span>发给 AI
+          </button>
+          <span class="studio__stepsep" aria-hidden="true"></span>
+          <button class="studio__stepbtn" type="button" data-act="go-step" data-step="3">
+            <span class="studio__stepnum">3</span>粘贴预览
+          </button>
+        </nav>
+
+        <button class="studio__libtoggle" type="button" data-act="toggle-lib" data-el="lib-toggle" aria-pressed="false">
+          <span>形态库</span>
+          <span class="studio__libcount" data-el="count">0</span>
+        </button>
       </header>
 
-      <div class="studio__grid">
-        <section class="studio__compose" data-el="compose" aria-label="制作形态">
-          <div class="studio__step">
-            <div class="studio__stephead">
-              <span class="studio__idx">01</span>
-              <div class="studio__steptext">
-                <h3>复制提示词</h3>
-                <p>发给任意网页版 AI（ChatGPT、Claude、豆包都行），在最后那段「你要做的效果」里写你想要的画面。</p>
-              </div>
-            </div>
-            <button class="studio__btn studio__btn--ghost" type="button" data-act="copy-prompt">复制提示词</button>
-            <p class="studio__msg" data-el="copy-msg" aria-live="polite"></p>
-          </div>
+      <div class="studio__body" data-el="body">
+        <!-- ==================== STEP 1：居中大输入框 ==================== -->
+        <section class="studio__pane studio__s1" data-el="pane-1" aria-label="第 1 步：描述想要的形态">
+          <div class="mg-wishcard">
+            <h3 class="mg-title">描述你想要的歌词画面</h3>
 
-          <div class="studio__step studio__step--grow">
-            <div class="studio__stephead">
-              <span class="studio__idx">02</span>
-              <div class="studio__steptext">
-                <h3>把代码粘回来</h3>
-                <p>整段 HTML 粘进来，起个名字就能存。</p>
-              </div>
+            <div class="mg-ideabox" data-el="idea-wrap">
+              <textarea class="mg-idea" data-el="idea" maxlength="800"
+                placeholder="例如：傍晚海面泛起落日波光，歌词像电影字幕居中缓缓浮现…"></textarea>
             </div>
-            <textarea class="studio__code" data-el="code" spellcheck="false"
-              placeholder="粘贴 AI 输出的整段 HTML（从 <!DOCTYPE html> 到最后一行），或把 .html 文件拖进来"></textarea>
-            <div class="studio__row studio__row--io">
-              <button class="studio__btn studio__btn--ghost" type="button" data-act="import">导入 .html</button>
-              <button class="studio__btn studio__btn--ghost" type="button" data-act="export">导出 .html</button>
-              <button class="studio__btn studio__btn--ghost" type="button" data-act="lab">独立检测</button>
-              <input type="file" data-el="file" accept=".html,.htm,text/html" hidden>
+
+            <div class="mg-chips">${chipsHtml}</div>
+
+            <div class="mg-s1-cta">
+              <button class="mg-btn mg-btn--magic mg-btn--xl" type="button" data-act="gen-prompt">确定 · 生成提示词 →</button>
+              <p class="mg-s1-msg" data-el="idea-msg" aria-live="polite"></p>
+              <button class="mg-skip" type="button" data-act="go-step" data-step="3">已有代码？直接去第 3 步 →</button>
             </div>
-            <div class="studio__row">
-              <button class="studio__btn" type="button" data-act="check">检查并预览</button>
-              <input class="studio__input" data-el="name" maxlength="24" placeholder="给这个形态起个名字" aria-label="形态名字">
-              <button class="studio__btn studio__btn--primary" type="button" data-act="save" disabled>保存</button>
-            </div>
-            <p class="studio__msg" data-el="msg" aria-live="polite"></p>
           </div>
         </section>
 
-        <section class="studio__stage" aria-label="预览台">
-          <div class="studio__pbar">
-            <div class="studio__pinfo">
-              <span class="studio__pk" data-el="pkind" hidden></span>
-              <b class="studio__pt" data-el="ptitle">预览台</b>
-              <span class="studio__ps" data-el="psub"></span>
+        <!-- ==================== STEP 2：一键复制 + 5 款真实 SVG 环绕 ==================== -->
+        <section class="studio__pane studio__s2" data-el="pane-2" hidden aria-label="第 2 步：复制提示词给 AI">
+          <div class="mg-spellcard">
+            <div class="mg-spellcard__l">
+              <h3 class="mg-spellcard__title">提示词已生成</h3>
+              <p class="mg-spellcard__idea" data-el="idea-preview"></p>
             </div>
-            <div class="studio__pacts">
-              <button class="studio__mini" type="button" data-act="pedit" data-el="pedit" hidden>载入编辑</button>
-              <button class="studio__mini" type="button" data-act="selfcheck" data-el="selfcheck" hidden>自检</button>
-              <button class="studio__mini" type="button" data-act="replay" data-el="replay" hidden>重播</button>
+            <div class="mg-spellcard__acts">
+              <button class="mg-btn mg-btn--gold mg-btn--xl" type="button" data-act="copy-prompt" data-el="copy-btn">一键复制提示词</button>
             </div>
           </div>
-          <div class="studio__screen" data-el="screen"></div>
-          <div class="studio__err" data-el="err" hidden>
-            <p class="studio__err-t" data-el="err-text"></p>
-            <button class="studio__mini" type="button" data-act="copy-err">复制错误信息</button>
+
+          <div class="mg-orbit">
+            <div class="mg-orbit__cap">${mobile ? '点下面任意 AI 打开客户端，粘贴发送' : '点下面任意 AI 打开网页，粘贴发送即可生成代码'}</div>
+
+            <div class="mg-orbit__lanes" aria-label="选择 AI 客户端">
+              <div class="mg-orbit__lane mg-orbit__lane--fwd">${lane1}</div>
+              <div class="mg-orbit__lane mg-orbit__lane--rev">${lane2}</div>
+            </div>
+          </div>
+
+          <div class="studio__s2-foot">
+            <button class="mg-btn mg-btn--ghost" type="button" data-act="go-step" data-step="1">← 修改描述</button>
+            <button class="mg-btn mg-btn--magic mg-btn--xl" type="button" data-act="go-step" data-step="3">拿到代码了，下一步 →</button>
           </div>
         </section>
 
-        <aside class="studio__lib" aria-label="我的形态库">
-          <div class="studio__libhead">
-            <h3 class="studio__libtitle">我的形态库 <span class="studio__libcount" data-el="count">0</span></h3>
-            <p class="studio__libhint">点封面预览 · 「应用」立刻切换过去</p>
-            <div class="studio__libsearch">
-              ${ICON_SEARCH}
-              <input type="search" data-el="lib-search" placeholder="搜索形态" aria-label="搜索我的形态" autocomplete="off" spellcheck="false">
+        <!-- ==================== STEP 3 & 形态库：简洁预览保存 ==================== -->
+        <section class="studio__pane studio__work" data-el="pane-work" hidden aria-label="粘贴代码并预览">
+          <div class="studio__left">
+            <div class="mg-box" data-el="left-code">
+              <div class="mg-box__head">
+                <h3 class="mg-box__title">粘贴 AI 生成的代码</h3>
+                <button class="mg-btn mg-btn--ghost mg-btn--sm" type="button" data-act="go-step" data-step="2">← 返回第 2 步</button>
+              </div>
+
+              <div class="studio__row">
+                <button class="mg-btn mg-btn--cyan" type="button" data-act="paste-code" style="flex:1 1 auto;">一键粘贴并预览</button>
+                <button class="mg-btn mg-btn--ghost" type="button" data-act="check">预览</button>
+                <input type="file" data-el="file" accept=".html,.htm,text/html" hidden>
+              </div>
+
+              <textarea class="studio__code" data-el="code" spellcheck="false"
+                placeholder="把 AI 回复的 HTML 代码粘贴在这里…"></textarea>
+
+              <div class="studio__row">
+                <input class="studio__input" data-el="name" maxlength="24" placeholder="给它起个名字" aria-label="形态名字">
+                <button class="mg-btn mg-btn--magic" type="button" data-act="save" disabled>保存</button>
+              </div>
+
+              <div class="studio__row">
+                <p class="studio__msg" data-el="msg" aria-live="polite" style="flex:1 1 auto;"></p>
+                <button class="mg-btn mg-btn--mint mg-btn--sm" type="button" data-act="apply-last" data-el="apply-last" hidden>立即使用 →</button>
+              </div>
             </div>
+
+            <aside class="mg-box" data-el="left-lib" hidden aria-label="我的形态库">
+              <div class="mg-box__head">
+                <h3 class="mg-box__title">我的形态库</h3>
+                <button class="mg-btn mg-btn--magic mg-btn--sm" type="button" data-act="go-step" data-step="1">+ 新建</button>
+              </div>
+              <div class="studio__libsearch">
+                ${ICON_SEARCH}
+                <input type="search" data-el="lib-search" placeholder="搜索形态" aria-label="搜索我的形态" autocomplete="off" spellcheck="false">
+              </div>
+              <ul class="studio__libgrid" data-el="libgrid"></ul>
+              <div class="studio__libempty" data-el="libempty">
+                <b>还没有保存的形态</b>
+                <button class="mg-btn mg-btn--magic mg-btn--sm" type="button" data-act="go-step" data-step="1">去创建一个 →</button>
+              </div>
+              <p class="studio__libnohit" data-el="libnohit" hidden>没找到这个形态</p>
+            </aside>
           </div>
-          <ul class="studio__libgrid" data-el="libgrid"></ul>
-          <div class="studio__libempty" data-el="libempty">
-            <span class="studio__libempty-ico">${ICON_STAR}</span>
-            <b>还没有保存过形态</b>
-            <span>按左边 01 / 02 做一个，保存后会出现在这里</span>
-          </div>
-          <p class="studio__libnohit" data-el="libnohit" hidden>没有匹配的形态</p>
-        </aside>
+
+          <section class="studio__stage" aria-label="预览">
+            <div class="studio__pbar">
+              <div class="studio__pinfo">
+                <span class="studio__pk" data-el="pkind" hidden></span>
+                <b class="studio__pt" data-el="ptitle">预览台</b>
+              </div>
+              <div class="studio__pacts">
+                <button class="mg-btn mg-btn--ghost mg-btn--sm" type="button" data-act="pedit" data-el="pedit" hidden>编辑</button>
+                <button class="mg-btn mg-btn--ghost mg-btn--sm" type="button" data-act="replay" data-el="replay" hidden>重播</button>
+              </div>
+            </div>
+            <div class="studio__screen" data-el="screen"></div>
+            <div class="studio__err" data-el="err" hidden>
+              <p class="studio__err-t" data-el="err-text"></p>
+              <button class="mg-btn mg-btn--pink mg-btn--sm" type="button" data-act="selfcheck">复制报错发给 AI 修</button>
+            </div>
+          </section>
+        </section>
       </div>
       <div class="studio__toast" data-el="toast" role="status" aria-live="polite"></div>`;
     document.body.appendChild(root);
 
     el = {
+      body: root.querySelector('[data-el="body"]'),
+      pane1: root.querySelector('[data-el="pane-1"]'),
+      pane2: root.querySelector('[data-el="pane-2"]'),
+      paneWork: root.querySelector('[data-el="pane-work"]'),
+      leftCode: root.querySelector('[data-el="left-code"]'),
+      leftLib: root.querySelector('[data-el="left-lib"]'),
+      stepBtns: Array.from(root.querySelectorAll('.studio__stepbtn')),
+      libToggle: root.querySelector('[data-el="lib-toggle"]'),
+      ideaWrap: root.querySelector('[data-el="idea-wrap"]'),
+      idea: root.querySelector('[data-el="idea"]'),
+      ideaMsg: root.querySelector('[data-el="idea-msg"]'),
+      ideaPreview: root.querySelector('[data-el="idea-preview"]'),
+      copyBtn: root.querySelector('[data-el="copy-btn"]'),
       code: root.querySelector('[data-el="code"]'),
       name: root.querySelector('[data-el="name"]'),
       file: root.querySelector('[data-el="file"]'),
       msg: root.querySelector('[data-el="msg"]'),
-      copyMsg: root.querySelector('[data-el="copy-msg"]'),
-      compose: root.querySelector('[data-el="compose"]'),
+      applyLast: root.querySelector('[data-el="apply-last"]'),
       screen: root.querySelector('[data-el="screen"]'),
       err: root.querySelector('[data-el="err"]'),
       errText: root.querySelector('[data-el="err-text"]'),
@@ -1222,13 +1532,42 @@ window.LIZI_STUDIO = (() => {
       libsearch: root.querySelector('[data-el="lib-search"]'),
       pkind: root.querySelector('[data-el="pkind"]'),
       ptitle: root.querySelector('[data-el="ptitle"]'),
-      psub: root.querySelector('[data-el="psub"]'),
       pedit: root.querySelector('[data-el="pedit"]'),
-      selfcheck: root.querySelector('[data-el="selfcheck"]'),
       replay: root.querySelector('[data-el="replay"]'),
       toast: root.querySelector('[data-el="toast"]'),
     };
     renderPlaceholder();
+
+    const triggerGenPrompt = () => {
+      const txt = String((el.idea && el.idea.value) || '').trim();
+      if (!txt) {
+        if (el.ideaMsg) el.ideaMsg.textContent = '先写一句想要的画面，或点个彩色标签试试！';
+        if (el.ideaWrap) {
+          el.ideaWrap.classList.remove('is-shake');
+          void el.ideaWrap.offsetWidth;
+          el.ideaWrap.classList.add('is-shake');
+        }
+        try { if (el.idea) el.idea.focus(); } catch { /* 忽略 */ }
+        return;
+      }
+      userIdea = txt;
+      if (el.ideaMsg) el.ideaMsg.textContent = '';
+      updatePromptDisplay();
+      goStep('2');
+      toast('提示词已生成', 'ok');
+    };
+
+    if (el.idea) {
+      el.idea.addEventListener('input', () => {
+        if (el.idea.value.trim() && el.ideaMsg) el.ideaMsg.textContent = '';
+      });
+      el.idea.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          triggerGenPrompt();
+        }
+      });
+    }
 
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
@@ -1237,17 +1576,85 @@ window.LIZI_STUDIO = (() => {
 
       if (act === 'close') { close(); return; }
 
+      if (act === 'go-step') {
+        const step = b.dataset.step || '1';
+        if (step === '2' && el.idea && el.idea.value.trim()) {
+          userIdea = el.idea.value.trim();
+        }
+        goStep(step);
+        return;
+      }
+
+      if (act === 'toggle-lib') {
+        goStep(currentStep === 'lib' ? '1' : 'lib');
+        return;
+      }
+
+      if (act === 'chip') {
+        const it = INSPIRATIONS[Number(b.dataset.idx)];
+        if (it && el.idea) {
+          el.idea.value = it.text;
+          userIdea = it.text;
+          if (el.ideaMsg) el.ideaMsg.textContent = '';
+          try { el.idea.focus(); } catch { /* 忽略 */ }
+        }
+        return;
+      }
+
+      if (act === 'gen-prompt') {
+        triggerGenPrompt();
+        return;
+      }
+
       if (act === 'copy-prompt') {
-        copyText(PROMPT).then((ok) => {
-          el.copyMsg.textContent = ok ? '已复制，去粘贴给 AI 吧' : '复制失败：请手动全选提示词';
-          if (ok) toast('提示词已复制');
+        const promptText = generatedPrompt || buildPrompt(userIdea);
+        copyText(promptText).then((ok) => {
+          if (ok && el.copyBtn) {
+            el.copyBtn.textContent = '✓ 已复制！去发给 AI 吧';
+            el.copyBtn.classList.remove('mg-btn--gold');
+            el.copyBtn.classList.add('mg-btn--mint');
+          }
+          toast(ok ? '已复制提示词，去发给 AI 吧！' : '复制失败，请重试', ok ? 'ok' : 'bad');
         });
+        return;
+      }
+
+      if (act === 'open-ai') {
+        const ai = AI_CLIENTS.find((x) => x.id === b.dataset.ai);
+        if (ai) launchAiClient(ai);
+        return;
+      }
+
+      if (act === 'paste-code') {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then((raw) => {
+            if (!raw || !raw.trim()) {
+              setMsg('剪贴板是空的，先去 AI 那里复制返回的 HTML 代码', 'bad');
+              return;
+            }
+            el.code.value = extractHtml(raw);
+            if (el.applyLast) el.applyLast.hidden = true;
+            preview(el.code.value.trim());
+          }).catch(() => {
+            setMsg('无法自动读取剪贴板，请点进下方代码框按 Ctrl+V 手动粘贴', 'bad');
+            try { el.code.focus(); } catch { /* 忽略 */ }
+          });
+        } else {
+          setMsg('请点进下方代码框手动粘贴（Ctrl+V / 长按粘贴）', '');
+          try { el.code.focus(); } catch { /* 忽略 */ }
+        }
         return;
       }
 
       if (act === 'check') {
         el.code.value = extractHtml(el.code.value);
+        if (el.applyLast) el.applyLast.hidden = true;
         preview(el.code.value.trim());
+        return;
+      }
+
+      if (act === 'apply-last') {
+        if (lastSavedRec) setAsCurrent(lastSavedRec);
         return;
       }
 
@@ -1272,7 +1679,7 @@ window.LIZI_STUDIO = (() => {
 
       if (act === 'save') { saveCurrent(); return; }
 
-      /* 库内预览时的「载入编辑」：把中间预览台上的那条抄进左边 */
+      /* 库内预览时的「载入编辑」：把右侧预览台上的那条抄进第 3 步编辑器 */
       if (act === 'pedit') {
         const rec = previewMeta && previewMeta.kind === 'lib'
           ? rowsCache.find((r) => r.id === previewMeta.id) : null;
@@ -1300,8 +1707,6 @@ window.LIZI_STUDIO = (() => {
       if (act === 'lib-del') {
         if (!card) return;
         if (card.dataset.arm !== '1') {
-          /* 两步确认：第一次只亮红条，3.2s 内再点才真删。不用 window.confirm，
-             原生弹窗既难看、又会盖住整页且不可控。2026-11-16 */
           card.dataset.arm = '1';
           b.setAttribute('aria-label', '再点一次确认删除');
           clearTimeout(armTimer);
@@ -1444,9 +1849,7 @@ window.LIZI_STUDIO = (() => {
     }
     paintPreviewBar();
     refreshLibrary();
-    setTimeout(() => {
-      try { if (el.back) el.back.focus({ preventScroll: true }); } catch { /* 老内核 */ }
-    }, 30);
+    goStep(currentStep || '1');
   }
 
   function close() {

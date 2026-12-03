@@ -143,12 +143,106 @@ const sessions = {
   },
 };
 
+/* ---------------- 被动缓存 /search & /feed 自带的 player_info ----------------
+   上游 `/media/mget/` 触发 Shark 风控（risk_result=2）时会抹掉 player_info，
+   但同源 `/search/` 与 `/feed/song-tab/` 仍正常下发明文 player_info，
+   只是 qishui-music-api 的 publicTrack() 在返回前把它丢掉了。
+   这里在 fetch 层无侵入旁路缓存（仅限官方明文结构，不动 node_modules，不解密），
+   播放时命中缓存可直接走官方 resolveAudio 取流；歌单曲目未命中则用歌名+歌手搜一次回填。 */
+const PLAYER_CACHE_MAX = 600;
+const PLAYER_CACHE_TTL_MS = 20 * 60 * 1000;
+const META_CACHE_MAX = 2000;
+const playerCache = new Map(); // id -> { track, cachedAt, expireAt }
+const metaCache = new Map();   // id -> { name, artist }
+
+function rememberTrackEntity(raw) {
+  const t = raw && (raw.track_entity || (raw.entity && raw.entity.media && raw.entity.media.track_entity) || (raw.entity && raw.entity.track) || raw.track || raw);
+  const id = String((t && t.base_info && t.base_info.id) || (t && t.id) || '');
+  if (!id || !/^\d{1,30}$/.test(id)) return;
+
+  const name = String((t.base_info && t.base_info.name) || '').trim();
+  const artists = Array.isArray(t.related_info && t.related_info.artist_links)
+    ? t.related_info.artist_links.map((a) => String((a && a.name) || '').trim()).filter(Boolean).join(' ')
+    : '';
+  if (name) {
+    if (metaCache.has(id)) metaCache.delete(id);
+    metaCache.set(id, { name, artist: artists });
+    if (metaCache.size > META_CACHE_MAX) metaCache.delete(metaCache.keys().next().value);
+  }
+
+  const p = t.player_info;
+  if (p && ((p.full && p.full.video_model_info) || (p.preview && p.preview.video_model_info))) {
+    const expSec = Number(
+      (p.full && p.full.video_model_info && p.full.video_model_info.expire_at) ||
+      (p.preview && p.preview.video_model_info && p.preview.video_model_info.expire_at) || 0,
+    );
+    const now = Date.now();
+    const expireAt = expSec > now / 1000 + 30 ? Math.min(expSec * 1000 - 15000, now + PLAYER_CACHE_TTL_MS) : now + PLAYER_CACHE_TTL_MS;
+    if (playerCache.has(id)) playerCache.delete(id);
+    playerCache.set(id, { track: t, cachedAt: now, expireAt });
+    if (playerCache.size > PLAYER_CACHE_MAX) playerCache.delete(playerCache.keys().next().value);
+  }
+}
+
+function harvestQishuiPayload(payload) {
+  const d = payload && payload.data;
+  if (!d || typeof d !== 'object') return;
+  if (Array.isArray(d.result_groups)) {
+    for (const g of d.result_groups) {
+      if (g && Array.isArray(g.data)) {
+        for (const row of g.data) rememberTrackEntity(row);
+      }
+    }
+  }
+  if (Array.isArray(d.items)) {
+    for (const item of d.items) rememberTrackEntity(item);
+  }
+  if (Array.isArray(d.media_entities)) {
+    for (const m of d.media_entities) rememberTrackEntity(m);
+  }
+  if (Array.isArray(d.media_list)) {
+    for (const m of d.media_list) rememberTrackEntity(m);
+  }
+  if (Array.isArray(d.track_list)) {
+    for (const t of d.track_list) rememberTrackEntity(t);
+  }
+  if (Array.isArray(d.tracks)) {
+    for (const t of d.tracks) rememberTrackEntity(t);
+  }
+}
+
+function getFreshCachedTrack(id) {
+  const entry = playerCache.get(String(id || ''));
+  if (!entry) return null;
+  if (Date.now() >= entry.expireAt) {
+    playerCache.delete(String(id || ''));
+    return null;
+  }
+  return entry.track;
+}
+
+function wrapTrackHarvestFetch(baseFetch) {
+  return async (input, init) => {
+    const res = await baseFetch(input, init);
+    try {
+      const u = typeof input === 'string' ? input : (input && input.url) || '';
+      if (res && res.ok && /\/api\/luna\/v1\/platform\/(search|feed\/song-tab|playlist\/detail|artist\/tracks|media\/mget)\//.test(u)) {
+        const cloned = res.clone();
+        const body = await cloned.json().catch(() => null);
+        if (body) harvestQishuiPayload(body);
+      }
+    } catch { /* 旁路缓存不影响主请求 */ }
+    return res;
+  };
+}
+
 /* 只拦 open.douyin.com/oauth/get_qrcode/：把上游 77×77/ECC M 的 PNG
    按同一条深链重画成 57×57/ECC L、8px 模块的清晰 PNG；失败原样放行。
    二维码万一出问题，设 QISHUI_QR_SIMPLIFY=0 即可退回上游原图，不用改代码。 */
-const fetchImpl = process.env.QISHUI_QR_SIMPLIFY === '0'
+const qrWrappedFetch = process.env.QISHUI_QR_SIMPLIFY === '0'
   ? globalThis.fetch
   : wrapQrFetch(globalThis.fetch, { log: (m) => log('qr:', m) });
+const fetchImpl = wrapTrackHarvestFetch(qrWrappedFetch);
 
 const api = createQishuiApi({
   deviceId,
@@ -181,6 +275,7 @@ const call = (op, params = {}) => api.request(op, params);
    注定被上游拒的账号请求。会员态由 `/me/info` 的 `is_vip` 写入会话；
    会员刚开通、会话里还是旧值的情况，下一次 /status 续期会刷新。 */
 const accountMedia = { revision: -1, usable: null };
+let lastNonVipRecheckAt = 0;
 
 function mediaTrack(data, id) {
   const list = Array.isArray(data && data.media_list) ? data.media_list : [];
@@ -192,7 +287,16 @@ function mediaTrack(data, id) {
 
 async function accountTrack(id) {
   if (!current) return null;
-  if (!(current.user && current.user.isVip)) return null;
+  /* 登录后刚在官方 App 开通 VIP 时，本地会话里的 isVip 还是旧值 false：
+     每 60 秒最多自动续查一次 login_status，避免新买 VIP 后仍被锁死在 30 秒试听。 */
+  if (!(current.user && current.user.isVip)) {
+    const now = Date.now();
+    if (now - lastNonVipRecheckAt >= 60 * 1000) {
+      lastNonVipRecheckAt = now;
+      try { await call('login_status'); } catch { /* 静默忽略 */ }
+    }
+    if (!current || !(current.user && current.user.isVip)) return null;
+  }
   if (accountMedia.revision !== revision) {
     accountMedia.revision = revision;
     accountMedia.usable = null;
@@ -246,6 +350,67 @@ async function accountAudio(id, quality) {
     }
   } catch (e) {
     log('audio: 账号级解析失败（' + ((e && (e.code || e.message)) || 'unknown') + '），回退公共令牌');
+  }
+  return null;
+}
+
+function normMatchText(s) {
+  return String(s || '').toLowerCase().replace(/[\s\-_·•()（）[\]【】《》'"‘’“”，,。.!?！？]+/g, '');
+}
+
+async function cachedPlayerAudio(id, quality) {
+  const track = getFreshCachedTrack(id);
+  if (!track) return null;
+  try {
+    const data = await resolveQishuiAudio(accountClient, track, quality);
+    if (data && data.url) {
+      log('audio: 命中旁路 player_info 缓存（quality=' + data.quality + ' preview=' + (!!data.preview) + '）');
+      return data;
+    }
+  } catch (e) {
+    log('audio: 缓存 player_info 解析失败（' + ((e && (e.code || e.message)) || 'unknown') + '）');
+  }
+  return null;
+}
+
+async function searchRecoverAudio(id, quality) {
+  let meta = metaCache.get(id);
+  if (!meta || !meta.name) {
+    try {
+      const det = await call('song_detail', { id });
+      if (det && det.ok && det.data) {
+        rememberTrackEntity(det.data);
+        meta = metaCache.get(id);
+      }
+    } catch { /* ignore */ }
+  }
+  if (!meta || !meta.name) return null;
+
+  const qStr = `${meta.name} ${meta.artist || ''}`.trim();
+  const sr = await call('search', { query: qStr, limit: 20, offset: 0 });
+  if (!sr || !sr.ok) return null;
+
+  /* 1) 优先精确 ID 命中 */
+  const exact = await cachedPlayerAudio(id, quality);
+  if (exact) return exact;
+
+  /* 2) 其次严格同歌名 + 歌手匹配（适配歌单旧版 ID 在搜索里映射为新版 ID 的情况） */
+  const wantName = normMatchText(meta.name);
+  const wantArtist = normMatchText(meta.artist);
+  const items = Array.isArray(sr.data && sr.data.items) ? sr.data.items : [];
+  for (const it of items) {
+    const candId = String((it && it.id) || (it && it.base_info && it.base_info.id) || '');
+    if (!candId) continue;
+    const candName = normMatchText(it && it.base_info && it.base_info.name);
+    if (!candName || candName !== wantName) continue;
+    const candArt = normMatchText(
+      Array.isArray(it && it.related_info && it.related_info.artist_links)
+        ? it.related_info.artist_links.map((a) => (a && a.name) || '').join(' ')
+        : '',
+    );
+    if (wantArtist && candArt && !candArt.includes(wantArtist) && !wantArtist.includes(candArt)) continue;
+    const matched = await cachedPlayerAudio(candId, quality);
+    if (matched) return matched;
   }
   return null;
 }
@@ -406,11 +571,17 @@ async function handle(req, res, url) {
     const id = q.get('id') || '';
     if (!id) return json(res, 400, { code: 400, error: 'id required' });
     const quality = ['standard', 'high', 'lossless', 'hires'].includes(q.get('quality')) ? q.get('quality') : 'standard';
-    /* 会员：先走账号级 /media/mget/（ticket-guard），拿到 full 才算整曲；
-       没会员 / 账号接口失败：原样走下面的 call('audio') 公共令牌路径（试听照旧）。
-       两条路径的返回形状完全一致，前端不用改。 */
+    /* 1) 会员优先走账号级 /media/mget/
+       2) 命中 /search 或 /feed 旁路缓存的官方明文 player_info → 直接解析，避开 /media/mget/ Shark 风控
+       3) 回落原生 call('audio')
+       4) 若 /media/mget/ 无 player_info，再用歌名+歌手搜一次回填并解析 */
     const account = await accountAudio(id, quality);
-    const r = account ? { ok: true, data: account } : await call('audio', { id, quality });
+    let data = account || await cachedPlayerAudio(id, quality);
+    let r = data ? { ok: true, data } : await call('audio', { id, quality });
+    if (!r.ok && r.error && r.error.code === 'not-playable') {
+      const recovered = await searchRecoverAudio(id, quality);
+      if (recovered) r = { ok: true, data: recovered };
+    }
     if (!r.ok) return json(res, 200, { code: 200, url: '', reason: r.error.code, error: r.error.message });
     return json(res, 200, {
       code: 200,

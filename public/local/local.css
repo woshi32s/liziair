@@ -92,10 +92,11 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  color: var(--ink);
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  color: var(--ink, #1f222a);
+  background: rgba(31, 34, 42, 0.055);
   background: oklch(21% 0.022 270 / 0.06);
   transition: color var(--dur-fast) var(--ease-out),
               background-color var(--dur-fast) var(--ease-out),
@@ -140,31 +141,32 @@
 
 .local-folder.is-drag .local-folder__tab,
 .local-folder.is-drag .local-folder__panel {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 2px var(--accent),
-              0 10px 28px oklch(62% 0.22 12 / 0.16);
-  background: oklch(62% 0.22 12 / 0.07);
+  border-color: var(--accent, #d94438);
+  box-shadow: inset 0 0 0 2px var(--accent, #d94438),
+              0 10px 28px rgba(217, 68, 56, 0.16);
+  background: rgba(217, 68, 56, 0.06);
 }
 
 .local-folder.is-drag .local-folder__tab {
-  background: var(--paper-2);
+  background: var(--paper-2, #ffffff);
 }
 
 .local-folder.is-drag .local-folder__ic {
-  color: var(--accent-ink);
-  background: oklch(62% 0.22 12 / 0.12);
+  color: var(--accent-ink, #bf362c);
+  background: rgba(217, 68, 56, 0.12);
   transform: translateY(-2px);
 }
 
 .local-folder.is-drag .local-folder__panel::after {
   content: "松开即可导入";
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
   inset: 0;
   display: grid;
   place-items: center;
   border-radius: inherit;
-  background: oklch(99% 0.003 264 / 0.88);
-  color: var(--accent-ink);
+  background: rgba(255, 255, 255, 0.90);
+  color: var(--accent-ink, #bf362c);
   font-family: var(--font-display);
   font-size: var(--text-lg);
   font-weight: 600;
@@ -181,7 +183,7 @@
   height: 3px;
   border-radius: 0 0 var(--r-md) var(--r-md);
   overflow: hidden;
-  background: oklch(21% 0.022 270 / 0.08);
+  background: rgba(31, 34, 42, 0.08);
   pointer-events: none;
 }
 
@@ -229,7 +231,7 @@
   height: 32px;
   border-radius: 10px;
   color: var(--ink-3);
-  background: oklch(21% 0.022 270 / 0.05);
+  background: rgba(31, 34, 42, 0.05);
   transition: color var(--dur-fast) var(--ease-out),
               background-color var(--dur-fast) var(--ease-out);
 }
@@ -237,8 +239,8 @@
 .local-status__ic svg { width: 18px; height: 18px; }
 
 .local-status__row.is-ok .local-status__ic {
-  color: var(--accent-ink);
-  background: oklch(62% 0.22 12 / 0.1);
+  color: var(--accent-ink, #bf362c);
+  background: rgba(217, 68, 56, 0.10);
 }
 
 .local-status__main {
@@ -267,25 +269,37 @@
 
 .local-status__badge {
   flex: none;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: var(--r-full);
   color: var(--ink-3);
-  background: oklch(21% 0.022 270 / 0.06);
+  background: rgba(31, 34, 42, 0.06);
   font-size: var(--text-2xs);
   letter-spacing: 0.02em;
 }
 
 .local-status__badge.is-ok {
-  color: var(--accent-ink);
-  background: oklch(62% 0.22 12 / 0.12);
+  color: var(--accent-ink, #bf362c);
+  background: rgba(217, 68, 56, 0.11);
   font-weight: 600;
+}
+
+.local-status__badge.is-opt {
+  color: var(--ink-3);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--rule);
+  opacity: 0.85;
+}
+
+.local-status__row.is-opt:not(.is-ok) {
+  background: transparent;
+  opacity: 0.78;
 }
 
 .local-status__track {
   display: block;
   height: 3px;
   border-radius: var(--r-full);
-  background: oklch(21% 0.022 270 / 0.08);
+  background: rgba(31, 34, 42, 0.08);
   overflow: hidden;
 }
 
@@ -313,10 +327,10 @@
 /* 导入 / 删除 / 配对结果的状态条：左边一道强调色，比纯灰字显眼 */
 #local-state {
   margin-top: var(--sp-1);
-  padding: 7px 12px;
-  border-left: 3px solid var(--accent);
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent, #d94438);
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
-  background: oklch(21% 0.022 270 / 0.04);
+  background: rgba(31, 34, 42, 0.04);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -459,8 +473,8 @@
 }
 
 .lc-row:hover,
-.lc-row:focus-visible { background: oklch(21% 0.022 270 / 0.05); }
-.lc-row:active { background: oklch(21% 0.022 270 / 0.08); }
+.lc-row:focus-visible { background: rgba(31, 34, 42, 0.05); }
+.lc-row:active { background: rgba(31, 34, 42, 0.08); }
 
 .lc-i {
   flex: none;
@@ -476,9 +490,9 @@
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 8px;
+  border-radius: 10px;
   object-fit: cover;
-  background: oklch(21% 0.022 270 / 0.06);
+  background: rgba(31, 34, 42, 0.06);
 }
 
 .lc-art--ph {

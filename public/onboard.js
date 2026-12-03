@@ -1,262 +1,96 @@
 /* ==========================================================================
-   开场引导（v7 强实战版）
+   开场引导（v8 首次配置版）
    --------------------------------------------------------------------------
-   一条链路，出口只有两个：
-     欢迎 LOGO —— 变形照播，页面停住做一次二选一：
-       「我会用，直接进」→ 写 seen（step 9）收尾，回大厅正常用；
-       「带我走一遍」→ 进选平台，此后只能靠点真实目标走完，没有跳过 /
-         Esc / 点遮罩退出，也不再有 8 秒自动推进。
-     1 欢迎 LOGO
-     2 平台多选 —— 平台行从底部依次浮起，可勾多家；「登录」勾了才可用；
-        「先不登录，继续」是登录分支，继续走后面的步骤，不是退出引导
-     3 登录 —— 按勾选顺序复用 LIZI_LOGIN_GUIDE：切设置页 → 圈出那一行 →
-        叫出二维码；旁边常驻「我已完成」，随时收尾（登录分支，不是退出）
-     4 大厅跑马带（#hall-marq）  —— 真拖过 / 点任意卡片 / 换过曲目即过
-     5 来源选择器（#hall-plat-bar）—— 铺色态左上角，点开滚轮换音源；
-        没开铺色态（未登录 / 普通大厅）时整步自动跳过
-     6 大厅海报（#hall-hero）    —— 点封面进播放页（body[data-view] = now）
-     7 播放页「控制」（#btn-drawer）
-     8 抽屉「进入形态」（#btn-stage）
-     9 形态列表（点任意一项真的进舞台，停 1.2s 回大厅接最后一步）
-    10 大厅左侧竖键（.hall-sidekeys，四枚键逐个标名字）
+   专为首次打开 LIZI 的用户设计，逻辑干净、三页走完即生效：
+     0 欢迎页 —— 经典 LI/LIZI 变形动画 + 合规声明 +（手机端）画质建议：
+                 「开始配置」进第 1 步；「先跳过，直接进」标记看过并保持当前设置。
+     1 第 1 / 2 步 · 选平台 ——
+                 多选要启用的音乐平台（网易云 / QQ / 酷狗 / 汽水 / 波点 / 本地音乐），
+                 支持一键全选与实时查看登录状态；完成后真实写入 PlatVis 白名单
+                 （lizi.platforms.v1 + 派发 lizi:platforms），大厅/搜索/选歌即时同步。
+     2 第 2 / 2 步 · 选新老交互面板 ——
+                 可视化双卡对比：
+                   · 经典老面板（铺色大厅 · 传统布局）→ lizi.home.immersive = '0'
+                   · 全新沉浸面板（沉浸形态 · 液态交互）→ lizi.home.immersive = '1'
+                     并可细选新版入口样式（底部 · 液态三键 / 右上角 · 环形 / 右上角 · 列表）。
+                 底部提供两个清晰收尾入口：
+                   · 「完成并进入 LIZI」→ 保存全部配置，直接进入所选主界面并弹出轻量操作提示；
+                   · 「先登录已选平台」→ 先保存配置，交棒给 LIZI_LOGIN_GUIDE 逐家扫码，
+                     登录结束（或点「我已完成」）后自动进入所选主界面。
 
-   第 4、5 步在铺色态和普通大厅都成立：普通大厅由 app.js 把公开流喂进
-   同一个 #hall-marq（匿名 personalized），跑马带可见、可拖、可播。
-   海报里没有可放的歌（#hall-hero-cover-img 无 src）时第 5 步跳过。
-   每个聚光灯步骤目标拿不到都往后跳，不空指、不卡死。
-
-   聚光灯是四块纯色面板拼出的镂空（rgba 黑，不用 backdrop-filter /
-   blur，不用大面积 box-shadow 动画）：只过渡 opacity。整层
-   pointer-events:none —— 遮罩 / 白圈 / 标签 / 卡片全是只读的，
-   孔里直接拖跑马带、点真按钮；拖拽期间孔会跟随并多留 DRAG_PAD，
-   卡片 / 光标仍不重排。
-
-   状态存 localStorage['lizi.tour.v5']：{seen:true, step:0..10, flow:3}，
-   step = 正在走的阶段（0 欢迎 … 9 侧键，10 = 完成）。重看时未完成的
-   从该阶段接着走；已完成的从头再看。旧 v5 记录（四步聚光灯 / 9 步链路）
-   没有 flow:3，按「已看过」处理，不把老用户丢到新链路的半路。
-   读写的 try/catch：隐私模式 / 坏值都不能把 onboard.js 带崩。
+   状态存 localStorage['lizi.tour.v8']：{ seen:true, step:3, flow:4, ui, immMode }。
+   全新用户（以及未经历过新版首次配置向导的用户）启动时自动弹出（?stage= 深链除外）；
+   完成后不再打扰，随时可在「设置 → 引导 → 上手引导」重新打开（或地址栏加 ?tour=1）。
    ========================================================================== */
 
 const LIZI_TOUR = (() => {
-  const KEY = 'lizi.tour.v5';
-  /* 2026-11-22：这一版引导还没完善，首次启动 / 打开应用不自动弹。
-     设置页「引导」入口照旧可以手动打开；以后要恢复自动弹，把这里改回 true。 */
-  const AUTO_START = false;
-  const HOLE_PAD = 8;       // 高亮孔比目标大一圈
-  const DRAG_PAD = 12;      // 拖动跑马带时孔再多留一圈，盖住容器起步位移
-  const STAGE_COUNT = 10;
+  const KEY = 'lizi.tour.v8';
+  const AUTO_START = true;
 
-  const STAGE = {
-    WELCOME: 0, PICK: 1, LOGIN: 2,
-    MARQ: 3, SOURCE: 4, HERO: 5, CTRL: 6, BTN: 7, LIST: 8, SIDE: 9,
+  const PLAT_META = [
+    { id: 'netease', name: '网易云音乐', logo: 'assets/platforms/netease.svg', color: '#e60026',
+      desc: '每日推荐 · 歌单与红心收藏', online: true },
+    { id: 'qq', name: 'QQ 音乐', logo: 'assets/platforms/qq.svg', color: '#31c27c',
+      desc: '微信 / QQ 扫码同步歌单', online: true },
+    { id: 'kugou', name: '酷狗音乐', logo: 'assets/platforms/kugou-mark.svg', color: '#009af3',
+      desc: '扫码同步个人歌单与收藏', online: true },
+    { id: 'qishui', name: '汽水音乐', logo: 'assets/platforms/qishui.svg', color: '#00d2a0',
+      desc: '抖音授权 · 目前仅支持 30 秒试听', online: true },
+    { id: 'bodian', name: '波点音乐', logo: 'assets/platforms/bodian.svg', color: '#ff6b4a',
+      desc: '扫码登录 · 大陆网络可用', online: true },
+    { id: 'local', name: '本地音乐', logo: 'assets/platforms/local.svg', color: '#3a3a3e',
+      desc: '导入本机 MP3 / FLAC / 歌词，不上传', online: false },
+  ];
+
+  const IMM_MODE_LABEL = {
+    'bottom-trio': '正下方',
+    'top-list': '右上角',
   };
-  const STAGE_NAMES = ['欢迎', '选平台', '登录', '跑马带', '来源',
-    '海报', '控制', '进形态', '形态列表', '侧键'];
 
   let state = readState();
 
-  /* 全屏层：欢迎页和选平台页共用 #tour 外壳 */
-  let root, pageWelcome, pagePick, walkBtn, directBtn, pickList, loginBtn, skipPlatsBtn;
+  let root, pages = [];
+  let walkBtn, directBtn, pickList, platsAllBtn, back0Btn, nextUiBtn;
+  let uiCardsBox, immSubBox, immOptsBox, summaryEl, back1Btn, finishLoginBtn, finishBtn;
   let deviceBox, deviceLine, deviceApply;
-  let overlay = false, phase = 0;       // 0 欢迎 / 1 选平台
-  let fadeTimer = 0, pageTimer = 0, handoffTimer = 0;
-  let chosen = [];                      // 勾选的平台 id，按点击顺序
-  let awaitingLogin = false;            // 已交棒给 LIZI_LOGIN_GUIDE
-  let loginSucceeded = false;           // 登录队列里至少有一家扫码成功过
 
-  /* 聚光灯层 */
-  let coach, shadeEls = [], ring, cursorEl, card;
-  let ckStep, ckTitle, ckDesc, tagsBox;
-  let coaching = false;
-  let step = 0;
+  let overlay = false;
+  let phase = 0;               // 0 欢迎 | 1 选平台 | 2 选交互面板
+  let awaitingLogin = false;
   let entryView = 'hall';
-  let drawerTouched = false, listTouched = false, barTouched = false;
-  let bypass = false;       // 程序替用户点的那一下不算用户动手
-  let cursorSnapped = false;
-  let keepTimer = 0;
-  let laters = [];
-  let rafQueued = false;
-  let marqBase = '';        // 跑马带开始时的队列签名
-  let marqPt = null;        // 跑马带拖动起点（只用横向位移做判定）
-  let marqDragged = false;  // 这次手势是否真的横向拖过 40px
-  let marqDone = false;
-  let lastHoleAt = 0;       // 拖动期间孔重画的节流时间戳
+  let fadeTimer = 0;
+  let pageTimer = 0;
+  let toastTimer = 0;
 
-  /* 完成页：第 9 步走完后停一拍再浮现 */
-  let doneEl, doneBtn, doneTimer = 0;
+  let chosenPlats = [];        // 勾选启用的平台 id
+  let chosenUi = 'immersive';  // 'classic' | 'immersive'
+  let chosenImmMode = 'bottom-trio';
 
-  /* --------------------------------------------------------------------------
-     进度读写
-     -------------------------------------------------------------------------- */
   function readState() {
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-      const n = raw ? Number(raw.step) : NaN;
-      /* flow 2 = 这条「欢迎 → 多选登录 → 跑马带/海报 → 控制/形态/侧键」新链路。
-         旧 v5 记录（四步聚光灯，step 4 = 已走完）语义不同：按「已看过」处理，
-         重看从头开始，不把老用户丢到半路。 */
-      const seen = !!(raw && raw.seen);
-      if (seen && raw.flow !== 3) return { seen, step: STAGE_COUNT };
       return {
-        seen,
-        step: n >= 0 && n <= STAGE_COUNT ? Math.floor(n) : 0,
+        seen: !!(raw && raw.seen),
+        step: Number.isFinite(Number(raw && raw.step)) ? Number(raw.step) : 0,
+        flow: Number(raw && raw.flow) || 0,
+        ui: (raw && raw.ui) || '',
+        immMode: (raw && raw.immMode) || '',
       };
     } catch {
-      /* 值坏掉 / 隐私模式读不到：当成全新用户。
-         一段开场不能因为存储异常把整个 onboard.js 带崩。 */
-      return { seen: false, step: 0 };
+      return { seen: false, step: 0, flow: 0, ui: '', immMode: '' };
     }
   }
 
   function writeState() {
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        seen: !!state.seen, step: state.step, flow: 3,
+        seen: !!state.seen,
+        step: state.step,
+        flow: 4,
+        ui: state.ui || chosenUi,
+        immMode: state.immMode || chosenImmMode,
       }));
-    } catch { /* 隐私模式：本次只走内存 */ }
-  }
-
-  function markSeen() {
-    state.seen = true;
-    writeState();
-    paintSettingsRow();
-  }
-
-  function saveStep(n) {
-    state.step = Math.max(0, Math.min(STAGE_COUNT, n));
-    writeState();
-    paintSettingsRow();
-  }
-
-  /* --------------------------------------------------------------------------
-     小工具：视图切换 / 真实元素定位 / 延时（可统一清掉）
-     -------------------------------------------------------------------------- */
-  const $ = (id) => document.getElementById(id);
-  const viewNow = () => document.body.dataset.view || 'hall';
-
-  function showView(v) {
-    if (!v || viewNow() === v) return;
-    /* nav.js 的 go() 也是这么切的：派事件，app.js 里统一走 show() */
-    try {
-      document.dispatchEvent(new CustomEvent('lizi:show', { detail: { view: v } }));
-    } catch { /* 老内核 */ }
-  }
-
-  /* 目标必须真实可见：display:none / 移出视口（抽屉收起时整块滑出屏外）
-     都算拿不到，调用方按缺失处理，绝不空指。 */
-  function rectOf(el) {
-    if (!el || !el.getBoundingClientRect) return null;
-    const b = el.getBoundingClientRect();
-    if (!b || b.width < 2 || b.height < 2) return null;
-    if (b.right <= 0 || b.left >= window.innerWidth
-      || b.bottom <= 0 || b.top >= window.innerHeight) return null;
-    return b;
-  }
-
-  function later(ms, fn) {
-    const t = setTimeout(() => {
-      const i = laters.indexOf(t);
-      if (i >= 0) laters.splice(i, 1);
-      fn();
-    }, ms);
-    laters.push(t);
-    return t;
-  }
-
-  function clearLaters() {
-    for (const t of laters) clearTimeout(t);
-    laters = [];
-  }
-
-  function drawerOpen() {
-    const d = $('drawer');
-    return !!(d && d.classList.contains('is-open'));
-  }
-
-  function listOpen() {
-    const l = $('drawer-stage-list');
-    return !!(l && !l.hidden);
-  }
-
-  /* 程序替用户点的那一下：bypass 让捕获监听忽略它，避免叠成两次推进 */
-  function bypassClick(el) {
-    if (!el) return;
-    bypass = true;
-    try { el.click(); } catch { /* noop */ }
-    bypass = false;
-  }
-
-  function visibleKeys() {
-    const out = [];
-    const nav = document.querySelector('.hall-sidekeys');
-    if (!nav) return out;
-    for (const el of nav.querySelectorAll('.srail__i')) {
-      if (rectOf(el)) out.push(el);
-    }
-    return out;
-  }
-
-  /* 顶栏平时是藏着的：加上 nowbar-on 让「控制」浮出来。
-     app.js 里有个 2.6s 无操作收起的计时，keepTimer 每秒会补一次。 */
-  function keepBar() {
-    if (!coaching || viewNow() !== 'now') return;
-    if (!document.body.classList.contains('nowbar-on')) {
-      document.body.classList.add('nowbar-on');
-      barTouched = true;
-    }
-  }
-
-  /* 铺色态到底开没开：三个类名/显隐一起看，账号刷新到一半的「半切」不算。 */
-  function platModeOn() {
-    const plat = $('hall-plat'), hall = $('view-hall'), rail = $('hall-rail');
-    if (!plat || plat.hidden) return false;
-    if (hall && !hall.classList.contains('is-plat-mode')) return false;
-    if (rail && !rail.classList.contains('is-plat')) return false;
-    return true;
-  }
-
-  /* 当前在放什么歌：用来兜底判定「跑马带里挑过歌」。Player 是 player.js
-     的顶层 const，裸标识符能直接引；没加载时返回空串。 */
-  function queueSig() {
-    try {
-      if (typeof Player === 'undefined' || !Player || !Player.state) return '';
-      const q = Player.state.queue || [];
-      const cur = q[Player.state.index];
-      return cur && cur.id ? String(cur.id) : '';
-    } catch { return ''; }
-  }
-
-  /* --------------------------------------------------------------------------
-     欢迎页 / 选平台页
-     -------------------------------------------------------------------------- */
-  function resetWelcomeAnim() {
-    if (!pageWelcome) return;
-    pageWelcome.classList.add('is-reset');
-    void pageWelcome.offsetWidth;
-    pageWelcome.classList.remove('is-reset');
-  }
-
-  function showWelcome() {
-    if (!overlay) return;
-    phase = 0;
-    root.classList.remove('is-pick');
-    clearTimeout(pageTimer);
-    if (pagePick) {
-      pagePick.hidden = true;
-      pagePick.classList.remove('is-live');
-      pagePick.setAttribute('aria-hidden', 'true');
-    }
-    if (!pageWelcome) return;
-    pageWelcome.hidden = false;
-    pageWelcome.setAttribute('aria-hidden', 'false');
-    pageWelcome.classList.remove('is-live');
-    resetWelcomeAnim();
-    requestAnimationFrame(() => {
-      if (!overlay || phase !== 0) return;
-      pageWelcome.classList.add('is-live');
-    });
-    /* 变形照播，但不再自动交棒：停在这里等「带我走一遍 / 直接进」 */
+    } catch { /* 隐私模式只保内存 */ }
   }
 
   function esc(s) {
@@ -265,89 +99,282 @@ const LIZI_TOUR = (() => {
     }[c]));
   }
 
-  function plateRows() {
-    const accounts = Array.isArray(window.LIZI_ACCOUNTS) ? window.LIZI_ACCOUNTS : [];
+  function viewNow() {
+    return (document.body && document.body.dataset.view) || 'hall';
+  }
+
+  function showView(v) {
+    if (!v || viewNow() === v) return;
+    try {
+      document.dispatchEvent(new CustomEvent('lizi:show', { detail: { view: v } }));
+    } catch { /* 老内核 */ }
+  }
+
+  function readCurrentChoices() {
+    /* 1) 当前已启用平台 */
+    let list = null;
+    try {
+      if (window.LIZI_PLATVIS && typeof window.LIZI_PLATVIS.get === 'function') {
+        list = Array.from(window.LIZI_PLATVIS.get());
+      } else {
+        const raw = localStorage.getItem('lizi.platforms.v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) list = parsed;
+        }
+      }
+    } catch { list = null; }
+    const validIds = PLAT_META.map((p) => p.id);
+    if (Array.isArray(list) && list.length) {
+      chosenPlats = list.filter((id) => validIds.indexOf(id) !== -1);
+    }
+    if (!chosenPlats.length) {
+      chosenPlats = ['netease', 'qq', 'kugou', 'qishui', 'bodian'];
+    }
+
+    /* 2) 当前交互面板（全新未设置过时默认高亮「全新沉浸面板」，方便一键体验） */
+    let hasImmKey = false;
+    let immOn = true;
+    try {
+      const v = localStorage.getItem('lizi.home.immersive');
+      if (v === '0' || v === '1') {
+        hasImmKey = true;
+        immOn = v === '1';
+      }
+    } catch { /* ignore */ }
+    if (!hasImmKey && window.__liziImmersiveHome && typeof window.__liziImmersiveHome.isOn === 'function' && state.seen) {
+      immOn = !!window.__liziImmersiveHome.isOn();
+    }
+    chosenUi = immOn ? 'immersive' : 'classic';
+
+    let mode = 'bottom-trio';
+    try {
+      const m = localStorage.getItem('lizi.imm.pickerMode');
+      if (m === 'bottom-ring') mode = 'bottom-trio';
+      else if (m === 'top-ring') mode = 'top-list';
+      else if (m && IMM_MODE_LABEL[m]) mode = m;
+    } catch { /* ignore */ }
+    if (window.__liziImmersiveHome && typeof window.__liziImmersiveHome.mode === 'function') {
+      const m2 = window.__liziImmersiveHome.mode();
+      if (m2 && IMM_MODE_LABEL[m2]) mode = m2;
+    }
+    chosenImmMode = mode;
+  }
+
+  function isLoggedIn(id) {
     const G = window.LIZI_LOGIN_GUIDE;
-    const plats = (G && G.PLATFORMS) ? G.PLATFORMS : [];
-    const fromGuide = accounts.length ? accounts : plats;
-    return fromGuide.map((a) => {
-      const p = plats.find((x) => x.id === a.id) || {};
-      const on = G && typeof G.loggedIn === 'function' ? G.loggedIn(a.id) : false;
-      return {
-        id: a.id,
-        name: a.name || p.name || a.id,
-        logo: p.logo || '',
-        how: on ? '已登录 · 这家可以跳过' : (p.how || '登录后同步歌单与收藏'),
-        on: !!on,
-      };
+    return !!(G && typeof G.loggedIn === 'function' && G.loggedIn(id));
+  }
+
+  function unloggedOnlineSelected() {
+    return chosenPlats.filter((id) => {
+      const meta = PLAT_META.find((p) => p.id === id);
+      return meta && meta.online && !isLoggedIn(id);
     });
+  }
+
+  /* --------------------------------------------------------------------------
+     页面切换与渲染
+     -------------------------------------------------------------------------- */
+  function resetWelcomeAnim() {
+    const p0 = pages[0];
+    if (!p0) return;
+    p0.classList.add('is-reset');
+    void p0.offsetWidth;
+    p0.classList.remove('is-reset');
+  }
+
+  function goPage(nextPhase) {
+    if (!overlay) return;
+    clearTimeout(pageTimer);
+    const prev = phase;
+    phase = nextPhase;
+    root.classList.toggle('is-pick', nextPhase > 0);
+    pages.forEach((p, idx) => {
+      if (!p) return;
+      if (idx === nextPhase) {
+        p.hidden = false;
+        p.setAttribute('aria-hidden', 'false');
+        p.scrollTop = 0;
+        p.classList.remove('is-live');
+        if (idx === 0) resetWelcomeAnim();
+        void p.offsetWidth;
+        requestAnimationFrame(() => {
+          if (overlay && phase === idx) p.classList.add('is-live');
+        });
+      } else {
+        p.classList.remove('is-live');
+        p.setAttribute('aria-hidden', 'true');
+        if (idx === prev) {
+          pageTimer = setTimeout(() => {
+            if (overlay && phase !== idx && p) p.hidden = true;
+          }, 240);
+        } else {
+          p.hidden = true;
+        }
+      }
+    });
+
+    if (nextPhase === 1) {
+      buildPlateList();
+    } else if (nextPhase === 2) {
+      syncUiStep();
+    }
   }
 
   function buildPlateList() {
     if (!pickList) return;
-    chosen = [];
-    const rows = plateRows();
-    if (!rows.length) {
-      pickList.innerHTML = '<p class="tour__pickempty">没有可选的平台，先逛逛也行。</p>';
-      syncLoginBtn();
-      return;
-    }
-    pickList.innerHTML = rows.map((p, i) => `
-      <button class="tour__plat" type="button" data-id="${esc(p.id)}"
-              aria-pressed="false" style="--i:${i}">
+    pickList.innerHTML = PLAT_META.map((p, i) => {
+      const on = chosenPlats.indexOf(p.id) !== -1;
+      const logged = p.online && isLoggedIn(p.id);
+      const sub = logged ? '已登录 · 可直接听歌单与收藏' : p.desc;
+      return `<button class="tour__plat" type="button" data-id="${esc(p.id)}"
+              aria-pressed="${on ? 'true' : 'false'}" style="--i:${i};--plat-c:${esc(p.color)}">
         <span class="tour__platlogo">${p.logo
           ? `<img src="${esc(p.logo)}" alt="">`
-          : `<b>${esc(String(p.name).slice(0, 1))}</b>`}</span>
-        <span class="tour__plattxt"><b>${esc(p.name)}</b><i>${esc(p.how)}</i></span>
+          : `<b>${esc(p.name.slice(0, 1))}</b>`}</span>
+        <span class="tour__plattxt">
+          <b>${esc(p.name)}${logged ? '<em class="tour__platbadge">已登录</em>' : ''}</b>
+          <i>${esc(sub)}</i>
+        </span>
         <span class="tour__platcheck" aria-hidden="true">✓</span>
-      </button>`).join('');
-    syncLoginBtn();
+      </button>`;
+    }).join('');
+    syncPlatStepBtns();
   }
 
-  function syncLoginBtn() {
-    if (!loginBtn) return;
-    loginBtn.disabled = chosen.length === 0;
-    loginBtn.textContent = chosen.length ? '登录 · ' + chosen.length + ' 家' : '登录';
-  }
-
-  function showPickPage() {
-    if (!overlay || phase === 1) return;
-    phase = 1;
-    markSeen();
-    saveStep(STAGE.PICK);
-    buildPlateList();
-    root.classList.add('is-pick');
-    if (pageWelcome) {
-      pageWelcome.classList.remove('is-live');
-      pageWelcome.setAttribute('aria-hidden', 'true');
-      pageTimer = setTimeout(() => {
-        if (overlay && phase === 1 && pageWelcome) pageWelcome.hidden = true;
-      }, 280);
+  function syncPlatStepBtns() {
+    const n = chosenPlats.length;
+    if (nextUiBtn) {
+      nextUiBtn.disabled = n === 0;
+      nextUiBtn.textContent = n ? `下一步：选交互面板（已选 ${n} 家）` : '请至少选 1 个平台';
     }
-    if (!pagePick) return;
-    pagePick.hidden = false;
-    pagePick.setAttribute('aria-hidden', 'false');
-    pagePick.classList.remove('is-live');
-    void pagePick.offsetWidth;
-    requestAnimationFrame(() => {
-      if (!overlay || phase !== 1) return;
-      pagePick.classList.add('is-live');
-      const first = pickList && pickList.querySelector('.tour__plat');
-      if (first) {
-        try { first.focus({ preventScroll: true }); } catch { /* noop */ }
-      }
-    });
+    if (platsAllBtn) {
+      platsAllBtn.textContent = n >= PLAT_META.length ? '仅保留常用' : '全选';
+    }
   }
 
-  /* 欢迎页二选一：
-     · 带我走一遍 → 进选平台；从此不能退出，只能靠真实目标走完第 9 步
-     · 我会用，直接进 → 写 seen（step 9）收尾，回大厅正常用 */
-  function enterDirect() {
-    if (!overlay) return;
-    markSeen();
-    saveStep(STAGE_COUNT);
-    closeOverlay(false);
-    showView('hall');
+  function syncUiStep() {
+    if (uiCardsBox) {
+      uiCardsBox.querySelectorAll('[data-ui]').forEach((card) => {
+        const on = card.getAttribute('data-ui') === chosenUi;
+        card.setAttribute('aria-checked', String(on));
+        card.classList.toggle('is-on', on);
+      });
+    }
+    if (immSubBox) {
+      immSubBox.hidden = chosenUi !== 'immersive';
+    }
+    if (immOptsBox) {
+      immOptsBox.querySelectorAll('[data-imm-opt]').forEach((b) => {
+        const on = b.getAttribute('data-imm-opt') === chosenImmMode;
+        b.setAttribute('aria-checked', String(on));
+        b.classList.toggle('is-on', on);
+      });
+    }
+    if (summaryEl) {
+      const names = chosenPlats.map((id) => {
+        const m = PLAT_META.find((p) => p.id === id);
+        return m ? m.name.replace(/音乐$/, '') : id;
+      });
+      const platTxt = names.length <= 3
+        ? names.join(' · ')
+        : `${names.slice(0, 3).join(' · ')} 等 ${names.length} 家`;
+      const uiTxt = chosenUi === 'immersive'
+        ? `全新沉浸面板（${IMM_MODE_LABEL[chosenImmMode] || '底部 · 液态三键'}）`
+        : '经典老面板（铺色大厅）';
+      summaryEl.textContent = `当前配置：${platTxt}  /  ${uiTxt}`;
+    }
+    if (finishLoginBtn) {
+      const need = unloggedOnlineSelected();
+      finishLoginBtn.hidden = need.length === 0;
+      if (need.length) {
+        finishLoginBtn.textContent = `先扫码登录（${need.length} 家）`;
+      }
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     真实落盘 + 路由进入
+     -------------------------------------------------------------------------- */
+  function applySelections() {
+    /* 1) 平台白名单：若用户之前已开启自定义 HTTP API（custom），保留之 */
+    const nextPlats = chosenPlats.slice();
+    try {
+      if (window.LIZI_PLATVIS && window.LIZI_PLATVIS.has && window.LIZI_PLATVIS.has('custom')) {
+        nextPlats.push('custom');
+      }
+    } catch { /* ignore */ }
+    if (window.LIZI_PLATVIS && typeof window.LIZI_PLATVIS.set === 'function') {
+      window.LIZI_PLATVIS.set(nextPlats);
+    } else {
+      try { localStorage.setItem('lizi.platforms.v1', JSON.stringify(nextPlats)); } catch { /* ignore */ }
+      try { document.dispatchEvent(new CustomEvent('lizi:platforms', { bubbles: true })); } catch { /* ignore */ }
+    }
+
+    /* 2) 新老交互面板 + 沉浸入口模式 */
+    const immOn = chosenUi === 'immersive';
+    if (window.__liziImmersiveHome && typeof window.__liziImmersiveHome.setConfig === 'function') {
+      window.__liziImmersiveHome.setConfig(immOn, chosenImmMode);
+    } else {
+      try {
+        localStorage.setItem('lizi.home.immersive', immOn ? '1' : '0');
+        localStorage.setItem('lizi.imm.pickerMode', chosenImmMode);
+      } catch { /* ignore */ }
+    }
+
+    /* 3) 引导完成标记 */
+    state.seen = true;
+    state.step = 3;
+    state.flow = 4;
+    state.ui = chosenUi;
+    state.immMode = chosenImmMode;
+    writeState();
+    paintSettingsRow();
+  }
+
+  function showToast(text) {
+    if (!text) return;
+    clearTimeout(toastTimer);
+    let el = document.getElementById('tour-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'tour-toast';
+      el.className = 'tour-toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add('is-on');
+    toastTimer = setTimeout(() => {
+      el.classList.remove('is-on');
+      setTimeout(() => { if (!el.classList.contains('is-on')) el.hidden = true; }, 260);
+    }, 3400);
+  }
+
+  function enterChosenHome(fromLogin) {
+    let wantStage = false;
+    try { wantStage = localStorage.getItem('lizi.boot.page') === 'stage'; } catch { wantStage = false; }
+    if (wantStage && chosenUi === 'immersive' && window.__liziImmersiveHome && typeof window.__liziImmersiveHome.enter === 'function') {
+      window.__liziImmersiveHome.enter();
+      let isTouch = false;
+      try { isTouch = matchMedia('(pointer: coarse)').matches || !!window.__liziAndroid; }
+      catch { isTouch = !!window.__liziAndroid; }
+      const tip = chosenImmMode === 'bottom-trio'
+        ? (isTouch
+          ? '已进入全新沉浸模式 · 点击或左右滑动底部三键选歌、播控与换形态'
+          : '已进入全新沉浸模式 · 鼠标悬停底部胶囊选歌、播控与换形态，滚轮翻面可进工具箱')
+        : '已进入全新沉浸模式 · 点右上角播放卡展开歌单与选歌';
+      setTimeout(() => showToast(fromLogin ? '登录完成 · ' + tip : tip), 360);
+    } else {
+      showView('hall');
+      const tip = chosenUi === 'immersive'
+        ? '已进入主页 · 点击歌曲进入形态即可体验液态交互，随时可在「设置 → 外观」调整启动默认页'
+        : '已进入经典铺色大厅 · 随时可在「设置 → 外观」切换沉浸交互与启动默认页';
+      setTimeout(() => showToast(fromLogin ? '登录完成 · ' + tip : tip), 360);
+    }
   }
 
   function closeOverlay(restore) {
@@ -355,722 +382,135 @@ const LIZI_TOUR = (() => {
     overlay = false;
     phase = 0;
     clearTimeout(pageTimer);
-    clearTimeout(handoffTimer);
     clearTimeout(fadeTimer);
     if (root) root.classList.remove('is-on', 'is-pick');
     fadeTimer = setTimeout(() => {
       if (overlay || !root) return;
       root.hidden = true;
-      if (pageWelcome) {
-        pageWelcome.hidden = false;
-        pageWelcome.classList.remove('is-live');
-        pageWelcome.setAttribute('aria-hidden', 'false');
-      }
-      if (pagePick) {
-        pagePick.hidden = true;
-        pagePick.classList.remove('is-live');
-        pagePick.setAttribute('aria-hidden', 'true');
-      }
-    }, 320);
+      pages.forEach((p, idx) => {
+        if (!p) return;
+        p.classList.remove('is-live');
+        p.hidden = idx !== 0;
+        p.setAttribute('aria-hidden', idx === 0 ? 'false' : 'true');
+      });
+    }, 300);
     if (restore && viewNow() !== entryView) showView(entryView);
   }
 
-  function skipPlatforms() {
+  function enterDirect() {
     if (!overlay) return;
-    markSeen();
-    saveStep(STAGE.MARQ);
-    loginSucceeded = false;
-    closeOverlay(false);
-    enterHall();
-  }
-
-  function beginLogin(ids) {
-    if (!ids || !ids.length) { skipPlatforms(); return; }
-    markSeen();
-    saveStep(STAGE.LOGIN);
-    loginSucceeded = false;
-    awaitingLogin = true;
-    closeOverlay(false);
-    const launch = (tries) => {
-      if (!awaitingLogin) return;
-      const G = window.LIZI_LOGIN_GUIDE;
-      if (!G || typeof G.open !== 'function') {
-        if (tries < 12) { setTimeout(() => launch(tries + 1), 100); return; }
-        awaitingLogin = false;
-        enterHall();
-        return;
-      }
-      if (G.active) {
-        try { G.close(); } catch { /* noop */ }
-      }
-      const started = G.open(true, ids, { fromTour: true, onDone: onLoginDone });
-      /* 登录引导没接住（DOM 缺失 / 另一层正占着）：别在这里干等，
-         退回大厅接着走后面几步。 */
-      if (started === false && awaitingLogin) {
-        awaitingLogin = false;
-        enterHall();
-      }
-    };
-    setTimeout(() => launch(0), 260);
-  }
-
-  function onLoginDone(did) {
-    if (!awaitingLogin) return;
-    loginSucceeded = !!did;
-    awaitingLogin = false;
-    enterHall();
-  }
-
-  function enterHall() {
-    if (coaching || overlay) return;
-    clearTimeout(handoffTimer);
-    showView('hall');
-    handoffTimer = setTimeout(() => {
-      if (coaching || overlay || awaitingLogin) return;
-      beginCoach(0);
-    }, 340);
-  }
-
-  /* --------------------------------------------------------------------------
-     六步定义：ensure 只做前置动作（都查 DOM 状态再动手，幂等），target 取
-     真实元素。没有 onNext —— 每一步只能由用户点/拖真实目标来推进。
-     -------------------------------------------------------------------------- */
-  const STEPS = [
-    {
-      kicker: '第 4 / 10 步 · 点这里',
-      title: '整条跑马带都能拖',
-      desc: '按住往左右拖，挑一首；点任意一首卡片也会直接播。',
-      ensure(done) {
-        showView('hall');
-        const t0 = performance.now();
-        const tick = () => {
-          if (!coaching) return;
-          const m = $('hall-marq');
-          const pub = $('hall-public');
-          const live = platModeOn() || !!(pub && !pub.hidden && m && pub.contains(m));
-          if (live && rectOf(m) && m.querySelector('.marq__card')) {
-            marqBase = queueSig();
-            marqPt = null;
-            marqDragged = false;
-            marqDone = false;
-            return done(true);
-          }
-          /* 普通大厅的公开流要等 app.js 挪 DOM / 取匿名数据（首屏网络可能慢）；
-             刚登录过也一并多给时间。等不到就跳过第 4、5 步。 */
-          if (performance.now() - t0 > 6000) return done(false);
-          later(280, tick);
-        };
-        tick();
-      },
-      target: () => $('hall-marq'),
-    },
-    {
-      kicker: '第 5 / 10 步 · 点这里',
-      title: '左上角这里，能换音源',
-      desc: '铺色态左上角的平台名就是来源选择器，点一下展开滚轮：换平台、换歌单、每日推荐都在这里。',
-      /* 没开铺色态（未登录 / 普通大厅）时这一步没有目标：optional 让 goStep
-         直接跳到下一步，不空指、不把用户卡在这里。 */
-      optional: true,
-      ensure(done) {
-        showView('hall');
-        later(320, () => {
-          if (!coaching) return;
-          if (!platModeOn()) return done(false);
-          const bar = $('hall-plat-bar');
-          done(!!bar && !!rectOf(bar));
-        });
-      },
-      target: () => $('hall-plat-bar'),
-    },
-    {
-      kicker: '第 6 / 10 步 · 点这里',
-      title: '点这张封面，进传统播放器',
-      desc: '海报就是刚挑的那首歌，点一下会飞进播放页。',
-      ensure(done) {
-        showView('hall');
-        const t0 = performance.now();
-        const tick = () => {
-          if (!coaching) return;
-          const pub = $('hall-public');
-          if (!platModeOn() && !(pub && !pub.hidden)) return done(false);
-          const img = $('hall-hero-cover-img');
-          /* 只认真的写进 src 的图：没有 src 时 img.src 会回落到页面地址，
-             拿它判断会把「海报里没歌」误判成有封面。
-             刚点完跑马带时封面可能还在路上，最多等 4s。 */
-          if (img && img.getAttribute('src')) {
-            const hero = $('hall-hero');
-            return done(!!hero && !!rectOf(hero));
-          }
-          if (performance.now() - t0 > 4000) return done(false);
-          later(280, tick);
-        };
-        tick();
-      },
-      target: () => $('hall-hero'),
-    },
-    {
-      kicker: '第 7 / 10 步 · 点这里',
-      title: '右上角这个「控制」',
-      desc: '顶栏平时藏着，现在是亮着的，直接点它。',
-      ensure(done) {
-        showView('now');
-        later(350, () => {
-          if (!coaching) return;
-          /* 抽屉若开着，先收起来：用户这一下点的是「打开」 */
-          if (drawerOpen()) {
-            drawerTouched = true;
-            bypassClick($('btn-drawer'));
-          }
-          keepBar();
-          if (rectOf($('btn-drawer'))) return done(true);
-          /* 视图还没切过来：再等一拍，还没有就放弃 */
-          later(500, () => {
-            if (!coaching) return;
-            keepBar();
-            done(!!rectOf($('btn-drawer')));
-          });
-        });
-      },
-      target: () => $('btn-drawer'),
-    },
-    {
-      kicker: '第 8 / 10 步 · 点这里',
-      title: '点这里进形态',
-      desc: '抽屉里「工具」那一行，点「进入形态」就会展开真正的形态列表。',
-      ensure(done) {
-        /* 重看从这一步接上时可能还停在大厅/设置：先把播放页切过来，
-           等视图落定再开抽屉，避免点一个还没露面的按钮。 */
-        showView('now');
-        later(350, () => {
-          if (!coaching) return;
-          if (!drawerOpen()) {
-            drawerTouched = true;
-            bypassClick($('btn-drawer'));
-          }
-          later(450, () => {
-            if (!coaching) return;
-            if (!drawerOpen()) return done(false);
-            /* 列表若已经开着，先收起来：用户这一下点的是「展开」 */
-            if (listOpen()) {
-              listTouched = true;
-              bypassClick($('btn-stage'));
-            }
-            later(320, () => {
-              if (!coaching) return;
-              done(!!rectOf($('btn-stage')));
-            });
-          });
-        });
-      },
-      target: () => $('btn-stage'),
-    },
-    {
-      kicker: '第 9 / 10 步 · 点这里',
-      title: '随便点一个名字，舞台就换上了',
-      desc: '列表是真的，点任意一项就直接进舞台；看一眼后回大厅收尾。',
-      ensure(done) {
-        showView('now');
-        later(350, () => {
-          if (!coaching) return;
-          if (!drawerOpen()) {
-            drawerTouched = true;
-            bypassClick($('btn-drawer'));
-          }
-          later(400, () => {
-            if (!coaching) return;
-            if (!drawerOpen()) return done(false);
-            if (!listOpen()) {
-              listTouched = true;
-              bypassClick($('btn-stage'));
-            }
-            later(400, () => {
-              if (!coaching) return;
-              const l = $('drawer-stage-list');
-              const items = l ? l.querySelectorAll('.stage-item') : [];
-              done(listOpen() && items.length > 0 && !!rectOf(l));
-            });
-          });
-        });
-      },
-      target: () => $('drawer-stage-list'),
-    },
-    {
-      kicker: '第 10 / 10 步 · 点这里',
-      title: '大厅左边这排竖键',
-      desc: '四个入口：我的喜欢 · 形态长廊 · 我的专辑 · 工具箱，点任意一枚试试。',
-      ensure(done) {
-        showView('hall');
-        later(450, () => done(visibleKeys().length >= 2));
-      },
-      target: () => document.querySelector('.hall-sidekeys'),
-    },
-  ];
-
-  /* 离开播放页去大厅：抽屉是 app.js 在 show() 里顺手收的，
-     这里只处理列表展开态，保证下次打开抽屉是收好的。 */
-  function leaveNow() {
-    if (listTouched && listOpen()) bypassClick($('btn-stage'));
-    if (drawerOpen()) bypassClick($('btn-drawer'));
-    showView('hall');
-  }
-
-  /* --------------------------------------------------------------------------
-     聚光灯：四块面板拼出镂空，只过渡 opacity；位置直接写 style
-     -------------------------------------------------------------------------- */
-  function setBox(el, x, y, w, h) {
-    if (!el) return;
-    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-    el.style.width = Math.max(0, Math.round(w)) + 'px';
-    el.style.height = Math.max(0, Math.round(h)) + 'px';
-  }
-
-  function paintCard() {
-    const s = STEPS[step];
-    ckStep.textContent = s.kicker;
-    ckTitle.textContent = s.title;
-    ckDesc.textContent = s.desc;
-    tagsBox.innerHTML = '';
-    /* 换步先藏卡片和光标，等 locate 定好位再露：不闪在左上角 */
-    card.classList.remove('is-placed');
-    if (cursorEl) cursorEl.classList.remove('is-placed');
-    /* 光标先悄悄落到卡片上（无过渡），再滑向目标：第一下不横穿全屏 */
-    cursorSnapped = false;
-  }
-
-  function placeCard(hole, W, H) {
-    const cw = Math.min(300, W - 24);
-    card.style.width = cw + 'px';
-    const ch = card.offsetHeight || 170;
-    let top = hole.bottom + 14;
-    if (top + ch > H - 12) top = hole.top - ch - 14;
-    if (top < 12) top = 12;
-    let left = hole.left;
-    if (left + cw > W - 12) left = W - cw - 12;
-    if (left < 12) left = 12;
-    card.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-    if (!cursorSnapped && cursorEl) {
-      /* 卡片刚定好位：光标先跳到卡片上沿中间，再过渡滑向目标 */
-      cursorEl.classList.add('is-jump');
-      cursorEl.style.transform =
-        `translate3d(${Math.round(left + cw / 2)}px, ${Math.round(top)}px, 0)`;
-      void cursorEl.offsetWidth;
-      cursorEl.classList.remove('is-jump');
-      cursorSnapped = true;
-    }
-  }
-
-  function placeCursor(hole) {
-    if (!cursorEl) return;
-    cursorEl.style.transform =
-      `translate3d(${Math.round(hole.right + 10)}px, ${Math.round(hole.bottom + 2)}px, 0)`;
-  }
-
-  /* 最后一步：四枚键的名字逐个标在轨道右边，位置都从真实 rect 量 */
-  function paintTags() {
-    tagsBox.innerHTML = '';
-    const keys = visibleKeys();
-    if (!keys.length) return;
-    const W = window.innerWidth;
-    for (const el of keys) {
-      const b = el.getBoundingClientRect();
-      const tag = document.createElement('span');
-      tag.className = 'coach__tag';
-      tag.textContent = el.getAttribute('aria-label') || el.title || el.dataset.side || '';
-      tagsBox.appendChild(tag);
-      const tw = tag.offsetWidth || 60, th = tag.offsetHeight || 20;
-      let x = Math.round(b.right) + 8;
-      /* 右边没地方就挪到键的左边，不盖住键本身 */
-      if (x + tw > W - 8) x = Math.max(8, Math.round(b.left) - tw - 6);
-      tag.style.transform =
-        `translate3d(${x}px, ${Math.round(b.top + b.height / 2 - th / 2)}px, 0)`;
-    }
-  }
-
-  /* 按目标 rect 和留白算孔（clamp 到视口），写四块遮罩和细白圈。
-     只碰遮罩/圈，卡片和光标由 locate 另行摆位。 */
-  function paintHole(r, pad) {
-    const W = window.innerWidth, H = window.innerHeight;
-    const hole = {
-      left: Math.max(0, Math.round(r.left) - pad),
-      top: Math.max(0, Math.round(r.top) - pad),
-      right: Math.min(W, Math.round(r.right) + pad),
-      bottom: Math.min(H, Math.round(r.bottom) + pad),
-    };
-    setBox(shadeEls[0], 0, 0, W, hole.top);
-    setBox(shadeEls[1], 0, hole.top, hole.left, hole.bottom - hole.top);
-    setBox(shadeEls[2], hole.right, hole.top, W - hole.right, hole.bottom - hole.top);
-    setBox(shadeEls[3], 0, hole.bottom, W, H - hole.bottom);
-    setBox(ring, hole.left, hole.top, hole.right - hole.left, hole.bottom - hole.top);
-    return hole;
-  }
-
-  function locate() {
-    if (!coaching) return;
-    /* 拖跑马带期间：卡片 / 光标仍不重排，但孔要跟住容器并多留 DRAG_PAD。
-       拖动开始那一下跑马带容器布局约有 16px 位移，冻结的孔会落到卡片上。
-       这里只更新孔，避免拖动时卡片和光标抖。 */
-    if (step === 0 && marqPt) {
-      const r = rectOf(STEPS[0].target());
-      if (r) paintHole(r, HOLE_PAD + DRAG_PAD);
-      return;
-    }
-    /* 用户离开了本步的视图：不退出引导，重新把本步需要的视图叫回来；
-       跑马带/海报两步里如果已经进了播放页，直接接第 6 步。 */
-    const want = (step <= 2 || step === 6) ? 'hall' : 'now';
-    if (viewNow() !== want) {
-      if (step <= 2 && viewNow() === 'now') { goStep(3); return; }
-      goStep(step);
-      return;
-    }
-    /* 跑马带兜底：队列换过歌（点卡片播了）也算挑过 */
-    if (step === 0 && marqBase && !marqDone) {
-      const sig = queueSig();
-      if (sig && sig !== marqBase) { marqDoneNow(); return; }
-    }
-    const el = STEPS[step].target();
-    const r = rectOf(el);
-    if (!r) {
-      /* 目标丢了（比如抽屉被 Esc 收了）：重跑本步 ensure 拿回来，
-         拿不回就按缺失那条路走，不空指。 */
-      goStep(step);
-      return;
-    }
-    const W = window.innerWidth, H = window.innerHeight;
-    const hole = paintHole(r, HOLE_PAD);
-    placeCard(hole, W, H);
-    placeCursor(hole);
-    card.classList.add('is-placed');
-    if (cursorEl) cursorEl.classList.add('is-placed');
-    if (step === 6) paintTags();
-    else tagsBox.innerHTML = '';
-  }
-
-  function queueLocate() {
-    if (!coaching || rafQueued) return;
-    rafQueued = true;
-    requestAnimationFrame(() => {
-      rafQueued = false;
-      locate();
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     状态机：只由用户点/拖真实目标推进，没有自动计时，也没有人为中止入口
-     -------------------------------------------------------------------------- */
-  function goStep(n) {
-    if (!coaching) return;
-    if (n >= STEPS.length) { complete(true, true); return; }
-    step = n;
-    saveStep(STAGE.MARQ + n);
-    paintCard();
-    STEPS[n].ensure((ok) => {
-      if (!coaching || step !== n) return;
-      if (!ok) {
-        /* 可跳过的步骤（来源选择器只在铺色态里存在）直接接下一步 */
-        if (STEPS[n].optional) { goStep(n + 1); return; }
-        /* 目标不存在：往后跳。跑马带/来源/海报没有 → 直接去播放页；
-           播放页的控制/抽屉/列表任一缺失 → 去大厅侧键；侧键也没有 → 收尾。 */
-        if (n <= 2) { goStep(3); return; }
-        if (n <= 5) { goStep(6); return; }
-        complete(true);
-        return;
-      }
-      const t = STEPS[n].target();
-      if (t) {
-        try { t.scrollIntoView({ block: 'nearest' }); } catch { /* 老内核 */ }
-      }
-      later(250, () => {
-        if (!coaching || step !== n) return;
-        locate();
-      });
-    });
-  }
-
-  /* 走完第 9 步：留在用户点到的目的地，干净收尾。
-     celebrate 时晚 260ms 再浮出完成页，让聚光灯先收完。
-     teardown 的 clearLaters 清不到这个 setTimeout，所以单独存在 doneTimer。
-     abort() 只给外部 close() 做兜底清理，界面上没有任何入口会走到它。 */
-  function complete(keep, celebrate) {
-    if (!coaching) return;
-    saveStep(STAGE_COUNT);
-    teardown(keep ? null : entryView);
-    if (celebrate) {
-      clearTimeout(doneTimer);
-      doneTimer = setTimeout(showDone, 260);
-    }
-  }
-
-  /* 完成页：只在引导确实收完之后出现；这期间又开了引导 / 登录层就不叠层。 */
-  function showDone() {
-    if (!doneEl) return;
-    if (overlay || awaitingLogin || coaching) return;
-    doneEl.hidden = false;
-    void doneEl.offsetWidth;
-    requestAnimationFrame(() => {
-      if (!doneEl) return;
-      if (overlay || awaitingLogin || coaching) { doneEl.hidden = true; return; }
-      doneEl.classList.add('is-on');
-      if (doneBtn) {
-        try { doneBtn.focus({ preventScroll: true }); } catch { /* 老内核 */ }
-      }
-    });
-  }
-
-  function closeDone() {
-    if (!doneEl || doneEl.hidden || !doneEl.classList.contains('is-on')) return;
-    doneEl.classList.remove('is-on');
-    clearTimeout(doneTimer);
-    doneTimer = setTimeout(() => {
-      doneTimer = 0;
-      if (doneEl) doneEl.hidden = true;
-    }, 280);
-  }
-
-  function abort() {
-    if (!coaching) return;
-    saveStep(STAGE.MARQ + step);
-    teardown(entryView);
-  }
-
-  function teardown(restoreView) {
-    coaching = false;
-    clearInterval(keepTimer);
-    clearLaters();
-    coach.classList.remove('is-on');
-    const c = coach;
-    setTimeout(() => { if (!coaching) c.hidden = true; }, 240);
-    /* 还原我们动过的界面：列表 → 抽屉 → 顶栏类，按实际状态收 */
-    if (listTouched && listOpen()) bypassClick($('btn-stage'));
-    if (drawerTouched && drawerOpen()) bypassClick($('btn-drawer'));
-    if (barTouched) document.body.classList.remove('nowbar-on');
-    drawerTouched = listTouched = barTouched = false;
-    marqPt = null;
-    marqDragged = false;
-    marqDone = false;
-    tagsBox.innerHTML = '';
-    if (restoreView && viewNow() !== restoreView) showView(restoreView);
-  }
-
-  function beginCoach(n) {
-    if (!entryView) entryView = viewNow();
-    drawerTouched = listTouched = barTouched = false;
-    bypass = false;
-    coaching = true;
-    step = Math.max(0, Math.min(STEPS.length - 1, n));
-    coach.hidden = false;
-    coach.classList.remove('is-on');
-    void coach.offsetWidth;
-    requestAnimationFrame(() => {
-      if (!coaching) return;
-      coach.classList.add('is-on');
-      /* 每秒补一次：顶栏类的 2.6s 收起计时 + 窗口/滚动后的位置 */
-      clearInterval(keepTimer);
-      keepTimer = setInterval(() => {
-        if (!coaching) return;
-        keepBar();
-        locate();
-      }, 1000);
-      goStep(step);
-    });
+    state.seen = true;
+    state.step = 3;
+    state.flow = 4;
+    writeState();
     paintSettingsRow();
+    closeOverlay(false);
   }
 
-  /* 用户点了真实按钮：不拦（真实逻辑照走），只推进状态机。
-     捕获跑在 app 的 toggle 监听之前，所以不等 click 本体，
-     等一拍看 DOM 是不是真变了再推进，避免和程序代点叠成两次。 */
-  function onDocClick(e) {
-    if (!coaching || bypass) return;
-    const t = e.target && e.target.closest ? e.target : null;
-    if (!t) return;
-    if (step === 0) {
-      if (t.closest('#hall-marq .marq__card')) {
-        later(200, () => { if (coaching && step === 0) { marqDone = true; goStep(1); } });
-        return;
-      }
+  function finishSetup(withLogin) {
+    if (!overlay) return;
+    if (!chosenPlats.length) {
+      goPage(1);
       return;
     }
-    if (step === 1) {
-      /* 来源选择器：点左上角平台长条就展开滚轮，点到即算学会入口 */
-      if (t.closest('#hall-plat-bar')) {
-        later(300, () => {
-          if (coaching && step === 1) goStep(2);
+    applySelections();
+    const needLogin = withLogin ? unloggedOnlineSelected() : [];
+    closeOverlay(false);
+
+    if (needLogin.length && window.LIZI_LOGIN_GUIDE && typeof window.LIZI_LOGIN_GUIDE.open === 'function') {
+      awaitingLogin = true;
+      setTimeout(() => {
+        if (!awaitingLogin) return;
+        const G = window.LIZI_LOGIN_GUIDE;
+        if (G.active) { try { G.close(); } catch { /* noop */ } }
+        const ok = G.open(true, needLogin, {
+          fromTour: true,
+          onDone: () => {
+            if (!awaitingLogin) return;
+            awaitingLogin = false;
+            enterChosenHome(true);
+          },
         });
-      }
+        if (ok === false && awaitingLogin) {
+          awaitingLogin = false;
+          enterChosenHome(false);
+        }
+      }, 260);
       return;
     }
-    if (step === 2) {
-      /* 点海报（不含里面自带的按钮/链接）→ 等 FLIP 切到播放页再推进 */
-      if (t.closest('#hall-hero') && !t.closest('a,button')) {
-        later(450, () => {
-          if (coaching && step === 2 && viewNow() === 'now') goStep(3);
-        });
-      }
-      return;
-    }
-    if (step === 3 && t.closest('#btn-drawer')) {
-      /* 用户自己点开的也算我们动过：中途退出时要负责收回去 */
-      drawerTouched = true;
-      later(120, () => {
-        if (!coaching || step !== 3) return;
-        if (drawerOpen()) goStep(4);
-      });
-      return;
-    }
-    if (step === 4 && t.closest('#btn-stage')) {
-      listTouched = true;
-      later(400, () => {
-        if (!coaching || step !== 4) return;
-        if (listOpen()) goStep(5);
-        else goStep(4);
-      });
-      return;
-    }
-    /* 形态列表：点任意一项/随机都真的进舞台。让舞台先露个面（1.2s），
-       再回大厅接最后一步「侧键」—— 不打完就走，也不把用户一直留在舞台里。 */
-    if (step === 5 && (t.closest('#drawer-stage-list .stage-item')
-      || t.closest('#drawer-stage-list .dstages__random'))) {
-      later(1200, () => {
-        if (!coaching || step !== 5) return;
-        leaveNow();
-        goStep(6);
-      });
-      return;
-    }
-    if (step === 6 && t.closest('.hall-sidekeys .srail__i')) { complete(true, true); return; }
-  }
-
-  /* 跑马带：用户真的横向拖过 40px，就算「挑过」。不用 is-drag 的
-     起停时序（类名松手就摘掉，来不及在轮询里看到）；自己记起点。 */
-  function marqDoneNow() {
-    if (!coaching || step !== 0 || marqDone) return;
-    marqDone = true;
-    goStep(1);
-  }
-
-  function onMarqDown(e) {
-    if (!coaching || step !== 0) return;
-    if (!e.target || !e.target.closest || !e.target.closest('#hall-marq')) return;
-    marqPt = { x: e.clientX };
-    marqDragged = false;
-    /* 立刻按拖动态（多留 DRAG_PAD）重画一次，并从这一下重新计时 */
-    lastHoleAt = 0;
-    queueLocate();
-  }
-
-  function onMarqMove(e) {
-    if (!marqPt || !coaching || step !== 0) return;
-    if (Math.abs(e.clientX - marqPt.x) > 40) marqDragged = true;
-    /* 孔要跟住容器：节流到最多每 120ms 重画一次，不跟每个 pointermove 跑 */
-    const now = performance.now();
-    if (now - lastHoleAt > 120) { lastHoleAt = now; queueLocate(); }
-  }
-
-  /* 松手才换步：拖动过程中就把聚光灯挪走会很跳。真正横向拖过 40px
-     的这一次手势按「挑过」处理（点卡片则走 click 分支）。
-     没形成拖动的手势（轻点）松手后把孔收回正常留白。 */
-  function onMarqUp() {
-    const dragged = marqDragged;
-    marqPt = null;
-    marqDragged = false;
-    if (dragged) marqDoneNow();
-    else if (coaching && step === 0) queueLocate();
+    setTimeout(() => enterChosenHome(false), 180);
   }
 
   /* --------------------------------------------------------------------------
-     设置页那行 / 打开
+     设置页那行 / 打开 / 首次自动弹出
      -------------------------------------------------------------------------- */
   function paintSettingsRow() {
     const val = document.getElementById('set-tour');
     if (!val) return;
-    if (!state.seen) val.textContent = '还没看过';
-    else if (state.step >= STAGE_COUNT) val.textContent = '已看过';
-    else {
-      const name = STAGE_NAMES[state.step] || '';
-      val.textContent = '上次走到「' + name + '」 · 第 ' + (state.step + 1) + ' / ' + STAGE_COUNT + ' 步';
+    if (!state.seen) {
+      val.textContent = '还没配置';
+      return;
     }
+    let immOn = false;
+    try { immOn = localStorage.getItem('lizi.home.immersive') === '1'; } catch { /* ignore */ }
+    val.textContent = immOn ? '已配置 · 沉浸面板（可重配）' : '已配置 · 经典大厅（可重配）';
   }
 
   function open() {
-    if (!root || overlay || coaching || awaitingLogin) return;
-
-    /* 完成页还留着（刚走完就点「重看」）：立即收掉，别和欢迎层叠着 */
-    clearTimeout(doneTimer);
-    doneTimer = 0;
-    if (doneEl) {
-      doneEl.classList.remove('is-on');
-      doneEl.hidden = true;
-    }
-
-    /* 登录引导正开着时又点「重看」：先收掉登录层，别叠两层 */
+    if (!root || overlay || awaitingLogin) return;
     if (window.LIZI_LOGIN_GUIDE && window.LIZI_LOGIN_GUIDE.active) {
       try { window.LIZI_LOGIN_GUIDE.close(); } catch { /* noop */ }
     }
-
-    /* 重新读一次：另一个窗口 / 标签页可能刚改过 */
     state = readState();
     entryView = viewNow();
-    chosen = [];
-    loginSucceeded = false;
-
-    /* 已经走到聚光灯阶段：直接从那一阶段接上，不再重放欢迎/选平台 */
-    const resume = state.seen && state.step > 0 && state.step < STAGE_COUNT
-      ? state.step : 0;
-    if (resume >= STAGE.MARQ) {
-      markSeen();
-      beginCoach(resume - STAGE.MARQ);
-      return;
-    }
+    readCurrentChoices();
 
     overlay = true;
     phase = 0;
     root.hidden = false;
     root.classList.remove('is-on', 'is-pick');
-    if (pageWelcome) {
-      pageWelcome.hidden = false;
-      pageWelcome.classList.remove('is-live');
-    }
-    if (pagePick) {
-      pagePick.hidden = true;
-      pagePick.classList.remove('is-live');
-    }
+    pages.forEach((p, idx) => {
+      if (!p) return;
+      p.hidden = idx !== 0;
+      p.classList.remove('is-live');
+      p.setAttribute('aria-hidden', idx === 0 ? 'false' : 'true');
+    });
     void root.offsetWidth;
     requestAnimationFrame(() => {
       if (!overlay) return;
       root.classList.add('is-on');
-      /* 上次停在选平台/登录：直接进选平台页；否则从头播欢迎动画 */
-      if (resume >= STAGE.PICK) showPickPage();
-      else showWelcome();
+      goPage(0);
     });
     paintSettingsRow();
   }
 
-  /* 首次启动自动弹一次：等大厅进入第一屏再开，避免和 WebGL 首帧抢时间。
-     10 秒还没等到（非大厅启动）也照开，不能因为视图不对就永远不弹。 */
   function maybeAutoStart() {
-    if (state.seen) return;
+    let force = false;
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('stage')) return;
+      force = sp.get('tour') === '1';
+    } catch { /* ignore */ }
+    if (state.seen && !force) return;
     let ticks = 0;
     const timer = setInterval(() => {
-      /* 登录引导正开着（手动重看 / 开场引导的登录段）：等它收尾再弹开场，
-         别用全屏层把人家正在扫的码盖掉。 */
       const G = window.LIZI_LOGIN_GUIDE;
       if (G && G.active) { ticks = 0; return; }
       ticks++;
-      const ready = document.body.dataset.view === 'hall';
-      if (!ready && ticks <= 40) return;
+      const v = viewNow();
+      const ready = v === 'hall' || v === 'stage';
+      if (!ready && ticks <= 36) return;
       clearInterval(timer);
       setTimeout(() => {
-        if (!state.seen && !overlay && !coaching && !awaitingLogin
-          && !(window.LIZI_LOGIN_GUIDE && window.LIZI_LOGIN_GUIDE.active)) open();
-      }, 700);
-    }, 250);
+        if ((!state.seen || force) && !overlay && !awaitingLogin
+          && !(window.LIZI_LOGIN_GUIDE && window.LIZI_LOGIN_GUIDE.active)) {
+          open();
+        }
+      }, 550);
+    }, 200);
   }
 
-  /* --------------------------------------------------------------------------
-     设备配置推荐（2026-11-21）
-     只在手机 / 触屏的欢迎页出现：读核心数 / 内存 / DPR / 屏幕分辨率给一条
-     渲染比例 + 帧率建议。点了「用推荐设置」才写全局画质（lizi.picture.v1），
-     不点完全不动，之后都能在 设置 → 画质 里改。
-     -------------------------------------------------------------------------- */
+  /* 设备配置推荐（触屏手机专属，保留原能力） */
   function paintDeviceCard() {
     deviceBox = document.getElementById('tour-device');
     deviceLine = document.getElementById('tour-device-line');
@@ -1078,9 +518,8 @@ const LIZI_TOUR = (() => {
     if (!deviceBox || !deviceLine || !deviceApply) return;
     let coarse = false;
     try { coarse = matchMedia('(pointer: coarse)').matches; } catch { coarse = false; }
-    if (!coarse && !window.__liziAndroid) return;   // 桌面不显示
-    /* 已经动过全局画质（设置里改过或点过推荐）就不再打扰 */
-    try { if (localStorage.getItem('lizi.picture.v1')) return; } catch { /* 隐私模式照常显示 */ }
+    if (!coarse && !window.__liziAndroid) return;
+    try { if (localStorage.getItem('lizi.picture.v1')) return; } catch { /* ignore */ }
     const P = window.LIZI_PICTURE;
     if (!P || typeof P.deviceProfile !== 'function') return;
     let prof = null;
@@ -1099,84 +538,102 @@ const LIZI_TOUR = (() => {
       + '。只在形态画面生效，之后可在设置 → 画质 里改。';
     deviceBox.hidden = false;
     deviceApply.addEventListener('click', () => {
-      try { P.applyGlobal({ scale: prof.rec.scale, fps: prof.rec.fps }); } catch { /* 忽略 */ }
+      try { P.applyGlobal({ scale: prof.rec.scale, fps: prof.rec.fps }); } catch { /* ignore */ }
       deviceApply.textContent = '已应用';
       deviceApply.disabled = true;
     }, { once: true });
   }
 
-  /* --------------------------------------------------------------------------
-     初始化
-     -------------------------------------------------------------------------- */
   function init() {
     root = document.getElementById('tour');
     if (!root) return;
-    pageWelcome = root.querySelector('[data-page="0"]');
-    pagePick = root.querySelector('[data-page="1"]');
+    pages = [
+      root.querySelector('[data-page="0"]'),
+      root.querySelector('[data-page="1"]'),
+      root.querySelector('[data-page="2"]'),
+    ];
     walkBtn = document.getElementById('tour-walk');
     directBtn = document.getElementById('tour-direct');
     pickList = document.getElementById('tour-plats');
-    loginBtn = document.getElementById('tour-login');
-    skipPlatsBtn = document.getElementById('tour-skip-plats');
-    coach = document.getElementById('coach');
-    if (!pageWelcome || !pagePick || !walkBtn || !directBtn || !pickList
-      || !loginBtn || !skipPlatsBtn || !coach) return;
-    shadeEls = Array.from(coach.querySelectorAll('.coach__shade'));
-    ring = document.getElementById('coach-ring');
-    cursorEl = document.getElementById('coach-cursor');
-    card = document.getElementById('coach-card');
-    ckStep = document.getElementById('coach-step');
-    ckTitle = document.getElementById('coach-title');
-    ckDesc = document.getElementById('coach-desc');
-    tagsBox = document.getElementById('coach-tags');
-    if (shadeEls.length !== 4 || !ring || !card || !ckStep || !tagsBox) return;
+    platsAllBtn = document.getElementById('tour-plats-all');
+    back0Btn = document.getElementById('tour-back-0');
+    nextUiBtn = document.getElementById('tour-next-ui');
+    uiCardsBox = document.getElementById('tour-ui-cards');
+    immSubBox = document.getElementById('tour-imm-sub');
+    immOptsBox = document.getElementById('tour-imm-opts');
+    summaryEl = document.getElementById('tour-summary');
+    back1Btn = document.getElementById('tour-back-1');
+    finishLoginBtn = document.getElementById('tour-finish-login');
+    finishBtn = document.getElementById('tour-finish');
 
-    /* 完成页：独立层，不在 #coach 里（teardown 会把 #coach 藏掉） */
-    doneEl = document.getElementById('tour-done');
-    doneBtn = document.getElementById('tour-done-go');
-    if (doneBtn) doneBtn.addEventListener('click', closeDone);
+    if (!pages[0] || !pages[1] || !pages[2]) return;
 
-    /* 欢迎页二选一：一个继续强制引导，一个直接收尾。没有第三个出口 */
-    walkBtn.addEventListener('click', showPickPage);
-    directBtn.addEventListener('click', enterDirect);
-    loginBtn.addEventListener('click', () => {
-      if (!loginBtn.disabled) beginLogin(chosen.slice());
-    });
-    /* 「先不登录，继续」：跳过登录分支，继续走后面的聚光灯 */
-    skipPlatsBtn.addEventListener('click', skipPlatforms);
-    pickList.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-id]');
-      if (!b || !pickList.contains(b)) return;
-      const id = b.dataset.id;
-      const i = chosen.indexOf(id);
-      if (i >= 0) chosen.splice(i, 1);
-      else chosen.push(id);
-      b.setAttribute('aria-pressed', i >= 0 ? 'false' : 'true');
-      syncLoginBtn();
-    });
+    if (walkBtn) walkBtn.addEventListener('click', () => goPage(1));
+    if (directBtn) directBtn.addEventListener('click', enterDirect);
+    if (back0Btn) back0Btn.addEventListener('click', () => goPage(0));
+    if (nextUiBtn) {
+      nextUiBtn.addEventListener('click', () => {
+        if (!nextUiBtn.disabled) goPage(2);
+      });
+    }
+    if (back1Btn) back1Btn.addEventListener('click', () => goPage(1));
+    if (finishBtn) finishBtn.addEventListener('click', () => finishSetup(false));
+    if (finishLoginBtn) finishLoginBtn.addEventListener('click', () => finishSetup(true));
 
-    document.addEventListener('click', onDocClick, true);
-    window.addEventListener('resize', queueLocate);
-    document.addEventListener('scroll', queueLocate, true);
+    if (platsAllBtn) {
+      platsAllBtn.addEventListener('click', () => {
+        if (chosenPlats.length >= PLAT_META.length) {
+          chosenPlats = ['netease', 'qq'];
+        } else {
+          chosenPlats = PLAT_META.map((p) => p.id);
+        }
+        buildPlateList();
+      });
+    }
 
-    /* 跑马带拖动判定：起点 / 横向位移 / 松手，全在捕获阶段，不干扰 app.js */
-    document.addEventListener('pointerdown', onMarqDown, true);
-    document.addEventListener('pointermove', onMarqMove, true);
-    document.addEventListener('pointerup', onMarqUp, true);
-    document.addEventListener('pointercancel', onMarqUp, true);
+    if (pickList) {
+      pickList.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-id]') : null;
+        if (!b || !pickList.contains(b)) return;
+        const id = b.dataset.id;
+        const i = chosenPlats.indexOf(id);
+        if (i >= 0) chosenPlats.splice(i, 1);
+        else chosenPlats.push(id);
+        b.setAttribute('aria-pressed', i >= 0 ? 'false' : 'true');
+        syncPlatStepBtns();
+      });
+    }
 
-    /* 点跑马带卡片、或播放器换了源，都算「挑过」 */
-    try {
-      if (typeof Player !== 'undefined' && Player && typeof Player.on === 'function') {
-        Player.on('source', () => {
-          if (coaching && step === 0) {
-            later(120, () => {
-              if (coaching && step === 0) { marqDone = true; goStep(1); }
-            });
-          }
-        });
+    if (uiCardsBox) {
+      uiCardsBox.addEventListener('click', (e) => {
+        const c = e.target && e.target.closest ? e.target.closest('[data-ui]') : null;
+        if (!c) return;
+        const u = c.getAttribute('data-ui');
+        if (u !== 'classic' && u !== 'immersive') return;
+        chosenUi = u;
+        syncUiStep();
+      });
+    }
+
+    if (immOptsBox) {
+      immOptsBox.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-imm-opt]') : null;
+        if (!b) return;
+        const m = b.getAttribute('data-imm-opt');
+        if (!m || !IMM_MODE_LABEL[m]) return;
+        chosenImmMode = m;
+        syncUiStep();
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (!overlay) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (phase > 0) goPage(phase - 1);
+        else enterDirect();
       }
-    } catch { /* Player 还没就绪：还有点击 / 拖动 / 队列兜底 */ }
+    });
 
     const row = document.getElementById('row-tour');
     if (row) row.addEventListener('click', () => open());
@@ -1191,23 +648,21 @@ const LIZI_TOUR = (() => {
 
   return {
     open,
-    /* 给登录引导用的关闭：聚光灯就中止并还原视图；全屏层就退出；
-       正等登录引导时由登录层自己收尾，这里不抢。 */
     close() {
-      if (coaching) { abort(); return; }
       if (awaitingLogin) {
         awaitingLogin = false;
         if (window.LIZI_LOGIN_GUIDE && window.LIZI_LOGIN_GUIDE.active) {
           try { window.LIZI_LOGIN_GUIDE.close(); } catch { /* noop */ }
         }
-        if (viewNow() !== entryView) showView(entryView);
         return;
       }
       if (!overlay) return;
-      markSeen();
+      state.seen = true;
+      writeState();
+      paintSettingsRow();
       closeOverlay(true);
     },
-    get running() { return overlay || awaitingLogin || coaching; },
+    get running() { return overlay || awaitingLogin; },
     get step() { return state.step; },
   };
 })();
@@ -1272,14 +727,16 @@ const LIZI_LOGIN_GUIDE = (() => {
   };
   /* 只有「确实登录着」才算。等待扫码（登录已在进行）也按已登录跳过引导；
      登录已失效 / 未登录 / 未连接 / 空文本一律算没登录。 */
+  const stateLogged = (id) => {
+    const t = stateText(id);
+    return !!t && t !== '未登录' && t !== '未连接' && t !== '登录已失效';
+  };
   const loggedIn = (p) => {
     /* 也可以直接传平台 id（onboard 的选平台行只拿得到 id） */
     if (typeof p === 'string') p = PLATFORMS.find((x) => x.id === p);
     if (!p) return false;
-    const t = stateText(p.state);
-    if (!t) return false;
-    if (t === '未登录' || t === '未连接' || t === '登录已失效') return false;
-    return true;
+    if (stateLogged(p.state)) return true;
+    return p.id === 'kugou' && stateLogged('kugou-lite-state');
   };
   /* 对外：至少有一家登录着（或大厅已在铺色态）。给开场引导判断
      「第 4、5 步有没有必要走」用。 */
@@ -1296,9 +753,13 @@ const LIZI_LOGIN_GUIDE = (() => {
   /* 扫码成功要更严格：QQ / 酷狗 / 汽水 / 波点会先显示「等待扫码」，
      不能把等待当成已登录；网易云登录后直接显示昵称，只排掉「未登录」。 */
   const loggedInStrict = (p) => {
-    const t = stateText(p.state);
-    if (!t) return false;
-    return p.id === 'netease' ? t !== '未登录' : t.startsWith('已登录');
+    const check = (id) => {
+      const t = stateText(id);
+      if (!t) return false;
+      return p.id === 'netease' ? t !== '未登录' : t.startsWith('已登录');
+    };
+    if (check(p.state)) return true;
+    return p.id === 'kugou' && check('kugou-lite-state');
   };
 
   function paintRows() {

@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIZI 桌面透明形态字幕</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+    font-family: "Geist", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :root {
+    --dl-opacity: 0.96;
+  }
+
+  .dl {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 14px;
+    border: 1.5px dashed transparent;
+    background: transparent;
+    overflow: hidden;
+    transition: border-color 160ms ease, background-color 160ms ease;
+    -webkit-app-region: drag;
+  }
+
+  body.is-full .dl {
+    border-radius: 0;
+    -webkit-app-region: no-drag;
+  }
+
+  /* 未锁定态悬停：极轻虚线边界提示拖动和缩放区域 */
+  body:not(.is-locked):not(.is-full) .dl:hover,
+  body:not(.is-locked):not(.is-full).is-hint .dl {
+    border-color: rgba(255, 255, 255, 0.30);
+    background: rgba(14, 16, 22, 0.14);
+  }
+
+  /* 锁定态：彻底透明无边界无控件，鼠标完全穿透到游戏和桌面 */
+  body.is-locked .dl {
+    border-color: transparent !important;
+    background: transparent !important;
+    -webkit-app-region: no-drag;
+  }
+  body.is-locked .dl__bar,
+  body.is-locked .dl__tip {
+    display: none !important;
+  }
+
+  /* 形态本体 iframe：100% 透明底，复用形态自带「只留歌词」抠底模式 */
+  .dl__frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent !important;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms ease;
+  }
+  .dl__frame.is-ready {
+    opacity: var(--dl-opacity);
+  }
+
+  /* 顶部悬浮控制条（仅未锁定且悬停 / 刚打开时显示） */
+  .dl__bar {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: calc(100vw - 20px);
+    padding: 4px 7px;
+    border-radius: 999px;
+    background: rgba(18, 20, 26, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+    -webkit-app-region: no-drag;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dl__bar::-webkit-scrollbar { display: none; }
+  body:not(.is-locked) .dl:hover .dl__bar,
+  body:not(.is-locked).is-hint .dl__bar,
+  body:not(.is-locked) .dl__bar:hover {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .dl__bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.80);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .dl__bar button:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+  }
+  .dl__bar button.is-on {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .dl__bar button.is-lock {
+    color: #ffd37a;
+  }
+  .dl__bar i {
+    flex: 0 0 1px;
+    width: 1px;
+    height: 12px;
+    background: rgba(255, 255, 255, 0.18);
+    margin: 0 3px;
+  }
+
+  .dl__tip {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(16, 18, 24, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.84);
+    font-size: 11.5px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  body:not(.is-locked).is-hint .dl__tip {
+    opacity: 1;
+  }
+</style>
+</head>
+<body class="is-hint">
+  <div class="dl" id="dl">
+    <iframe class="dl__frame" id="stage-frame" allowtransparency="true" frameborder="0" title="透明形态字幕"></iframe>
+    <div class="dl__bar" id="dl-bar" role="toolbar" aria-label="桌面形态字幕控制">
+      <button type="button" data-act="stage:519" data-stage="519">519 琉璃</button>
+      <button type="button" data-act="stage:663" data-stage="663">663 弹簧</button>
+      <button type="button" data-act="stage:672" data-stage="672">672 啵啵</button>
+      <button type="button" data-act="stage:679" data-stage="679">679 终端</button>
+      <button type="button" data-act="stage:681" data-stage="681">681 动能</button>
+      <i aria-hidden="true"></i>
+      <button type="button" data-act="fullscreen" id="dl-full" title="切换铺满整屏 / 自由窗口">铺满</button>
+      <button type="button" data-act="prev" title="上一首">上一首</button>
+      <button type="button" data-act="toggle" id="dl-play" title="播放 / 暂停">播放</button>
+      <button type="button" data-act="next" title="下一首">下一首</button>
+      <i aria-hidden="true"></i>
+      <button type="button" data-act="lock" class="is-lock" title="锁定后鼠标完全穿透（Alt+Shift+L 解锁）">锁定穿透</button>
+      <button type="button" data-act="close" title="关闭桌面形态字幕">关闭</button>
+    </div>
+    <div class="dl__tip" id="dl-tip">拖动可移位 · 边角可缩放 · 点「锁定穿透」后不挡游戏（Alt+Shift+L 解锁）</div>
+  </div>
+<script>
+(() => {
+  'use strict';
+  const api = window.__desktop && window.__desktop.desktopLyrics;
+  const frame = document.getElementById('stage-frame');
+  const barEl = document.getElementById('dl-bar');
+  const playBtn = document.getElementById('dl-play');
+  const fullBtn = document.getElementById('dl-full');
+
+  /* 1x1 全透明 PNG：触发形态自带的「自定义背景（只留歌词）」抠底分支，
+     同时把背景容器强制 transparent，零修改 public/stages/ 即可透明叠加在桌面与游戏上。 */
+  const TRANSPARENT_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=';
+
+  const STAGES = {
+    '519': {
+      url: 'stages/519-prism-euphoria.html',
+      cutout: [
+        ['bgSource', 'custom'],
+        ['bgImageKind', 'image'],
+        ['bgImage', TRANSPARENT_PNG],
+      ],
+      skipKeys: new Set(['bgSource', 'bgImage', 'bgImageKind', 'bgImageCrop', 'wallBkg']),
+    },
+    '663': {
+      url: 'stages/663-spring-verse.html',
+      cutout: [
+        ['customBg', true],
+        ['bgImgKind', 'image'],
+        ['bgImg', TRANSPARENT_PNG],
+      ],
+      skipKeys: new Set(['customBg', 'bgImg', 'bgImgKind', 'bgImgCrop', 'bg']),
+    },
+    '672': {
+      url: 'stages/672-bobo-pop.html',
+      cutout: [
+        ['customBg', true],
+        ['bgImgKind', 'image'],
+        ['bgImg', TRANSPARENT_PNG],
+      ],
+      skipKeys: new Set(['customBg', 'bgImg', 'bgImgKind', 'bgImgCrop']),
+    },
+    '679': {
+      url: 'stages/679-macro-cli-cinema.html',
+      cutout: [
+        ['bgImgKind', 'image'],
+        ['bgImg', TRANSPARENT_PNG],
+      ],
+      skipKeys: new Set(['bgImg', 'bgImgKind', 'bgImgCrop']),
+    },
+    '681': {
+      url: 'stages/681-star-kinetic.html',
+      cutout: [
+        ['bgImgKind', 'image'],
+        ['bgImg', TRANSPARENT_PNG],
+      ],
+      skipKeys: new Set(['bgImg', 'bgImgKind', 'bgImgCrop', 'bgMode']),
+    },
+  };
+
+  /* 透明抠底 CSS：只清背景底色和遮罩/压暗层，不动形态自带的字体、动效与投影 */
+  const CUTOUT_CSS = `
+    html, body {
+      background: transparent !important;
+      background-color: transparent !important;
+      background-image: none !important;
+    }
+    #bg, #flowbg, #customBg, #photoBg, #photoShade, #customBgMedia,
+    #cv3d, #scrim, #grain, #vignette, #hud, #fx, #meta, #boot, #empty,
+    #micro-matrix-layer, #film-grain-canvas, #tracking-canvas, #lens-canvas {
+      background: transparent !important;
+      background-color: transparent !important;
+      display: none !important;
+    }
+    #stage, #cinema-stage {
+      background: transparent !important;
+      background-color: transparent !important;
+    }
+    #stage::before, #cinema-stage::before {
+      display: none !important;
+      background: transparent !important;
+    }
+  `;
+
+  let currentStageId = '';
+  let currentCfg = { stageId: '519', opacity: 0.96, userSettings: null, playing: false };
+  let frameReady = false;
+  let lastInitMsg = null;
+  let lastTickMsg = null;
+  let hintTimer = 0;
+  let revealTimer = 0;
+
+  function flashHint(ms) {
+    clearTimeout(hintTimer);
+    document.body.classList.add('is-hint');
+    hintTimer = setTimeout(() => document.body.classList.remove('is-hint'), ms || 3800);
+  }
+  flashHint(4200);
+
+  function postToStage(type, payload) {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage({ __c100: 1, type, payload }, '*');
+    } catch { /* ignore */ }
+  }
+
+  function injectTransparentCss() {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc) return;
+      let st = doc.getElementById('lizi-doverlay-css');
+      if (!st) {
+        st = doc.createElement('style');
+        st.id = 'lizi-doverlay-css';
+        (doc.head || doc.documentElement).appendChild(st);
+      }
+      st.textContent = CUTOUT_CSS;
+    } catch { /* ignore */ }
+  }
+
+  function applyCutoutSettings(stageId, userSettings) {
+    const meta = STAGES[stageId];
+    if (!meta) return;
+    /* 先应用用户自己调过的形态参数（跳过背景键），再推透明抠底键 */
+    if (userSettings && typeof userSettings === 'object') {
+      for (const [k, v] of Object.entries(userSettings)) {
+        if (meta.skipKeys && meta.skipKeys.has(k)) continue;
+        postToStage('setting', { key: k, value: v });
+      }
+    }
+    for (const [k, v] of meta.cutout) {
+      postToStage('setting', { key: k, value: v });
+    }
+  }
+
+  function revealFrameSoon() {
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(() => {
+      injectTransparentCss();
+      frame.classList.add('is-ready');
+    }, 110);
+  }
+
+  function paintBar() {
+    if (barEl) {
+      barEl.querySelectorAll('button[data-stage]').forEach((b) => {
+        b.classList.toggle('is-on', b.getAttribute('data-stage') === currentStageId);
+      });
+    }
+    if (playBtn) playBtn.textContent = currentCfg.playing ? '暂停' : '播放';
+    if (fullBtn) fullBtn.textContent = document.body.classList.contains('is-full') ? '还原' : '铺满';
+  }
+
+  function loadStage(stageId) {
+    const id = STAGES[stageId] ? stageId : '519';
+    if (id === currentStageId && frame.getAttribute('src')) {
+      applyCutoutSettings(id, currentCfg.userSettings);
+      paintBar();
+      return;
+    }
+    currentStageId = id;
+    frameReady = false;
+    clearTimeout(revealTimer);
+    frame.classList.remove('is-ready');
+    frame.src = STAGES[id].url;
+    paintBar();
+  }
+
+  frame.addEventListener('load', () => {
+    injectTransparentCss();
+    applyCutoutSettings(currentStageId, currentCfg.userSettings);
+    /* 兜底：若形态未在 load 后另发 ready，也保证把 init/tick 补上并亮屏 */
+    setTimeout(() => {
+      if (!frameReady) {
+        frameReady = true;
+        injectTransparentCss();
+        applyCutoutSettings(currentStageId, currentCfg.userSettings);
+        if (lastInitMsg) postToStage('init', lastInitMsg.payload);
+        if (lastTickMsg) postToStage('tick', lastTickMsg.payload);
+        revealFrameSoon();
+      }
+    }, 240);
+  });
+
+  window.addEventListener('message', (e) => {
+    if (!frame || e.source !== frame.contentWindow) return;
+    const d = e.data;
+    if (!d || d.__c100 !== 1) return;
+    if (d.type === 'ready') {
+      if (frameReady) return;
+      frameReady = true;
+      injectTransparentCss();
+      applyCutoutSettings(currentStageId, currentCfg.userSettings);
+      if (lastInitMsg) postToStage('init', lastInitMsg.payload);
+      if (lastTickMsg) postToStage('tick', lastTickMsg.payload);
+      revealFrameSoon();
+    }
+  });
+
+  function applyState(st) {
+    if (!st) return;
+    if (typeof st.locked === 'boolean') document.body.classList.toggle('is-locked', st.locked);
+    if (typeof st.fullscreen === 'boolean') document.body.classList.toggle('is-full', st.fullscreen);
+    paintBar();
+  }
+
+  function applyConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    currentCfg = { ...currentCfg, ...cfg };
+    if (typeof cfg.locked === 'boolean') document.body.classList.toggle('is-locked', cfg.locked);
+    if (typeof cfg.fullscreen === 'boolean') document.body.classList.toggle('is-full', cfg.fullscreen);
+    if (Number.isFinite(cfg.opacity)) {
+      document.documentElement.style.setProperty('--dl-opacity', String(Math.max(0.3, Math.min(1, cfg.opacity))));
+    }
+    loadStage(cfg.stageId || '519');
+    paintBar();
+  }
+
+  function handleStageMsg(msg) {
+    if (!msg || typeof msg !== 'object' || !msg.type) return;
+    if (msg.type === 'init') lastInitMsg = msg;
+    else if (msg.type === 'tick') {
+      lastTickMsg = msg;
+      if (msg.payload && typeof msg.payload.playing === 'boolean' && currentCfg.playing !== msg.payload.playing) {
+        currentCfg.playing = msg.payload.playing;
+        paintBar();
+      }
+    }
+    if (frameReady) postToStage(msg.type, msg.payload);
+  }
+
+  if (barEl) {
+    barEl.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button[data-act]') : null;
+      if (!btn || !api) return;
+      const act = btn.getAttribute('data-act');
+      if (act && act.startsWith('stage:')) {
+        const sid = act.slice(6);
+        loadStage(sid);
+      }
+      api.action(act);
+    });
+  }
+
+  if (api) {
+    api.onState(applyState);
+    api.onConfig(applyConfig);
+    api.onStageMsg(handleStageMsg);
+    api.getState().then(applyState).catch(() => {});
+  }
+  /* 首次默认先挂 519，主窗口 config 到达后按用户选择切换 */
+  loadStage('519');
+})();
+</script>
+</body>
+</html>

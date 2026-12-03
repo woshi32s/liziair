@@ -27,7 +27,9 @@ const EqEngine = (() => {
 
   /* 7 段中心频率。简单模式下不可改；高级模式下可拖成任意值。 */
   const BANDS = [60, 150, 400, 1000, 2400, 6000, 12000];
-  const SIMPLE_Q = 1.1;             // 图形均衡器常用的 1.1：相邻段刚好叠一点，不糊
+  const SIMPLE_Q = 0.85;            // 音乐向柔和 Q 值（0.85），相邻段平滑过渡不发硬
+  const SIMPLE_TYPES = ['lowshelf', 'peaking', 'peaking', 'peaking', 'peaking', 'peaking', 'highshelf'];
+  const SMOOTH_TC = 0.028;          // 28ms 指数平滑时间常数，拖滑杆/切预设零咔哒声、不生硬
   const TYPES = ['peaking', 'lowshelf', 'highshelf', 'lowpass', 'highpass', 'notch'];
   const TYPE_LABEL = {
     peaking: 'Bell', lowshelf: 'Low Shelf', highshelf: 'High Shelf',
@@ -80,15 +82,15 @@ const EqEngine = (() => {
    * ------------------------------------------------------------------ */
   const PRESETS = [
     { id: 'flat', name: '平直', gains: [0, 0, 0, 0, 0, 0, 0], width: 1, haas: 0 },
-    { id: 'pop', name: '流行', gains: [1.5, 2.5, 1.0, -0.5, 1.5, 3.0, 2.0], width: 1.05, haas: 0 },
-    { id: 'vocal', name: '人声突出', gains: [-3.0, -1.5, 1.5, 4.0, 4.5, 2.0, -1.0], width: 1, haas: 0 },
-    { id: 'bass', name: '低音增强', gains: [9.5, 7.0, 3.0, -1.0, -2.0, -3.0, -3.5], width: 1, haas: 0 },
-    { id: 'edm', name: '电子', gains: [6.5, 4.0, -1.5, 1.0, 3.0, 5.5, 4.5], width: 1.15, haas: 0 },
-    { id: 'rock', name: '摇滚', gains: [4.5, 2.0, -1.5, 0.5, 2.5, 5.0, 4.0], width: 1.1, haas: 0 },
-    { id: 'classical', name: '古典', gains: [2.0, 1.0, -1.0, 0, 1.5, 2.0, -1.5], width: 1.2, haas: 0 },
-    { id: 'live', name: '沉浸现场', gains: [3.0, 2.0, 1.0, 1.5, 2.0, 2.5, 1.0], width: 1.45, haas: 8 },
-    { id: '3d', name: '3D 立体环绕', gains: [1.0, 0.5, 0, -1.0, 1.0, 1.5, 0.5], width: 1.9, haas: 12 },
-    { id: 'night', name: '夜间（等响度）', gains: [4.0, 2.5, 0.5, -1.0, -1.5, 0.5, 1.5], width: 1, haas: 0 },
+    { id: 'pop', name: '流行', gains: [1.8, 1.5, 0.4, -0.3, 1.0, 2.0, 1.6], width: 1.06, haas: 0 },
+    { id: 'vocal', name: '人声突出', gains: [-1.8, -0.8, 1.2, 2.8, 3.0, 1.4, -0.4], width: 0.98, haas: 0 },
+    { id: 'bass', name: '低音增强', gains: [5.2, 3.6, 1.2, -0.4, -0.5, 0.2, 0.6], width: 1, haas: 0 },
+    { id: 'edm', name: '电子', gains: [4.5, 2.4, -0.8, 0.4, 1.8, 3.2, 2.8], width: 1.14, haas: 0 },
+    { id: 'rock', name: '摇滚', gains: [3.2, 1.4, -0.8, 0.6, 2.0, 3.2, 2.2], width: 1.08, haas: 0 },
+    { id: 'classical', name: '古典', gains: [1.4, 0.6, -0.4, 0.2, 1.0, 1.6, 1.2], width: 1.16, haas: 0 },
+    { id: 'live', name: '沉浸现场', gains: [2.0, 1.2, 0.4, 0.8, 1.4, 1.8, 1.2], width: 1.28, haas: 3.5 },
+    { id: '3d', name: '3D 环绕', gains: [1.2, 0.6, 0, -0.5, 0.8, 1.4, 1.2], width: 1.48, haas: 5.5 },
+    { id: 'night', name: '夜间等响', gains: [3.0, 1.8, 0.2, -0.8, -1.0, 0.4, 1.2], width: 1, haas: 0 },
   ];
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -202,20 +204,24 @@ const EqEngine = (() => {
   function activeParams() {
     if (state.mode === 'advanced') return state.advanced.nodes;
     return state.simple.gains.map((g, i) => ({
-      freq: BANDS[i], gain: g, q: SIMPLE_Q, type: 'peaking', bypass: false,
+      freq: BANDS[i],
+      gain: g,
+      q: (i === 0 || i === 6) ? 0.7 : SIMPLE_Q,
+      type: SIMPLE_TYPES[i] || 'peaking',
+      bypass: false,
     }));
   }
 
-  /** 前级补偿：按这一组参数里最大的正增益反向压一点，避免 boost 完就削波。
-   *  0.7 而不是 1.0 是刻意的：EQ 的峰值很少落在同一频点上，压满会整体偏轻。 */
+  /** 前级补偿：后端有柔和安全限幅器兜底，前级只按最大正增益回压 0.45，
+   *  避免切「低音增强 / 电子」时整体音量骤降发闷。 */
   function preampDb() {
     const ps = activeParams();
     let max = 0;
     for (const p of ps) if (!p.bypass && p.gain > max) max = p.gain;
-    let db = -0.7 * max;
+    let db = -0.45 * max;
     const w = state.simple.width;
-    if (w > 1) db -= 1.0 * Math.log2(w);     // 侧信号拉宽会抬电平，顺手补掉
-    return clamp(db, -14, 0);
+    if (w > 1) db -= 0.7 * Math.log2(w);     // 侧信号拉宽略微补电平
+    return clamp(db, -10, 0);
   }
 
   /* ------------------------------------------------------------------ *
@@ -236,16 +242,41 @@ const EqEngine = (() => {
     }
   }
 
-  function writeFilter(f, p) {
+  function smoothParam(param, val, ctx) {
+    if (!param) return;
+    try {
+      if (ctx && typeof param.setTargetAtTime === 'function') {
+        const now = ctx.currentTime;
+        if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+        param.setTargetAtTime(val, now, SMOOTH_TC);
+      } else {
+        param.value = val;
+      }
+    } catch {
+      try { param.value = val; } catch { /* ignore */ }
+    }
+  }
+
+  function writeFilter(f, p, ctx) {
     if (!f) return;
     try {
       /* 旁通：不同类型的"零增益"语义不一样（Bell 的 gain=0 就是直通，
          Low Pass 的 gain 根本不参与运算）。所以旁通时把类型也一起收回 peaking，
          这样 getFrequencyResponse 给出的就是 1.0 的平线，和无声学旁通一致。 */
-      f.type = p.bypass ? 'peaking' : p.type;
-      f.frequency.value = clamp(p.freq, 20, 20000);
-      f.gain.value = p.bypass ? 0 : clamp(p.gain, -24, 24);
-      f.Q.value = clamp(p.q, 0.1, 24);
+      const nextType = p.bypass ? 'peaking' : p.type;
+      if (f.type !== nextType) f.type = nextType;
+      const freq = clamp(p.freq, 20, 20000);
+      const gain = p.bypass ? 0 : clamp(p.gain, -24, 24);
+      const q = clamp(p.q, 0.1, 24);
+      if (ctx) {
+        smoothParam(f.frequency, freq, ctx);
+        smoothParam(f.gain, gain, ctx);
+        smoothParam(f.Q, q, ctx);
+      } else {
+        f.frequency.value = freq;
+        f.gain.value = gain;
+        f.Q.value = q;
+      }
     } catch { /* 类型不支持就算了 */ }
   }
 
@@ -253,17 +284,18 @@ const EqEngine = (() => {
   function applyFilters() {
     const ps = activeParams();
     ensureProbe();
+    const ctx = graph ? graph.ctx : null;
     for (let i = 0; i < 7; i++) {
-      writeFilter(shadow[i], ps[i]);
-      if (nodes) writeFilter(nodes.filters[i], ps[i]);
+      writeFilter(shadow[i], ps[i], null);
+      if (nodes) writeFilter(nodes.filters[i], ps[i], ctx);
     }
     if (nodes) {
       const db = preampDb();
-      nodes.preamp.gain.value = Math.pow(10, db / 20);
+      smoothParam(nodes.preamp.gain, Math.pow(10, db / 20), ctx);
       const w = clamp(state.simple.width, 0.5, 2.5);
-      nodes.sideL.gain.value = w;
-      nodes.sideR.gain.value = -w;
-      nodes.delayR.delayTime.value = clamp(state.simple.haas, 0, 30) / 1000;
+      smoothParam(nodes.sideL.gain, w, ctx);
+      smoothParam(nodes.sideR.gain, -w, ctx);
+      smoothParam(nodes.delayR.delayTime, clamp(state.simple.haas, 0, 30) / 1000, ctx);
     }
     emit('change', snapshot());
   }
@@ -273,12 +305,23 @@ const EqEngine = (() => {
    * ------------------------------------------------------------------ */
   function build(ctx) {
     const preamp = ctx.createGain();
-    const filters = BANDS.map(() => {
+    /* 柔和防削波安全限幅：只在极端 boost 逼近 0dBFS 时轻托峰值，平时完全透明 */
+    let limiter = null;
+    try {
+      limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -1.5;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 4;
+      limiter.attack.value = 0.006;
+      limiter.release.value = 0.14;
+    } catch { limiter = null; }
+
+    const filters = BANDS.map((_, i) => {
       const f = ctx.createBiquadFilter();
-      f.type = 'peaking';
-      f.frequency.value = 1000;
+      f.type = SIMPLE_TYPES[i] || 'peaking';
+      f.frequency.value = BANDS[i];
       f.gain.value = 0;
-      f.Q.value = SIMPLE_Q;
+      f.Q.value = (i === 0 || i === 6) ? 0.7 : SIMPLE_Q;
       return f;
     });
     const split = ctx.createChannelSplitter(2);
@@ -306,11 +349,16 @@ const EqEngine = (() => {
     const delayR = ctx.createDelay(0.1);
     const merge = ctx.createChannelMerger(2);
 
-    /* 串联：f0 → f1 → … → f6 → preamp → 宽度矩阵。
+    /* 串联：f0 → f1 → … → f6 → preamp → (limiter) → 宽度矩阵。
        preamp 放在 7 段之后（"链条末尾"），这样它才是对整条 EQ 的总补偿。 */
     for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
     filters[filters.length - 1].connect(preamp);
-    preamp.connect(split);
+    if (limiter) {
+      preamp.connect(limiter);
+      limiter.connect(split);
+    } else {
+      preamp.connect(split);
+    }
     split.connect(gLm, 0); split.connect(gRm, 1);
     split.connect(gLs, 0); split.connect(gRs, 1);
     gLm.connect(mid); gRm.connect(mid);
@@ -321,7 +369,7 @@ const EqEngine = (() => {
     outL.connect(merge, 0, 0);
     outR.connect(delayR); delayR.connect(merge, 0, 1);
 
-    nodes = { preamp, filters, split, merge, delayR, sideL, sideR, outL, outR };
+    nodes = { preamp, limiter, filters, split, merge, delayR, sideL, sideR, outL, outR };
     return nodes;
   }
 
@@ -334,13 +382,16 @@ const EqEngine = (() => {
     try {
       if (state.on) {
         src.connect(nodes.filters[0]);
-        nodes.merge.disconnect();
+        try { nodes.merge.disconnect(); } catch { /* 首次还未连过 */ }
         nodes.merge.connect(analyser);
       } else {
-        nodes.merge.disconnect();
+        try { nodes.merge.disconnect(); } catch { /* 可能未连 */ }
         src.connect(analyser);
       }
-    } catch (e) { console.warn('[eq] 接线失败', e); }
+    } catch (e) {
+      console.warn('[eq] 接线失败，回退直通', e);
+      try { src.connect(analyser); } catch { /* ignore */ }
+    }
     applyFilters();
     emit('graph', { on: state.on });
   }
@@ -425,6 +476,7 @@ const EqEngine = (() => {
        player.js 里那一行 `API.songUrl(track.id)` 自动就带上当前音质。 */
     window.LIZI_QUALITY = id;
     save();
+    try { if (window.Player && typeof window.Player.invalidatePreload === 'function') window.Player.invalidatePreload(); } catch { /* ignore */ }
     emit('quality', { source: 'netease', id });
   }
 
@@ -457,20 +509,24 @@ const EqEngine = (() => {
     if (!p || !p.tiers.some((t) => t.id === id)) return;
     state.qualityBySource[src] = id;
     save();
+    try { if (window.Player && typeof window.Player.invalidatePreload === 'function') window.Player.invalidatePreload(); } catch { /* ignore */ }
     emit('quality', { source: src, id });
   }
 
   /** 上游真实返回值。UI 必须如实显示，不许把"请求了无损"当成"拿到了无损"。 */
   function setActual(item) {
     actual = item ? {
+      source: item.source || 'netease',
       level: item.level || null,
+      requested: item.requested || null,
+      degraded: !!item.degraded,
       br: item.br || 0,
       size: item.size || 0,
       fee: item.fee == null ? null : item.fee,
       type: item.type || null,
       code: item.code == null ? null : item.code,
       url: !!item.url,
-      trial: !!item.freeTrialInfo,
+      trial: !!(item.trial || item.freeTrialInfo),
     } : null;
     emit('actual', actual);
   }

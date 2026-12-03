@@ -1,0 +1,481 @@
+/* ==========================================================================
+   sleep-timer.css —— 定时播放（Bencho Time Scrubber 滚轮标尺风格）
+   --------------------------------------------------------------------------
+   纯瑞士黑白仪器美学 + #e5484d 居中红针：
+     - 浅色卡片态（设置页 #set-sec-timer）
+     - 深色浮层态（悬浮播放条 #imm-play-timer 弹出卡片）
+   ========================================================================== */
+
+.stimer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 0 4px;
+}
+
+/* 顶部模式切换 + 运行态横幅 */
+.stimer__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.stimer__modes {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(23, 23, 26, 0.06);
+  border: 1px solid rgba(23, 23, 26, 0.07);
+}
+.stimer__mode {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-3, #6b6e76);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.stimer__mode:hover {
+  color: var(--ink, #17171a);
+}
+.stimer__mode.is-on {
+  background: #fff;
+  color: var(--ink, #17171a);
+  box-shadow: 0 1px 2px rgba(23, 23, 26, 0.08);
+}
+
+.stimer__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(23, 23, 26, 0.06);
+  color: var(--ink-2, #3a3d45);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.stimer__live[hidden] {
+  display: none;
+}
+.stimer__live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e5484d;
+  flex: none;
+  animation: stimer-pulse 1.8s ease-in-out infinite;
+}
+@keyframes stimer-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.82); }
+}
+
+/* ══ Bencho Time Scrubber 核心表盘 ══════════════════════════════════════ */
+.stimer__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 18px 18px;
+  border-radius: 16px;
+  background: #f5f5f7;
+  border: 1px solid rgba(23, 23, 26, 0.08);
+}
+
+.tms {
+  width: min(100%, 340px);
+  padding: 14px 12px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #17171a;
+  box-shadow: 0 1px 2px rgba(23, 23, 26, 0.05), 0 0 0 1px rgba(23, 23, 26, 0.07);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tms-read {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tms-time {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滚轮数字：1.5em 窗口 + 上下柔和淡出，绝不生硬裁切 */
+.tms-col {
+  display: inline-block;
+  height: 1.5em;
+  margin: -0.25em 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+
+.tms-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform 220ms cubic-bezier(0.24, 1.34, 0.38, 1);
+}
+
+.tms-strip > span {
+  height: 1.5em;
+  line-height: 1.5em;
+  text-align: center;
+}
+
+.tms-strip[data-flip="a"] { animation: tms-blur-a 260ms ease-out; }
+.tms-strip[data-flip="b"] { animation: tms-blur-b 260ms ease-out; }
+
+@keyframes tms-blur-a { from { filter: blur(2px); } to { filter: blur(0); } }
+@keyframes tms-blur-b { from { filter: blur(2px); } to { filter: blur(0); } }
+
+.tms-colon {
+  padding: 0 0.03em;
+  opacity: 0.72;
+}
+
+.tms-mer {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(23, 23, 26, 0.52);
+  letter-spacing: 0.01em;
+}
+
+.tms-sub {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(23, 23, 26, 0.54);
+  font-variant-numeric: tabular-nums;
+  min-height: 16px;
+}
+
+/* 横向轮面标尺：两端渐隐，模拟柱面滚轮透视 */
+.tms-ruler {
+  position: relative;
+  height: 60px;
+  margin-top: 12px;
+  cursor: grab;
+  touch-action: pan-y;
+  outline: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+}
+.tms-ruler:active {
+  cursor: grabbing;
+}
+.tms-ruler:focus-visible {
+  box-shadow: inset 0 0 0 2px #17171a;
+  border-radius: 10px;
+}
+
+.tms-track {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+}
+
+.tms-tick {
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: 50% 0;
+}
+.tms-tick[data-kind="quarter"] { height: 17px; }
+.tms-tick[data-kind="hour"] { height: 25px; }
+
+.tms-hour {
+  position: absolute;
+  left: 0;
+  top: 39px;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: rgba(23, 23, 26, 0.52);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 居中红色指示针（Swiss Braun 仪器语言） */
+.tms-mark {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 3px;
+  height: 32px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #e5484d;
+  pointer-events: none;
+}
+
+/* 快捷预设胶囊 */
+.stimer__presets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.stimer__chip {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(23, 23, 26, 0.12);
+  background: #fff;
+  color: #3a3d45;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.stimer__chip:hover {
+  border-color: #17171a;
+  color: #17171a;
+}
+.stimer__chip.is-on {
+  background: #17171a;
+  border-color: #17171a;
+  color: #fff;
+}
+
+/* 操作主按钮组 */
+.stimer__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+}
+.stimer__btn {
+  flex: 1;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(23, 23, 26, 0.14);
+  background: #fff;
+  color: #17171a;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+.stimer__btn:active { transform: scale(0.985); }
+.stimer__btn--primary {
+  background: #17171a;
+  border-color: #17171a;
+  color: #fff;
+}
+.stimer__btn--primary:hover {
+  background: #2b2c31;
+}
+.stimer__btn--cancel {
+  flex: 0 0 auto;
+  color: #c93238;
+  border-color: rgba(229, 72, 77, 0.28);
+}
+.stimer__btn--cancel:hover {
+  background: rgba(229, 72, 77, 0.08);
+  border-color: rgba(229, 72, 77, 0.5);
+}
+.stimer__btn[hidden] {
+  display: none;
+}
+
+.stimer__opts {
+  display: flex;
+  flex-direction: column;
+}
+.stimer__opts[hidden] {
+  display: none;
+}
+
+/* ══ 悬浮播放条快捷时钟入口 & 深色浮层卡片 ═══════════════════════════════ */
+#imm-play-timer {
+  position: relative;
+}
+#imm-play-timer.is-active {
+  color: #fff;
+}
+#imm-play-timer.is-active::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #e5484d;
+  pointer-events: none;
+}
+
+.stimer-pop {
+  position: fixed;
+  z-index: 62;
+  width: min(356px, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(20, 20, 23, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
+  color: #f4f4f6;
+  animation: stimer-pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.stimer-pop[hidden] {
+  display: none;
+}
+@keyframes stimer-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.stimer-pop__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.stimer-pop__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #fff;
+}
+.stimer-pop__x {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.stimer-pop__x:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.stimer-pop__x svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 深色主题覆写 */
+.stimer--dark .stimer__modes {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.stimer--dark .stimer__mode {
+  color: rgba(255, 255, 255, 0.56);
+}
+.stimer--dark .stimer__mode:hover {
+  color: #fff;
+}
+.stimer--dark .stimer__mode.is-on {
+  background: #fff;
+  color: #141417;
+  box-shadow: none;
+}
+.stimer--dark .stimer__live {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+}
+.stimer--dark .stimer__stage {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+  padding: 14px 12px 14px;
+}
+.stimer--dark .tms {
+  background: #1c1c20;
+  color: #f5f5f7;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+.stimer--dark .tms-mer,
+.stimer--dark .tms-sub,
+.stimer--dark .tms-hour {
+  color: rgba(255, 255, 255, 0.52);
+}
+.stimer--dark .tms-ruler:focus-visible {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.stimer--dark .stimer__chip {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.78);
+}
+.stimer--dark .stimer__chip:hover {
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #fff;
+}
+.stimer--dark .stimer__chip.is-on {
+  background: #fff;
+  border-color: #fff;
+  color: #141417;
+}
+.stimer--dark .stimer__btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.stimer--dark .stimer__btn--primary {
+  background: #fff;
+  border-color: #fff;
+  color: #141417;
+}
+.stimer--dark .stimer__btn--primary:hover {
+  background: #e9e9ee;
+}
+.stimer--dark .stimer__btn--cancel {
+  color: #ff7a7f;
+  border-color: rgba(229, 72, 77, 0.36);
+}
+.stimer--dark .stimer__check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 2px 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.74);
+  cursor: pointer;
+}
+.stimer--dark .stimer__check input {
+  accent-color: #fff;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tms-strip,
+  .stimer__live-dot,
+  .stimer-pop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

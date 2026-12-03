@@ -34,11 +34,15 @@ body.is-desktop .win-controls { z-index: 900; }
 .win-controls .win-close:hover { background: oklch(62% 0.22 12); color: oklch(100% 0 0); }
 .win-controls svg { width: 16px; height: 16px; stroke-width: 1.6; }
 
-/* 最大化 / 还原：两个图标都常驻 DOM，靠 #win-max.is-max 切换
-   （状态由主进程推的 win:state 决定，页面不猜；见 app.js） */
-.win-controls #win-max .ico-restore { display: none; }
-.win-controls #win-max.is-max .ico-max { display: none; }
-.win-controls #win-max.is-max .ico-restore { display: block; }
+/* 全屏 / 最大化按钮四态图标：
+   - 默认真全屏模式（#win-max.is-fs-mode）：未全屏显示四角展开，已全屏（.is-fs）显示四角收起
+   - 窗口最大化模式（无 .is-fs-mode）：未最大化显示单框，已最大化（.is-max）显示叠框
+   （状态均由主进程 win:state 推送，页面不猜；见 app.js） */
+.win-controls #win-max svg { display: none; }
+.win-controls #win-max:not(.is-fs-mode):not(.is-max) .ico-max { display: block; }
+.win-controls #win-max:not(.is-fs-mode).is-max .ico-restore { display: block; }
+.win-controls #win-max.is-fs-mode:not(.is-fs) .ico-fs-enter { display: block; }
+.win-controls #win-max.is-fs-mode.is-fs .ico-fs-exit { display: block; }
 
 /* 键盘焦点：三键是原生 <button>，Tab 能到；给一圈 1px 细线（不重设计，只补可见性） */
 .win-controls button:focus { outline: none; }

@@ -29,6 +29,8 @@
      只给竖屏（≤560）用；横屏走桌面那套面包屑根段 + 上下三角，由 glide-select.js
      在宽屏时自己 hidden 掉，两套不会同时出现。 -->
 <link rel="stylesheet" href="/m/glide-select.css">
+<!-- 轻量错误日志收集（尽早挂载，自动脱敏，供设置页一键复制报告） -->
+<script src="logger.js"></script>
 <script id="lizi-android-touch">
 (function () {
   var ua = navigator.userAgent || '';
@@ -53,6 +55,18 @@
     }
     if (window.LIZI_LOGIN_GUIDE && window.LIZI_LOGIN_GUIDE.active) {
       try { window.LIZI_LOGIN_GUIDE.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_VIDEO_EXPORT && typeof window.LIZI_VIDEO_EXPORT.isOpen === 'function' && window.LIZI_VIDEO_EXPORT.isOpen()) {
+      try { window.LIZI_VIDEO_EXPORT.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_RING_ESCAPE && typeof window.LIZI_RING_ESCAPE.isOpen === 'function' && window.LIZI_RING_ESCAPE.isOpen()) {
+      try { window.LIZI_RING_ESCAPE.close(); } catch (e) {}
+      return true;
+    }
+    if (document.body.classList.contains('studio-open') && window.LIZI_STUDIO && typeof window.LIZI_STUDIO.close === 'function') {
+      try { window.LIZI_STUDIO.close(); } catch (e) {}
       return true;
     }
     var drawer = document.getElementById('drawer');
@@ -260,6 +274,15 @@
       <button class="tbtn tbtn--icon" id="btn-settings" aria-label="设置">
         <svg class="ico ico-set" aria-hidden="true"><use href="#i-settings"/></svg>
         <svg class="ico ico-back" aria-hidden="true"><use href="#i-back"/></svg>
+      </button>
+
+      <button class="tbtn tbtn--icon tbtn--more" id="btn-more" type="button" title="更多" aria-label="更多">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="6.5" height="6.5" rx="2"/>
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/>
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/>
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>
+        </svg>
       </button>
 
       <div class="search" id="search-wrap">
@@ -832,11 +855,10 @@
 <main class="view view--tools" id="view-tools">
   <div class="toolpage">
     <header class="toolpage__head">
-      <span class="toolpage__eyebrow">TOOLS</span>
-      <h1 class="toolpage__title">工具箱</h1>
-      <p class="toolpage__sub">小工具都在这里。</p>
+      <h1 class="toolpage__title">更多</h1>
+      <div class="toolpage__stats" id="tools-stats" aria-live="polite"></div>
     </header>
-    <div class="toolpage__grid" id="tools-grid"></div>
+    <div class="toolpage__bench" id="tools-grid"></div>
   </div>
 </main>
 
@@ -907,6 +929,10 @@
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h4M12 12h8M4 17h7M15 17h5"/><circle cx="15" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></svg>
           <span class="setnav__label">音效</span>
         </button>
+        <button class="setnav__item" type="button" data-sec="set-sec-timer">
+          <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.2V13l2.6 1.8M9.5 3.5h5"/></svg>
+          <span class="setnav__label">定时播放</span>
+        </button>
         <button class="setnav__item" type="button" data-sec="set-sec-nowlayout">
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M10 9.5V19.5"/></svg>
           <span class="setnav__label">播放页</span>
@@ -944,30 +970,42 @@
              其实七家都是登录态，平铺成一列才比得出来谁登了谁没登。 -->
         <section class="setpage__sec setcard setcard--wide" id="set-sec-account" aria-labelledby="setpage-h-account">
           <h2 class="setpage__h" id="setpage-h-account">平台账号</h2>
-      <p class="setpage__note">七家平台平级，登录方式各不相同，限制都写在自己那一行里。</p>
-      <!-- 网易云：头像 / 昵称 / 登录态由 app.js 的 paintAccount 画（只读 profile，不碰登录逻辑）。
-           扫码 / Cookie 两种登录都在同一个弹窗里，行下的链接只是入口。 -->
+      <p class="setpage__note">各平台独立登录，凭据仅保存在本机。</p>
+      <!-- 网易云：与下面各家统一为「品牌图标位 + 两行文字 + 状态/VIP 徽标 + 行内展开登录面板」 -->
       <div class="setpage__row setpage__row--src setpage__row--netease" data-src-row="netease">
         <span class="setpage__src-chip" aria-hidden="true"></span>
         <span class="setpage__src-avatar">
           <img class="setpage__avatar" id="set-account-avatar" alt="" hidden>
           <span class="setpage__avatar setpage__avatar--ph" id="set-account-ph" aria-hidden="true">
-            <svg class="ico"><use href="#i-user"/></svg>
+            <img class="setpage__src-mark" src="assets/platforms/netease.svg" alt="">
           </span>
         </span>
         <span class="setpage__label-group">
           <span class="setpage__label">网易云音乐</span>
-          <span class="setpage__hint" id="set-account-sub">登录后可同步歌单与收藏</span>
+          <span class="src-limit setpage__hint" id="set-account-sub">扫码或粘贴 Cookie 登录</span>
         </span>
-        <span class="setpage__val" id="set-account">未登录</span>
+        <span class="setpage__val" id="set-account">未连接</span>
         <button class="setpage__act" id="set-account-login" type="button">登录</button>
         <button class="setpage__act" id="set-account-logout" type="button" hidden>退出</button>
       </div>
-      <!-- 行尾的「登录」就是扫码入口；这里只留一个备选：粘贴 MUSIC_U Cookie，别让一行里出现
-           多个看起来一样的登录按钮。它指向同一个登录弹窗（#row-cookie 会把焦点
-           落到 Cookie 输入框），不另写一套表单。登录后整块收起（paintAccount）。 -->
-      <div class="setpage__links">
-        <button class="setpage__link" id="row-cookie" type="button">粘贴 MUSIC_U Cookie</button>
+      <div class="qq-qr ne-qr" id="ne-qr" hidden>
+        <div class="qq-qr__ch" id="ne-qr-ch" role="group" aria-label="网易云登录方式">
+          <button data-ne-mode="qr" class="is-on" type="button">扫码登录</button>
+          <button data-ne-mode="cookie" type="button">粘贴 Cookie</button>
+        </div>
+        <div class="ne-qr__pane" id="ne-qr-scan">
+          <div class="qq-qr__box" id="ne-qr-box"></div>
+          <p class="qq-qr__status" id="ne-qr-status">请用网易云音乐 App 扫码</p>
+        </div>
+        <div class="ne-qr__pane ne-qr__pane--cookie" id="ne-qr-cookie" hidden>
+          <textarea class="ne-qr__ta" id="ne-cookie-input" rows="3" spellcheck="false"
+                    placeholder="粘贴 MUSIC_U=… 或浏览器复制的整段网易云 Cookie"></textarea>
+          <div class="ne-qr__cacts">
+            <span class="qq-qr__status" id="ne-cookie-msg"></span>
+            <button class="setpage__act setpage__act--primary" id="ne-cookie-submit" type="button">登录</button>
+          </div>
+        </div>
+        <p class="qq-qr__note" id="ne-qr-note">仅保存在本机，用于同步你的歌单、收藏与音质权限</p>
       </div>
 
       <!-- 音源：网易云之外的六家。扫码区默认收起，点「登录」才出现二维码（168px 见方，能直接扫）。
@@ -1008,23 +1046,21 @@
         </span>
         <span class="setpage__label-group">
           <span class="setpage__label">酷狗音乐</span>
-          <span class="src-limit setpage__hint">普通版 / 概念版 · 登录时各扫一次</span>
+          <span class="src-limit setpage__hint">普通版 · 播放需登录 · 第三方协议</span>
         </span>
         <span class="setpage__val" id="kugou-state">未连接</span>
         <button class="setpage__act" id="kugou-login" type="button">登录</button>
         <button class="setpage__act" id="kugou-logout" type="button" hidden>退出</button>
       </div>
-      <!-- 概念版不再单独占一行（2026-11-21 用户要求）：点上面的「登录」，
-           二维码面板里用「酷狗音乐 / 酷狗概念版」两个页签选版本。
-           这一行只留作逻辑占位（hidden），/status 仍然按两侧分别算。 -->
-      <div class="setpage__row setpage__row--src" data-src-row="kugou-lite" hidden>
+      <!-- 普通版与概念版分设两个独立登录块，各自保存登录态；主页仍只展示一个「酷狗」。 -->
+      <div class="setpage__row setpage__row--src" data-src-row="kugou-lite">
         <span class="setpage__src-chip" aria-hidden="true"></span>
         <span class="setpage__src-avatar" aria-hidden="true">
           <img class="setpage__src-mark" src="assets/platforms/kugou-mark.svg" alt="">
         </span>
         <span class="setpage__label-group">
           <span class="setpage__label">酷狗概念版</span>
-          <span class="src-limit setpage__hint">同一酷狗账号 · 单独扫码 · 按账号 VIP 选路</span>
+          <span class="src-limit setpage__hint">概念版 · 独立扫码登录 · 主页仅展示一个酷狗</span>
         </span>
         <span class="setpage__val" id="kugou-lite-state">未连接</span>
         <button class="setpage__act" id="kugou-lite-login" type="button">登录</button>
@@ -1083,7 +1119,7 @@
         </span>
         <span class="setpage__label-group">
           <span class="setpage__label">自定义音源</span>
-          <span class="setpage__hint">导入本地音频与歌词；显示在大厅和手机导航里</span>
+          <span class="setpage__hint">导入本地音频即可播放（封面、歌词均为可选）</span>
         </span>
         <button class="setpage__switch" type="button" role="switch"
                 aria-checked="false" aria-label="显示自定义音源"
@@ -1108,18 +1144,111 @@
                 </svg>
               </span>
               <span class="local-folder__txt">
-                <span class="local-folder__title">把文件拖到这里，或点击选择</span>
-                <span class="local-folder__sub">音频、歌词、封面图片可以一次混着导入，按扩展名自动分流</span>
-                <span class="local-folder__exts" aria-hidden="true">MP3 FLAC WAV M4A OGG AAC OPUS · LRC YRC TXT · JPG PNG WEBP</span>
+                <span class="local-folder__title">选择音频文件，或拖到这里</span>
+                <span class="local-folder__sub">只选音频即可直接播放；封面与歌词均为可选（同名文件可一并自动配对）</span>
+                <span class="local-folder__exts" aria-hidden="true">MP3 FLAC WAV M4A OGG AAC OPUS · 可选 LRC YRC / JPG PNG WEBP</span>
               </span>
             </span>
             <span class="local-folder__busy" id="local-drop-busy" hidden aria-hidden="true"><i></i></span>
           </div>
           <div class="local-status" id="local-status" aria-live="polite"></div>
         </div>
+        <!-- 管理本地音乐入口（2026-11-24 修复清单 #4）：带扫描按钮的 #view-local
+             整页以前没有任何正常入口 —— 它只认 lizi:open-local 事件，而派发这个
+             事件的函数没有调用方。这里补一个按钮，点击直接派发同一个事件，
+             复用 app.js 已有的监听（Pages.openLocal → pages/local.js），app.js 不动。
+             按钮/说明都复用本地音乐页的 .lc-acts / .lc-btn / .lc-tip，不另造样式。 -->
+        <div class="lc-acts">
+          <button class="lc-btn lc-btn--ghost" id="local-manage-open" type="button"
+                  data-lizi-open-local>管理本地音乐</button>
+        </div>
+        <p class="lc-tip" id="local-manage-tip">
+          「从手机导入（扫描系统媒体库）」走 Android 系统媒体库（MediaStore）：
+          只收系统标记为音乐的音频、时长 ≥45 秒、最多 500 条，排除铃声 / 通知 / 闹钟 / Android 目录，
+          不是扫遍整个文件系统。扫描只记录路径，不复制文件；桌面版没有这个扫描桥，只有「导入文件」。
+        </p>
         <p class="setpage__note" id="local-state" hidden></p>
         <div id="local-list"></div>
-        <p class="setpage__note">文件只存在本机（浏览器存储），不上传服务器；清应用数据或换设备后要重新导入。</p>
+        <p class="setpage__note">按需引用模式：只保存文件索引，播放时按需读取原文件，绝不把音频复制进应用存储或常驻内存；移除条目不会删除原文件。</p>
+      </div>
+
+      <!-- 自定义 API 音源（2026-11-25）：用户自接第三方 / 自建 HTTP 音乐 API -->
+      <div class="setpage__row setpage__row--switch" id="capi-row">
+        <span class="setpage__src-chip" style="--src-chip:#2E436E" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 1 0-7.07-7.07L10.7 5.23"/>
+            <path d="M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 1 0 7.07 7.07l1.41-1.41"/>
+          </svg>
+        </span>
+        <span class="setpage__label-group">
+          <span class="setpage__label">自定义 API 音源</span>
+          <span class="setpage__hint" id="capi-summary">接入自建或第三方 HTTP 音乐接口，加入搜索与播放</span>
+        </span>
+        <button class="setpage__act" id="capi-toggle-cfg" type="button">配置</button>
+        <button class="setpage__switch" type="button" role="switch"
+                aria-checked="false" aria-label="启用自定义 API 音源" id="capi-on">
+          <span class="setpage__switch-knob" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="capi-box" id="capi-box" hidden>
+        <div class="capi-field">
+          <label class="capi-label" for="capi-name">显示名称</label>
+          <input class="capi-input" id="capi-name" type="text" maxlength="24" placeholder="例如：自建音源 / 我的 API" autocomplete="off">
+        </div>
+        <div class="capi-field">
+          <span class="capi-label">接口协议</span>
+          <div class="setpage__seg capi-seg" id="capi-preset" role="radiogroup" aria-label="自定义音源协议">
+            <button type="button" data-capi-preset="standard" role="radio" aria-checked="true" class="is-on">标准 JSON</button>
+            <button type="button" data-capi-preset="netease" role="radio" aria-checked="false">网易云 API</button>
+            <button type="button" data-capi-preset="meting" role="radio" aria-checked="false">Meting / GD</button>
+            <button type="button" data-capi-preset="custom" role="radio" aria-checked="false">自定义模板</button>
+          </div>
+          <p class="capi-help" id="capi-preset-help">请求 {Base}/search、/url、/lyric，自动兼容常见 JSON 返回格式。</p>
+        </div>
+        <div class="capi-field" id="capi-base-wrap">
+          <label class="capi-label" for="capi-base">接口地址（Base URL）</label>
+          <input class="capi-input" id="capi-base" type="url" placeholder="https://your-music-api.example.com" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="capi-field" id="capi-msrc-wrap" hidden>
+          <span class="capi-label">Meting / GD 子源</span>
+          <div class="setpage__seg capi-seg" id="capi-msrc" role="radiogroup" aria-label="Meting 子源">
+            <button type="button" data-capi-msrc="netease" role="radio" aria-checked="true" class="is-on">网易云</button>
+            <button type="button" data-capi-msrc="tencent" role="radio" aria-checked="false">QQ</button>
+            <button type="button" data-capi-msrc="kugou" role="radio" aria-checked="false">酷狗</button>
+            <button type="button" data-capi-msrc="kuwo" role="radio" aria-checked="false">酷我</button>
+          </div>
+        </div>
+        <div class="capi-tpls" id="capi-tpls" hidden>
+          <div class="capi-field">
+            <label class="capi-label" for="capi-search-tpl">搜索接口模板</label>
+            <input class="capi-input" id="capi-search-tpl" type="url" placeholder="https://api.example.com/search?q={q}&limit={limit}" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="capi-field">
+            <label class="capi-label" for="capi-url-tpl">取链接口模板</label>
+            <input class="capi-input" id="capi-url-tpl" type="url" placeholder="https://api.example.com/url?id={id}&quality={quality}&br={br}" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="capi-field">
+            <label class="capi-label" for="capi-lyric-tpl">歌词接口模板（可选）</label>
+            <input class="capi-input" id="capi-lyric-tpl" type="url" placeholder="https://api.example.com/lyric?id={id}&name={name}&artist={artist}" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="capi-help">可用变量：{q} {limit} {id} {name} {artist} {quality} {br} {level}</p>
+        </div>
+        <div class="capi-field">
+          <label class="capi-label" for="capi-auth">鉴权请求头 / API Key（可选）</label>
+          <input class="capi-input" id="capi-auth" type="password" placeholder="例如：Bearer sk-xxx 或 X-API-Key: xxx" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="capi-foot">
+          <label class="capi-chk">
+            <input type="checkbox" id="capi-proxy" checked>
+            <span>音频走本机代理（解决跨域与防盗链）</span>
+          </label>
+          <div class="capi-acts">
+            <button class="setpage__act" id="capi-test" type="button">测试连接</button>
+            <button class="setpage__act capi-save" id="capi-save" type="button">保存</button>
+          </div>
+        </div>
+        <p class="capi-status" id="capi-status" hidden></p>
       </div>
     </section>
 
@@ -1135,12 +1264,42 @@
       <p class="setpage__note">音质和预设都在整页里调；播放页抽屉里也能开同一个面板。</p>
     </section>
 
+    <!-- ---------- 定时播放（Time Scrubber 滚轮标尺） ---------- -->
+      <section class="setpage__sec setcard setcard--wide" id="set-sec-timer" aria-labelledby="setpage-h-timer">
+        <h2 class="setpage__h" id="setpage-h-timer">定时播放</h2>
+        <p class="setpage__note">拖动或轻甩标尺选择时长或时刻，支持定时停止与定时开播。</p>
+        <div id="stimer-settings-mount"></div>
+      </section>
+
     <!-- ---------- 播放页排版 ---------- -->
       <section class="setpage__sec setcard setcard--half" id="set-sec-nowlayout" aria-labelledby="setpage-h-nowlayout">
         <h2 class="setpage__h" id="setpage-h-nowlayout">播放页排版</h2>
       <!-- 4 套播放页版式（默认 + 3 套）；卡片、预览和选择逻辑都在 player-layouts/ -->
       <p class="setpage__note">选一种立刻生效，只改播放页；不喜欢就点「默认」。</p>
       <div id="now-layout-picker"></div>
+      <!-- 播放页底部胶囊（控制全屏形态底部液态胶囊与入口位置） -->
+      <div class="setpage__row setpage__row--switch" id="set-immersive-home-row">
+        <span class="setpage__label-group">
+          <span class="setpage__label">播放页底部胶囊</span>
+          <span class="setpage__hint" id="set-immersive-home-hint">默认启用底部液态胶囊，随时切歌与播控；关闭后可切回老版本经典顶栏交互</span>
+        </span>
+        <button class="setpage__act" id="set-immersive-preview" type="button" hidden>立即体验</button>
+        <button class="setpage__switch" id="set-immersive-home" type="button"
+                role="switch" aria-checked="true" aria-label="播放页底部胶囊"
+                aria-describedby="set-immersive-home-hint">
+          <span class="setpage__switch-knob" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="setpage__row" id="set-imm-picker-row" hidden>
+        <span class="setpage__label-group">
+          <span class="setpage__label">胶囊入口位置</span>
+          <span class="setpage__hint">切换胶囊操作栏的摆放位置：正下方，或右上角</span>
+        </span>
+        <div class="setpage__seg" id="set-imm-picker" role="radiogroup" aria-label="胶囊入口位置">
+          <button type="button" data-imm-mode="bottom-trio" role="radio" aria-checked="true" class="is-on">正下方</button>
+          <button type="button" data-imm-mode="top-list" role="radio" aria-checked="false">右上角</button>
+        </div>
+      </div>
       <!-- 歌词模糊：默认开。开时只有正在唱的一句清晰，其余行（含唱过的）虚化；
            关掉后所有行都清晰。播放页和首页 hero 的歌词一起生效（FLIP 平移的同一组）。
            存 localStorage['lizi.lyric.blur']，见 app.js 的 setLyricBlur；
@@ -1259,6 +1418,30 @@
     <!-- ---------- 外观 ---------- -->
       <section class="setpage__sec setcard setcard--wide" id="set-sec-look" aria-labelledby="setpage-h-look">
         <h2 class="setpage__h" id="setpage-h-look">外观</h2>
+      <!-- 启动默认页（2026-12-01）：默认每次打开进入主页（大厅）；也可改为直接进入全屏歌曲形态。
+           存 localStorage['lizi.boot.page'] = 'hall' | 'stage'，默认 'hall'。 -->
+      <div class="setpage__row" id="set-boot-page-row">
+        <span class="setpage__label-group">
+          <span class="setpage__label">启动默认页</span>
+          <span class="setpage__hint">每次打开 LIZI 默认进入主页；也可改为直接进入歌曲播放形态</span>
+        </span>
+        <div class="setpage__seg" id="set-boot-page" role="radiogroup" aria-label="启动默认页">
+          <button type="button" data-boot-page="hall" role="radio" aria-checked="true" class="is-on">主页</button>
+          <button type="button" data-boot-page="stage" role="radio" aria-checked="false">歌曲播放</button>
+        </div>
+      </div>
+      <!-- 后台迷你播放窗（仅桌面端显示） -->
+      <div class="setpage__row setpage__row--switch" id="set-bgpreview-row" hidden>
+        <span class="setpage__label-group">
+          <span class="setpage__label">后台播放预览框</span>
+          <span class="setpage__hint" id="set-bgpreview-hint">在主页、搜索、设置等页面浏览时，右下角显示可点击展开的悬浮播放预览框</span>
+        </span>
+        <button class="setpage__switch" id="set-bgpreview" type="button"
+                role="switch" aria-checked="true" aria-label="后台播放预览框"
+                aria-describedby="set-bgpreview-hint">
+          <span class="setpage__switch-knob" aria-hidden="true"></span>
+        </button>
+      </div>
       <!-- 形态页按钮大小（2026-11-17）：只缩放形态页顶栏那三个胶囊
            （返回 / 设置 / 形态），不碰歌曲胶囊、队列和下拉条目。
            倍数写到 #view-stage 的 --stage-btn-scale，由 app.css 按现有尺寸推算，
@@ -1267,15 +1450,28 @@
       <div class="setpage__row">
         <span class="setpage__label-group">
           <span class="setpage__label">形态页按钮大小</span>
-          <span class="setpage__hint">手机版常用 · 默认 1×</span>
+          <span class="setpage__hint">控制形态顶栏按钮与控制面板缩放 · 手机版默认 1.5×</span>
         </span>
         <div class="setpage__seg" id="set-stage-btnsize" role="radiogroup" aria-label="形态页按钮大小">
           <button type="button" data-scale="0.8" role="radio" aria-checked="false">0.8×</button>
-          <button type="button" data-scale="1" role="radio" aria-checked="true" class="is-on">1×</button>
+          <button type="button" data-scale="1" role="radio" aria-checked="false">1×</button>
           <button type="button" data-scale="1.25" role="radio" aria-checked="false">1.25×</button>
-          <button type="button" data-scale="1.5" role="radio" aria-checked="false">1.5×</button>
+          <button type="button" data-scale="1.5" role="radio" aria-checked="true" class="is-on">1.5×</button>
           <button type="button" data-scale="2" role="radio" aria-checked="false">2×</button>
         </div>
+      </div>
+      <!-- 形态竖屏展示（2026-11-26）：手机版进入形态默认横屏；默认关，开启后进入形态保持竖屏。
+           存 localStorage['lizi.m.stagePortrait']，'1' 开，由 phone.js / app.js 联动。 -->
+      <div class="setpage__row setpage__row--switch" id="row-stage-portrait">
+        <span class="setpage__label-group">
+          <span class="setpage__label">形态竖屏展示</span>
+          <span class="setpage__hint" id="set-stage-portrait-hint">默认关（手机进形态自动横屏）；开启后进入形态保持竖屏，部分横屏形态可能显示不佳</span>
+        </span>
+        <button class="setpage__switch" id="set-stage-portrait" type="button"
+                role="switch" aria-checked="false" aria-label="形态竖屏展示"
+                aria-describedby="set-stage-portrait-hint">
+          <span class="setpage__switch-knob" aria-hidden="true"></span>
+        </button>
       </div>
       <!-- 陀螺仪转视角（2026-11-17）：只在触屏窄屏显示（app.js 用
            (max-width:1280px) and (pointer:coarse) 的 matchMedia 控制 hidden，随窗口变化）。
@@ -1579,6 +1775,42 @@
       </button>
     </section>
 
+    <!-- ---------- 在线热更新（GitHub / 镜像全模块热更） ---------- -->
+    <section class="setpage__sec setcard setcard--wide" id="set-sec-hotupdate" aria-labelledby="setpage-h-hotupdate">
+      <div class="sethot__head">
+        <div>
+          <h2 class="setpage__h" id="setpage-h-hotupdate">在线热更新</h2>
+          <p class="setpage__note" id="sethot-summary">支持核心界面、视觉形态、更多工具、独立模块与音源适配从 GitHub 热更新（含版本校验与异常自动回滚）。</p>
+        </div>
+        <div class="sethot__acts">
+          <button class="setpage__act setpage__act--primary" id="btn-sethot-check" type="button">检查热更新</button>
+          <button class="setpage__act" id="btn-sethot-update-all" type="button" hidden>一键同步全部</button>
+          <button class="setpage__act" id="btn-sethot-revert-all" type="button" hidden>还原内置版</button>
+        </div>
+      </div>
+      <div class="sethot__rollback" id="sethot-rollback-note" hidden></div>
+      <div class="sethot__reload" id="sethot-reload-bar" hidden>
+        <span id="sethot-reload-text">热更新已应用，刷新界面后生效</span>
+        <button class="setpage__act setpage__act--primary" id="btn-sethot-reload" type="button">立即刷新生效</button>
+      </div>
+      <div class="sethot__mirror">
+        <input class="sethot__input" id="sethot-cn-mirror" type="url" autocomplete="off" spellcheck="false"
+               placeholder="可选：国内直连镜像地址（支持直接粘贴 GitCode / Gitee 仓库地址或 CDN 前缀）">
+        <button class="setpage__act" id="btn-sethot-save-mirror" type="button">保存镜像</button>
+      </div>
+      <div class="sethot__tabs" id="sethot-tabs" role="tablist" aria-label="热更新分区">
+        <button class="sethot__tab is-on" type="button" role="tab" aria-selected="true" data-hot-scope="all">全部</button>
+        <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="core">核心界面</button>
+        <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="stages">视觉形态</button>
+        <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="tools">更多工具</button>
+        <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="ui">独立模块</button>
+        <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="services">音源适配</button>
+      </div>
+      <div class="sethot__list" id="sethot-list">
+        <p class="sethot__empty">点击「检查热更新」从 GitHub 同步最新模块清单</p>
+      </div>
+    </section>
+
     <!-- ---------- 关于 ---------- -->
       <section class="setpage__sec setcard setcard--wide" id="set-sec-about" aria-labelledby="setpage-h-about">
         <h2 class="setpage__h" id="setpage-h-about">关于</h2>
@@ -1588,7 +1820,7 @@
       </div>
       <div class="setpage__row setpage__row--update">
         <span class="setpage__label">版本</span>
-        <span class="setpage__val" id="set-app-version">1.0.0</span>
+        <span class="setpage__val" id="set-app-version">1.2.0</span>
         <span class="setpage__updstate" id="set-upd-state" role="status" aria-live="polite"></span>
         <!-- 仅桌面壳 / 安卓壳显示（app.js 在 window.__desktop 或
              window.__liziNative 存在时取消 hidden） -->
@@ -1597,6 +1829,27 @@
       <!-- 运行环境诊断：内核能力 + 安卓壳里的媒体卡状态（通知开关 / 权限 / 通道 / 会话）。
            只在报障时让用户截图，不参与任何渲染判断；内容由 app.js 的 LIZI_DIAG 填。 -->
       <p class="setpage__note setpage__note--diag" id="set-diag-note">运行环境：—</p>
+      <p class="setpage__note setpage__note--log" id="set-log-status">错误日志：运行正常 · 本次会话暂无报错</p>
+      <div class="setpage__diag-acts">
+        <button class="setpage__act setpage__act--primary" id="btn-copy-log-report" type="button">复制最近日志报告</button>
+        <button class="setpage__act" id="btn-toggle-log-view" type="button" aria-expanded="false" aria-controls="set-log-box">查看日志</button>
+        <button class="setpage__act" id="btn-copy-diag" type="button">复制诊断信息</button>
+        <button class="setpage__act" id="btn-reset-playback" type="button">重置播放与音效</button>
+        <span class="setpage__diag-msg" id="set-diag-msg" role="status" aria-live="polite"></span>
+      </div>
+      <div class="setlog" id="set-log-box" hidden>
+        <div class="setlog__bar">
+          <div class="setlog__tabs" id="set-log-tabs" role="tablist" aria-label="日志筛选">
+            <button class="setlog__tab is-on" type="button" role="tab" aria-selected="true" data-log-filter="all">全部</button>
+            <button class="setlog__tab" type="button" role="tab" aria-selected="false" data-log-filter="error">仅错误</button>
+          </div>
+          <div class="setlog__acts">
+            <button class="setlog__btn" id="btn-clear-logs" type="button">清空记录</button>
+          </div>
+        </div>
+        <pre class="setlog__pre" id="set-log-list">暂无错误或警告记录</pre>
+        <p class="setlog__tip">点击「复制最近日志报告」会自动汇总前端、桌面主进程与本地服务端近期日志，并隐藏登录 Cookie / Token 等敏感信息，可直接发给开发者排查。</p>
+      </div>
       <!-- QQ 群：点整行走 app.js 的 openExternal（桌面交给系统浏览器，安卓走原生桥） -->
       <button class="setpage__row" id="set-qq-group" type="button"
               aria-label="加入 QQ 群：LIZI用户体验群，群号 1132061192">
@@ -1926,12 +2179,35 @@
         <svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span>设置</span>
       </button>
 
+      <button class="btn btn--ghost lg-surface lg-sheen" id="stage-tools-btn"
+              aria-label="功能"
+              data-liquid-glass='{"autoScale":true,"scaleRef":56}'
+              aria-haspopup="dialog" aria-expanded="false" aria-controls="stage-tools-pop">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/>
+          <rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/>
+          <rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/>
+          <circle cx="17" cy="17" r="3.5"/>
+        </svg><span>功能</span>
+      </button>
+
       <button class="btn btn--ghost lg-surface lg-sheen" id="stage-pick-btn"
               aria-label="形态"
               data-liquid-glass='{"autoScale":true,"scaleRef":56}'
               aria-haspopup="listbox" aria-expanded="false" aria-controls="stage-menu-pop">
         <svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg><span>形态</span>
       </button>
+
+      <!-- 老上方顶栏「功能」下拉：集合音质音效、导出、空间音频、人声跟唱、形态字幕、定时等新功能 -->
+      <div class="stoolspop" id="stage-tools-pop" role="dialog" aria-label="更多功能" hidden>
+        <div class="stoolspop__head">
+          <span>快捷功能</span>
+          <button class="stoolspop__x" id="stage-tools-close" type="button" aria-label="关闭">
+            <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </div>
+        <div class="stoolspop__list" id="stage-tools-list"></div>
+      </div>
 
       <!-- 形态下拉：65 个形态两列，点一个就地换，不再跳整屏画廊 -->
       <div class="smenu" id="stage-menu-pop" role="listbox" aria-label="选择形态" hidden>
@@ -1952,6 +2228,220 @@
       </div>
     </div>
   </div>
+
+  <!-- 沉浸首页底部液态玻璃操作胶囊（支持上下轻滑/滚轮/轻点底点翻面：主面 选歌/播控/形态 ↔ 工具面 视频导出/空间音频/更多工具，右侧带本形态设置齿轮） -->
+  <div class="imm-dock imm-trio lg-surface lg-surface--dark lg-sheen" id="imm-dock" data-face="0" role="tablist" aria-label="沉浸底部操作">
+    <button class="imm-trio__home" id="imm-trio-home" type="button" title="返回主大厅" aria-label="返回主大厅">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back"/></svg>
+    </button>
+    <span class="imm-trio__sep" aria-hidden="true"></span>
+
+    <div class="imm-trio__viewport">
+      <!-- 正面：选歌 · 播控 · 形态 -->
+      <div class="imm-trio__face imm-trio__face--main" data-face-pane="0">
+        <span class="imm-trio__blob" id="imm-trio-blob" aria-hidden="true"></span>
+        <button class="imm-trio__btn" id="imm-btn-pick" type="button" data-trio="pick" role="tab" aria-selected="false" aria-controls="imm-sheet">
+          <svg class="ico imm-trio__ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-note"/></svg>
+          <span class="imm-trio__lbl">选歌</span>
+        </button>
+        <button class="imm-trio__btn" id="imm-btn-play" type="button" data-trio="play" role="tab" aria-selected="false" aria-controls="imm-pop-play">
+          <span class="imm-trio__art" aria-hidden="true">
+            <svg class="ico" id="imm-trio-cover-ph" viewBox="0 0 24 24"><use href="#i-play"/></svg>
+            <img id="imm-trio-cover" alt="" hidden>
+          </span>
+          <span class="imm-trio__lbl" id="imm-trio-play-lbl">播控</span>
+        </button>
+        <button class="imm-trio__btn" id="imm-btn-stage" type="button" data-trio="stage" role="tab" aria-selected="false" aria-controls="imm-pop-stage">
+          <svg class="ico imm-trio__ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-grid"/></svg>
+          <span class="imm-trio__lbl" id="imm-trio-stage-lbl">形态</span>
+        </button>
+      </div>
+
+      <!-- 背面（上下轻滑或点底点翻面）：人声跟唱 · 空间音频 · 更多工具 -->
+      <div class="imm-trio__face imm-trio__face--tools" data-face-pane="1" aria-hidden="true">
+        <button class="imm-trio__btn imm-trio__toolbtn" id="imm-btn-vexp" type="button" data-imm-tool="sing" title="打开人声跟唱">
+          <svg class="ico imm-trio__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>
+          <span class="imm-trio__lbl">人声跟唱</span>
+        </button>
+        <button class="imm-trio__btn imm-trio__toolbtn" id="imm-btn-spatial" type="button" data-imm-tool="spatial" title="打开空间音频">
+          <svg class="ico imm-trio__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="3.2" ry="7.5"/><path d="M4.5 12h15"/><path d="M6.2 7.8h11.6"/><path d="M6.2 16.2h11.6"/></svg>
+          <span class="imm-trio__lbl">空间音频</span>
+        </button>
+        <button class="imm-trio__btn imm-trio__toolbtn" id="imm-btn-tools-more" type="button" data-trio="tools" role="tab" aria-selected="false" aria-controls="imm-pop-tools">
+          <svg class="ico imm-trio__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7.5" width="18" height="12.5" rx="2.2"/><path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5"/><path d="M3 12.5h18"/><path d="M10 12.5v2.2h4v-2.2"/></svg>
+          <span class="imm-trio__lbl">更多工具</span>
+        </button>
+      </div>
+    </div>
+
+    <span class="imm-trio__sep" id="imm-trio-sep-r" aria-hidden="true"></span>
+    <button class="imm-trio__gear" id="imm-trio-settings" type="button" title="本形态设置" aria-label="本形态设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="stage-settings">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
+    </button>
+
+    <!-- 底部极细双点页码提示（0px 横向占位，上下轻滑或轻点均可翻面） -->
+    <button class="imm-trio__dots" id="imm-trio-dots" type="button" title="滑动或点击切换工具面" aria-label="切换胶囊功能面">
+      <i class="is-on"></i><i></i>
+    </button>
+  </div>
+
+  <div class="imm-backdrop" id="imm-backdrop" hidden></div>
+  <section class="imm-sheet" id="imm-sheet" role="dialog" aria-modal="false" aria-label="沉浸选歌跑马带" hidden>
+    <div class="imm-sheet__grab" id="imm-sheet-grab" aria-hidden="true"><i></i></div>
+    <header class="imm-sheet__head">
+      <div class="imm-plats" id="imm-plats" role="tablist" aria-label="平台切换"></div>
+      <div class="imm-tabs" id="imm-tabs" role="tablist" aria-label="内容分类">
+        <button type="button" data-imm-tab="daily" class="is-on" role="tab" aria-selected="true">推荐</button>
+        <button type="button" data-imm-tab="liked" role="tab" aria-selected="false">我喜欢</button>
+        <button type="button" data-imm-tab="playlists" role="tab" aria-selected="false">歌单</button>
+        <button type="button" data-imm-tab="queue" role="tab" aria-selected="false">队列</button>
+        <button type="button" data-imm-tab="search" role="tab" aria-selected="false">搜索</button>
+      </div>
+      <button class="imm-sheet__close" id="imm-close" type="button" aria-label="收起选歌">
+        <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <form class="imm-searchbar" id="imm-searchbar" hidden>
+      <input class="imm-searchbar__input" id="imm-search-input" type="search"
+             placeholder="搜歌名 / 歌手（当前平台）" autocomplete="off" aria-label="搜索歌曲">
+      <button class="imm-searchbar__go" type="submit">搜索</button>
+    </form>
+    <div class="imm-subbar" id="imm-subbar" hidden>
+      <button class="imm-subbar__back" id="imm-pl-back" type="button">← 返回歌单</button>
+      <span class="imm-subbar__title" id="imm-pl-title"></span>
+    </div>
+    <div class="imm-strip" id="imm-strip" role="list" aria-label="歌曲跑马带"></div>
+    <div class="imm-strip-rail" id="imm-strip-rail" aria-hidden="true" hidden>
+      <span class="imm-strip-track"></span>
+      <span class="imm-strip-thumb" id="imm-strip-thumb"></span>
+    </div>
+  </section>
+
+  <!-- 沉浸底部「播控」悬浮横条：桌面悬停「播控」自动滑出，点击也可常驻 -->
+  <section class="imm-pop imm-pop--play" id="imm-pop-play" role="dialog" aria-modal="false" aria-label="播放控制" hidden>
+    <div class="imm-play__qbox" id="imm-play-qbox" hidden>
+      <div class="imm-play__qhead">
+        <b class="imm-play__qtitle">播放队列</b>
+        <span class="imm-play__qcount" id="imm-play-qcount">共 0 首</span>
+        <button class="imm-play__qloc" id="imm-play-qloc" type="button" title="定位当前播放">定位当前</button>
+        <button class="imm-play__qx" id="imm-play-qx" type="button" aria-label="收起队列">
+          <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <div class="imm-play__qlist" id="imm-play-qlist" role="listbox" aria-label="播放队列"></div>
+    </div>
+    <div class="imm-play__row">
+      <button class="imm-play__trackinfo" id="imm-play-now" type="button" title="打开完整播放页" aria-label="打开完整播放页">
+        <span class="imm-play__cover">
+          <svg class="ico" id="imm-play-cover-ph" aria-hidden="true"><use href="#i-note"/></svg>
+          <img id="imm-play-cover" alt="" hidden>
+        </span>
+        <span class="imm-play__info">
+          <b class="imm-play__name" id="imm-play-name">未播放</b>
+          <span class="imm-play__sub" id="imm-play-sub">点左侧「选歌」挑一首</span>
+        </span>
+      </button>
+      <div class="imm-play__ctrls">
+        <button class="imm-play__btn" id="imm-play-prev" type="button" aria-label="上一首" title="上一首">
+          <svg class="ico ico--solid" aria-hidden="true"><use href="#i-prev"/></svg>
+        </button>
+        <button class="imm-play__btn imm-play__btn--main" id="imm-play-toggle" type="button" aria-label="播放 / 暂停" title="播放 / 暂停">
+          <svg class="ico ico--solid" aria-hidden="true"><use href="#i-play"/></svg>
+        </button>
+        <button class="imm-play__btn" id="imm-play-next" type="button" aria-label="下一首" title="下一首">
+          <svg class="ico ico--solid" aria-hidden="true"><use href="#i-next"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="imm-play__prog">
+      <span class="imm-play__time" id="imm-play-t">0:00</span>
+      <div class="imm-play__track" id="imm-play-track" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <i id="imm-play-fill"></i>
+      </div>
+      <span class="imm-play__time" id="imm-play-d">0:00</span>
+    </div>
+    <div class="imm-play__tools">
+      <button class="imm-play__ic" id="imm-play-mode" type="button" aria-label="切换播放模式" title="播放模式：顺序">
+        <svg class="ico" aria-hidden="true"><use href="#i-order"/></svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-audio" type="button" aria-label="音质与音效" title="音质与音效">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 6v12M12 6v12M19 6v12"/>
+          <circle cx="5" cy="10" r="2" fill="currentColor" stroke="none"/>
+          <circle cx="12" cy="15" r="2" fill="currentColor" stroke="none"/>
+          <circle cx="19" cy="9" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-subbtn" type="button" aria-pressed="false" aria-label="形态字幕" title="形态字幕">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.5" y="5.5" width="17" height="13" rx="2.8"/>
+          <path d="M7.5 13.5h5M15 13.5h1.5M7.5 16h2.5M12.5 16h4"/>
+        </svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-queue" type="button" aria-expanded="false" aria-controls="imm-play-qbox" aria-label="播放队列" title="播放队列">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 7h15M4.5 12h11M4.5 17h7.5"/>
+          <path d="M16 14.5l4 2.5-4 2.5z" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-timer" type="button" aria-pressed="false" aria-label="定时播放" title="定时播放">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="13" r="7.2"/>
+          <path d="M12 9.5V13l2.4 1.6M9.5 3.8h5"/>
+        </svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-mini" type="button" aria-pressed="false" aria-label="桌面迷你窗" title="打开桌面迷你窗" hidden>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4.5" width="18" height="15" rx="2.5"/>
+          <rect x="11.5" y="11" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <button class="imm-play__ic" id="imm-play-mute" type="button" aria-pressed="false" aria-label="静音" title="静音">
+        <svg class="ico" aria-hidden="true"><use href="#i-volume"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- 沉浸底部「形态」面板：65+ 形态库 + 本形态调参 + 大厅/设置导航 -->
+  <section class="imm-pop imm-pop--stage" id="imm-pop-stage" role="dialog" aria-modal="false" aria-label="形态与导航" hidden>
+    <div class="imm-sheet__grab" data-imm-grab aria-hidden="true"><i></i></div>
+    <header class="imm-stage__head">
+      <b class="imm-stage__cur" id="imm-stage-cur">切换形态</b>
+      <div class="imm-stage__acts">
+        <button class="imm-chip" id="imm-stage-spnl" type="button">本形态参数</button>
+        <button class="imm-chip" id="imm-stage-gyro" type="button" hidden>回正视角</button>
+        <button class="imm-sheet__close" data-imm-close type="button" aria-label="收起形态">
+          <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="imm-stage__picker" id="imm-stage-picker"></div>
+    <footer class="imm-stage__foot">
+      <button class="imm-chip" id="imm-go-hall" type="button">标准大厅</button>
+      <button class="imm-chip" id="imm-go-browse" type="button">全站搜索</button>
+      <button class="imm-chip" id="imm-go-settings" type="button">全局设置</button>
+    </footer>
+  </section>
+
+  <!-- 沉浸底部「更多」快捷面板：动态同步 TOOLBOX -->
+  <section class="imm-pop imm-pop--tools" id="imm-pop-tools" role="dialog" aria-modal="false" aria-label="更多" hidden>
+    <div class="imm-sheet__grab" data-imm-grab aria-hidden="true"><i></i></div>
+    <header class="imm-tools__head">
+      <b class="imm-tools__title">更多</b>
+      <div class="imm-tools__acts">
+        <button class="imm-chip" id="imm-tools-full" type="button">展开全部</button>
+        <button class="imm-sheet__close" data-imm-close type="button" aria-label="收起更多">
+          <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="imm-tools__grid" id="imm-tools-grid"></div>
+    <footer class="imm-tools__foot">
+      <button class="imm-chip" id="imm-tools-lab" type="button">音乐实验室</button>
+      <button class="imm-chip" id="imm-tools-browse" type="button">全站搜索</button>
+      <button class="imm-chip" id="imm-tools-settings" type="button">全局设置</button>
+    </footer>
+  </section>
 </div>
 
 <!-- ============================ 播放条 ============================ -->
@@ -2163,7 +2653,7 @@
           </span>
         </div>
         <h2 class="tour__title">欢迎来到 LIZI</h2>
-        <p class="tour__desc">接下来带你在真实界面里走一遍，点一点就会。</p>
+        <p class="tour__desc">花 20 秒选好你常用的音乐平台与交互面板，打开就能直接听。</p>
         <p class="tour__legal">本播放器只做播放与整理，<b>不提供任何绕过音乐平台会员（VIP）或付费限制的功能</b>。</p>
         <p class="tour__legal">汽水音乐目前只能试听 30 秒（会员也一样）；各平台的完整曲目与音质以平台规则和你的账号权益为准。</p>
         <!-- 设备配置推荐（2026-11-21）：只在手机 / 触屏上出现。onboard.js 读
@@ -2174,21 +2664,97 @@
           <button class="tour__device-apply" id="tour-device-apply" type="button">用推荐设置</button>
         </div>
         <div class="tour__choose">
-          <button class="tour__primary" id="tour-walk" type="button">带我走一遍</button>
-          <button class="tour__ghost" id="tour-direct" type="button">我会用，直接进</button>
+          <button class="tour__primary" id="tour-walk" type="button">开始配置</button>
+          <button class="tour__ghost" id="tour-direct" type="button">先跳过，直接进</button>
         </div>
       </section>
 
-      <!-- 选平台：平台行从底部依次浮起，可以勾多家；「登录」勾了才可用。
-           清单来自 window.LIZI_ACCOUNTS（五家），行由 onboard.js 现画。 -->
+      <!-- 第 1 / 2 步：选常用音乐平台（真正写入 PlatVis 白名单，大厅/搜索/选歌即时同步） -->
       <section class="tour__page tour__page--pick" data-page="1" aria-hidden="true" hidden>
-        <p class="tour__kick">第 2 / 10 步 · 挑平台</p>
-        <h2 class="tour__title tour__title--pick">想听哪几家？勾上就行，可以多选</h2>
-        <p class="tour__desc">勾好的会一家一家带你登录；已经登录的会标出来，直接跳过。不登录也能先逛逛。</p>
-        <div class="tour__plats" id="tour-plats" role="group" aria-label="选择要登录的平台"></div>
+        <div class="tour__topbar">
+          <span class="tour__step-pill">01 / 02 · 选择平台</span>
+          <button class="tour__linkbtn" id="tour-plats-all" type="button">全选</button>
+        </div>
+        <h2 class="tour__title tour__title--pick">平时听哪几家音乐平台？</h2>
+        <p class="tour__desc">只保留你常用的平台，大厅、搜索和选歌都会更清爽；之后随时可在「设置 → 平台管理」增减。</p>
+        <div class="tour__plats" id="tour-plats" role="group" aria-label="选择要启用的音乐平台"></div>
         <div class="tour__pickacts">
-          <button class="tour__primary" id="tour-login" type="button" disabled>登录</button>
-          <button class="tour__ghost" id="tour-skip-plats" type="button">先不登录，继续</button>
+          <button class="tour__ghost" id="tour-back-0" type="button">← 返回</button>
+          <button class="tour__primary" id="tour-next-ui" type="button">下一步：选交互面板</button>
+        </div>
+      </section>
+
+      <!-- 第 2 / 2 步：选新老交互面板（经典铺色大厅 vs 全新沉浸形态 + 液态三键） -->
+      <section class="tour__page tour__page--ui" data-page="2" aria-hidden="true" hidden>
+        <div class="tour__topbar">
+          <span class="tour__step-pill">02 / 02 · 交互面板</span>
+        </div>
+        <h2 class="tour__title tour__title--pick">选一套你喜欢的主界面</h2>
+        <p class="tour__desc">新老两套面板歌单与账号完全互通，之后随时能在「设置 → 外观」无缝切换。</p>
+
+        <div class="tour__uicards" id="tour-ui-cards" role="radiogroup" aria-label="选择主界面交互风格">
+          <button class="tour__uicard" type="button" role="radio" data-ui="classic" aria-checked="false">
+            <div class="tour__mock tour__mock--classic" aria-hidden="true">
+              <div class="tm-bar"><i></i><i></i><i></i></div>
+              <div class="tm-body">
+                <div class="tm-rail"><i></i><i></i><i></i><i></i></div>
+                <div class="tm-main">
+                  <div class="tm-hero"></div>
+                  <div class="tm-strip"><i></i><i></i><i></i><i></i></div>
+                </div>
+              </div>
+              <div class="tm-player"><i></i><span></span></div>
+            </div>
+            <div class="tour__uibody">
+              <div class="tour__uihead">
+                <span class="tour__uibadge">经典老面板</span>
+                <span class="tour__uicheck" aria-hidden="true">✓</span>
+              </div>
+              <b class="tour__uiname">铺色大厅 · 传统布局</b>
+              <ul class="tour__uilist">
+                <li>顶栏 + 左侧导航 + 大海报歌单墙</li>
+                <li>独立主播放页与形态画廊，层次直观</li>
+                <li>贴近经典桌面与手机播放器习惯</li>
+              </ul>
+            </div>
+          </button>
+
+          <button class="tour__uicard" type="button" role="radio" data-ui="immersive" aria-checked="true">
+            <div class="tour__mock tour__mock--imm" aria-hidden="true">
+              <div class="tm-orb tm-orb--a"></div>
+              <div class="tm-orb tm-orb--b"></div>
+              <div class="tm-arc"><i></i><i class="is-mid"></i><i></i></div>
+              <div class="tm-dock"><i></i><i class="is-mid"></i><i></i></div>
+            </div>
+            <div class="tour__uibody">
+              <div class="tour__uihead">
+                <span class="tour__uibadge tour__uibadge--new">全新推荐</span>
+                <span class="tour__uicheck" aria-hidden="true">✓</span>
+              </div>
+              <b class="tour__uiname">沉浸形态 · 液态交互</b>
+              <ul class="tour__uilist">
+                <li>进入歌曲即全屏 3D 视觉形态，无顶栏遮挡</li>
+                <li>底部液态三键左右滑选 + 3D 环形选歌</li>
+                <li>悬停「播控」自动浮出横条，静止自动隐身</li>
+              </ul>
+            </div>
+          </button>
+        </div>
+
+        <div class="tour__immsub" id="tour-imm-sub">
+          <span class="tour__immsub-lbl">操作栏位置</span>
+          <div class="tour__immopts" id="tour-imm-opts" role="radiogroup" aria-label="沉浸模式操作栏位置">
+            <button type="button" role="radio" data-imm-opt="bottom-trio" aria-checked="true" class="is-on">正下方</button>
+            <button type="button" role="radio" data-imm-opt="top-list" aria-checked="false">右上角</button>
+          </div>
+        </div>
+
+        <p class="tour__summary" id="tour-summary"></p>
+
+        <div class="tour__pickacts tour__pickacts--finish">
+          <button class="tour__ghost" id="tour-back-1" type="button">← 上一步</button>
+          <button class="tour__ghost" id="tour-finish-login" type="button">先登录已选平台</button>
+          <button class="tour__primary" id="tour-finish" type="button">完成并进入 LIZI</button>
         </div>
       </section>
 
@@ -2340,6 +2906,18 @@
 <script src="player.js"></script>
 <script src="hall/option-wheel.js"></script>
 <script src="app.js"></script>
+<!-- 定时播放（Bencho Time Scrubber 滚轮标尺） -->
+<link rel="stylesheet" href="/sleep-timer.css">
+<script src="/sleep-timer.js"></script>
+<!-- 后台播放预览框（Bencho Sound 单状态变形浮卡） -->
+<link rel="stylesheet" href="/bg-sound.css">
+<script src="/bg-sound.js"></script>
+<!-- 悬浮播放条工具抽屉 + 自定义外露 5 格 -->
+<link rel="stylesheet" href="/playbar-drawer.css">
+<script src="/playbar-drawer.js"></script>
+<!-- 「更多」页面 React Bits 5 款动态交互背景 -->
+<link rel="stylesheet" href="/tools-bg.css">
+<script src="/tools-bg.js"></script>
 <!-- 形态页迷你播放器的队列下拉（2026-11-16）：只读 Player.state.queue / 复用 playQueue。
      手机页在 /m/ 下，资源走站点根路径的绝对地址。 -->
 <link rel="stylesheet" href="/snow-queue.css">
@@ -2357,6 +2935,9 @@
 <!-- 歌单世界杯：入口在工具箱 TOOLBOX（id: worldcup）；手机端以前只加载了
      spatial，卡片点不到 LIZI_WORLDCUP，所以一直进不去。 -->
 <script src="tools/worldcup/worldcup.js" defer></script>
+<!-- 扩展中心：插件工具与形态商店 -->
+<link rel="stylesheet" href="tools/plugin-center/plugin-center.css">
+<script src="tools/plugin-center/plugin-center.js" defer></script>
 <!-- 小卡先隐藏（文件保留，恢复时取消注释；顺序必须 shader 先、外壳后） -->
 <!-- <script src="tools/holocard/holo-shader.js" defer></script> -->
 <!-- <script src="tools/holocard/holocard.js" defer></script> -->
@@ -2395,7 +2976,7 @@
         <ul>
           <li><b>网易云</b>：扫码，或粘贴 MUSIC_U Cookie。</li>
           <li><b>QQ 音乐</b>：扫码，可选 QQ 音乐 / 手机 QQ / 微信三种渠道；未登录不能播放。</li>
-          <li><b>酷狗</b>：点「登录」后在二维码面板里选「酷狗音乐」或「酷狗概念版」。两个版本是不同的 appid，同一个账号也要各扫一次。</li>
+          <li><b>酷狗</b>：「酷狗音乐」与「酷狗概念版」分设独立登录块，各自扫码保存登录态，主页统一只展示一个「酷狗」。</li>
           <li><b>汽水</b>：抖音扫码。目前只能试听 30 秒，会员也一样（接口限制）。</li>
           <li><b>波点</b>：扫码；未登录只有 30 秒，播放只放行中国大陆网络。</li>
         </ul>
@@ -2431,7 +3012,7 @@
 
         <h3>7. 常见问题</h3>
         <p><b>为什么汽水只能听 30 秒？</b> 目前接口只能取到 30 秒试听片段，登录会员也一样。</p>
-        <p><b>为什么酷狗概念版要单独扫码？</b> 两个版本 appid 不同，同一个酷狗账号也要各授权一次；登录后只按账号当前的 VIP 选路，不会代领任何 VIP。</p>
+        <p><b>为什么酷狗概念版和酷狗音乐分开登录？</b> 两个版本 appid 不同，需要分别扫码授权；若两版都已登录，可在设置页切换当前主页使用的版本，主页仍只显示一个「酷狗」。</p>
         <p><b>本地背景图重启后没了？</b> 从本机选的图片 / 视频只活本次运行，重启后需要重新选。</p>
         <p><b>形态里点不动？</b> 先确认设备已经横过来；手机上退出形态会自动转回。部分形态本身要拖动画面。</p>
 
@@ -2445,5 +3026,27 @@
 <!-- 五平台红心：播放页传输排 + 形态页迷你播放器（独立模块，不改 app.js） -->
 <link rel="stylesheet" href="like.css">
 <script src="like.js" defer></script>
+<!-- 手机轻量人声跟唱（零解码实时 Mid-Side 管线，约 0MB 额外内存） -->
+<link rel="stylesheet" href="tools/sing/sing.css">
+<script src="tools/sing/sing.js" defer></script>
+<!-- 破环解压（同心圆环逃脱 + 音乐潜水闷音互动） -->
+<link rel="stylesheet" href="tools/ring-escape/ring-escape.css">
+<script src="tools/ring-escape/ring-escape.js" defer></script>
+<!-- 视频导出工坊（安卓硬件 H.264/AAC MP4 直存相册 + 网页录制兜底） -->
+<link rel="stylesheet" href="tools/video-export/video-export.css">
+<script src="tools/video-export/video-export.js" defer></script>
+<!-- 设置 → 平台管理 → 自定义音源：「管理本地音乐」按钮。只派发事件，
+     由上面已加载的 app.js 里已有的 lizi:open-local 监听打开 #view-local
+     （Pages.openLocal 压栈，返回键能回大厅）。手机页不再加载 legacy 的 m/m.js，
+     所以入口绑在这里；app.js 不动。 -->
+<script>
+(function () {
+  var btn = document.getElementById('local-manage-open');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    document.dispatchEvent(new CustomEvent('lizi:open-local', { bubbles: true }));
+  });
+})();
+</script>
 </body>
 </html>

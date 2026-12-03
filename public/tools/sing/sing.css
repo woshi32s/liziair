@@ -1,0 +1,404 @@
+/* ==========================================================================
+   LIZI Sing · AI 人声跟唱（Apple Music Sing 风格）
+   1) 沉浸胶囊「播控」面板内的紧凑原唱滑块行（.imm-play__singbar）
+   2) 工具箱 / 大厅呼出的独立悬浮跟唱控制卡（.sing-sheet）
+   ========================================================================== */
+
+/* ---- 1. 播控横条内嵌人声跟唱行 ---- */
+.imm-play__singbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  animation: imm-fade-down 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.imm-play__singbar[hidden] { display: none; }
+
+.imm-sing__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.imm-sing__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+.imm-sing__tag.is-ai .imm-sing__dot {
+  background: #34d399;
+}
+.imm-sing__tag.is-busy .imm-sing__dot {
+  background: #fbbf24;
+}
+
+.imm-sing__slider-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 90px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+.imm-sing__ai-prog {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  pointer-events: none;
+}
+.imm-sing__ai-prog > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: rgba(52, 211, 153, 0.32);
+  transition: width 220ms ease;
+}
+.imm-sing__range {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.imm-sing__range:focus { outline: none; }
+.imm-sing__range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.92) var(--sing-pct, 25%),
+    transparent var(--sing-pct, 25%),
+    transparent 100%
+  );
+}
+.imm-sing__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
+}
+.imm-sing__range:hover::-webkit-slider-thumb,
+.imm-sing__range:active::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+.imm-sing__val {
+  min-width: 32px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+  flex-shrink: 0;
+}
+
+.imm-sing__presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.imm-sing__chip {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.imm-sing__chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.imm-sing__chip.is-on {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #ffffff;
+  color: #111318;
+  font-weight: 600;
+}
+
+/* ---- 2. 独立悬浮跟唱控制卡（大厅 / 工具箱 / 更多工具呼出） ---- */
+.sing-sheet {
+  position: fixed;
+  right: 22px;
+  bottom: 92px;
+  z-index: 215;
+  width: min(372px, calc(100vw - 24px));
+  padding: 15px 16px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #111318;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+  color: rgba(255, 255, 255, 0.94);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.98);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sing-sheet[hidden] { display: none; }
+.sing-sheet.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+
+.sing-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sing-sheet__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sing-sheet__ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.sing-sheet__ico svg { width: 16px; height: 16px; }
+.sing-sheet__title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.2;
+}
+.sing-sheet__sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+  line-height: 1.25;
+  margin-top: 1px;
+}
+.sing-sheet__head-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.sing-sheet__sw {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  padding: 0;
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+.sing-sheet__sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sing-sheet__sw.is-on {
+  background: #34d399;
+  border-color: rgba(52, 211, 153, 0.8);
+}
+.sing-sheet__sw.is-on::after {
+  transform: translateX(18px);
+}
+.sing-sheet__close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 150ms ease, color 150ms ease;
+}
+.sing-sheet__close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.sing-sheet__track {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sing-sheet__trow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sing-sheet__tname {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sing-sheet__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sing-sheet__badge.is-ai {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+.sing-sheet__badge.is-busy {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fde68a;
+}
+.sing-sheet__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+.sing-sheet__bar > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: #ffffff;
+  transition: width 220ms ease;
+}
+
+.sing-sheet__fader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sing-sheet__fhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.sing-sheet__flbl {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.68);
+}
+.sing-sheet__fval {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+.sing-sheet__presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.sing-sheet__presets .imm-sing__chip {
+  height: 28px;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.sing-sheet__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.52);
+  line-height: 1.35;
+}
+.sing-sheet__dlbtn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.sing-sheet__dlbtn:hover { background: rgba(255, 255, 255, 0.20); }
+.sing-sheet__dlbtn[hidden] { display: none; }
+
+/* 手机端自适应与触控优化（零重阴影、居中贴底、大触控滑块） */
+@media (max-width: 600px) {
+  .sing-sheet {
+    right: 12px;
+    left: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    padding: 14px 14px 13px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  .imm-sing__slider-wrap { height: 32px; }
+  .imm-sing__range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+  }
+  .sing-sheet__presets .imm-sing__chip { height: 34px; font-size: 12px; }
+}

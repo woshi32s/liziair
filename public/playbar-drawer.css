@@ -1,0 +1,267 @@
+/* ==========================================================================
+   playbar-drawer.css —— 悬浮播放条工具抽屉 + 自定义外露 5 格编辑
+   --------------------------------------------------------------------------
+   - 外露工具栏最多保留 5 个常用按钮 + 最右侧「更多」抽屉键（#imm-play-more）
+   - 其余按钮收纳至 #imm-pop-play 顶部的暗色工具抽屉（.imm-play__tbox）
+   - 抽屉内支持一键切换「编辑模式」：自由增减外露项（上限 5 个）并调整顺序
+   ========================================================================== */
+
+/* 确保被业务隐藏的按钮（如本地曲目下的红心）不占网格空位 */
+.imm-play__ic[hidden] {
+  display: none !important;
+}
+
+/* 最右侧抽屉触发键 */
+#imm-play-more {
+  position: relative;
+}
+#imm-play-more.is-open {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+/* 抽屉内有激活状态（如定时运行中/字幕已开）时的微红点提示 */
+#imm-play-more.has-active::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #e5484d;
+  pointer-events: none;
+}
+
+/* 抽屉面板（与 #imm-play-qbox 视觉一致） */
+.imm-play__tbox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  animation: imm-fade-down 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.imm-play__tbox[hidden] {
+  display: none !important;
+}
+
+.imm-play__thead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+.imm-play__ttitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: 0.01em;
+}
+.imm-play__tcount {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.52);
+  font-variant-numeric: tabular-nums;
+}
+.imm-play__tacts {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.imm-play__tbtn {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.80);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.imm-play__tbtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.imm-play__tbtn--done {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #141417;
+  font-weight: 600;
+}
+.imm-play__tbtn--done:hover {
+  background: #e9e9ee;
+  color: #141417;
+}
+.imm-play__tbtn[hidden] {
+  display: none;
+}
+
+.imm-play__tx {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.imm-play__tx:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+}
+.imm-play__tx svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 正常态：抽屉内收纳的真实工具按钮网格 */
+.imm-play__tgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.imm-play__tgrid[hidden] {
+  display: none !important;
+}
+.imm-play__tempty {
+  grid-column: 1 / -1;
+  padding: 10px 6px;
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* 按钮进入抽屉后变为带标签的小方块（用 ::after 读取 data-tool-label，不与 setIcon 冲突） */
+.imm-play__tgrid .imm-play__ic.is-in-drawer {
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 48px;
+  padding: 7px 6px 6px;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.78);
+}
+.imm-play__tgrid .imm-play__ic.is-in-drawer:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.imm-play__tgrid .imm-play__ic.is-in-drawer.is-on,
+.imm-play__tgrid .imm-play__ic.is-in-drawer.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+.imm-play__tgrid .imm-play__ic.is-in-drawer::after {
+  content: attr(data-tool-label);
+  position: static;
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+  font-size: 11px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.74);
+  white-space: nowrap;
+}
+
+/* 编辑态：外露栏位（最多 5 个）+ 抽屉收纳 */
+.imm-play__tedit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.imm-play__tedit[hidden] {
+  display: none !important;
+}
+
+.imm-play__te-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.imm-play__te-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.48);
+  padding: 0 2px;
+}
+.imm-play__te-warn {
+  color: #ff8a8f;
+  font-size: 11px;
+}
+
+.imm-play__te-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.imm-play__te-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  font-size: 11.5px;
+}
+.imm-play__te-pill--pool {
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.74);
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.imm-play__te-pill--pool:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+.imm-play__te-pill--pool.is-full {
+  opacity: 0.45;
+}
+
+.imm-play__te-mv,
+.imm-play__te-rm {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.imm-play__te-mv:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.imm-play__te-mv:disabled {
+  opacity: 0.22;
+  cursor: default;
+}
+.imm-play__te-rm:hover {
+  background: rgba(229, 72, 77, 0.26);
+  color: #ff9a9e;
+}

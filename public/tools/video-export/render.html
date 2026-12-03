@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LIZI Video Render</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      cursor: none !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000000;
+      cursor: none !important;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    #stage-frame {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      display: block;
+      background: #000000;
+      pointer-events: none;
+    }
+    /* 底部字幕层：与主程序 .stage-sub 保持视觉一致 */
+    .vexp-sub {
+      position: fixed;
+      left: 50%;
+      bottom: clamp(18px, 4.5vh, 46px);
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: max-content;
+      max-width: min(78vw, 960px);
+      padding: 10px 18px;
+      border-radius: 12px;
+      background: oklch(12% 0.02 270 / 0.62);
+      color: oklch(99% 0.004 270);
+      text-align: center;
+      text-shadow: 0 1px 3px oklch(0% 0 0 / 0.7);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .vexp-sub[hidden] {
+      display: none;
+    }
+    .vexp-sub.is-on {
+      opacity: 1;
+    }
+    .vexp-sub__line {
+      margin: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      line-height: 1.45;
+    }
+    .vexp-sub__line[hidden] {
+      display: none;
+    }
+    .vexp-sub__line--orig {
+      font-size: clamp(15px, 1.4vw, 18px);
+      line-height: 1.5;
+      color: oklch(96% 0.004 270 / 0.86);
+    }
+    .vexp-sub__line--tr {
+      font-size: clamp(17px, 1.7vw, 21px);
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="stage-frame" allow="autoplay" allowfullscreen></iframe>
+  <div class="vexp-sub" id="vexp-sub" hidden aria-hidden="true">
+    <p class="vexp-sub__line vexp-sub__line--orig" id="vexp-sub-orig" hidden></p>
+    <p class="vexp-sub__line vexp-sub__line--tr" id="vexp-sub-tr" hidden></p>
+  </div>
+  <script src="render.js"></script>
+</body>
+</html>

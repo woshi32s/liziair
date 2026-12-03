@@ -27,11 +27,16 @@
   'use strict';
 
   var DB_NAME = 'lizi-local';
-  var DB_VER = 1;
+  var DB_VER = 2;
   var S_TRACK = 'tracks';
   var S_AUDIO = 'audio';
   var S_LYRIC = 'lyric';
+  var S_HANDLE = 'handles';
   var AUDIO_EXT = /\.(mp3|flac|wav|m4a|m4b|ogg|oga|aac|opus|wma|aiff?)$/i;
+  var SESSION_ID = 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  var URL_CACHE_MAX = 2;
+  /** 仅保存轻量 OS File 引用（不把音频字节复制进 IndexedDB / 内存），用于无路径无 Handle 的兜底环境 */
+  var sessionFiles = new Map();
 
   /* ------------------------------------------------------------------ *
    * IndexedDB 小封装
@@ -49,6 +54,7 @@
         if (!d.objectStoreNames.contains(S_TRACK)) d.createObjectStore(S_TRACK, { keyPath: 'id' });
         if (!d.objectStoreNames.contains(S_AUDIO)) d.createObjectStore(S_AUDIO, { keyPath: 'id' });
         if (!d.objectStoreNames.contains(S_LYRIC)) d.createObjectStore(S_LYRIC, { keyPath: 'id' });
+        if (!d.objectStoreNames.contains(S_HANDLE)) d.createObjectStore(S_HANDLE, { keyPath: 'id' });
       };
       req.onsuccess = function () { res(req.result); };
       req.onerror = function () { rej(req.error || new Error('本地库打开失败')); };
@@ -279,83 +285,304 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * blob URL 缓存（播放用）
+   * blob URL 有界 LRU 缓存（播放用，最多保留 2 条，避免切歌堆积内存）
    * ------------------------------------------------------------------ */
   var urlCache = new Map();
   function dropUrl(id) {
     var u = urlCache.get(id);
     if (u) { try { URL.revokeObjectURL(u); } catch (e) { /* 忽略 */ } urlCache.delete(id); }
   }
+  function cacheUrl(id, u) {
+    if (!u) return '';
+    if (urlCache.has(id)) {
+      var prev = urlCache.get(id);
+      if (prev && prev !== u) { try { URL.revokeObjectURL(prev); } catch (e) { /* 忽略 */ } }
+      urlCache.delete(id);
+    }
+    while (urlCache.size >= URL_CACHE_MAX) {
+      var oldest = urlCache.keys().next().value;
+      if (oldest === undefined) break;
+      dropUrl(oldest);
+    }
+    urlCache.set(id, u);
+    return u;
+  }
+  function clearUrls() {
+    urlCache.forEach(function (u) {
+      try { URL.revokeObjectURL(u); } catch (e) { /* 忽略 */ }
+    });
+    urlCache.clear();
+  }
+  try {
+    window.addEventListener('pagehide', clearUrls);
+    window.addEventListener('beforeunload', clearUrls);
+  } catch (e) { /* 忽略 */ }
 
   /* ------------------------------------------------------------------ *
    * 歌词
    * ------------------------------------------------------------------ */
-  /** YRC 行是 [毫秒,时长](字起点,字时长,0)字；LRC 是 [mm:ss.xx] */
+  function stripBomAndCr(s) {
+    return String(s || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  }
+
+  function countReplacement(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) if (s.charCodeAt(i) === 0xFFFD) n++;
+    return n;
+  }
+
+  /** YRC 行是 [毫秒,时长](字起点,字时长,0)字（不限位数，0ms 开头也能认）；LRC 是 [mm:ss.xx] */
   function lyricFormat(text) {
-    if (/^[ \t]*\[\d{5,},\d+\]/m.test(text)) return 'yrc';
-    if (/^[ \t]*\[\d{1,3}:\d{1,2}/m.test(text)) return 'lrc';
+    var s = stripBomAndCr(text);
+    if (/^[ \t]*\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(s)) return 'yrc';
+    if (/^[ \t]*\[\d{4,},\d+\]/m.test(s) && /\(\d+,\d+,\d+\)/.test(s)) return 'yrc';
     return 'lrc';
   }
 
   function readText(file) {
     return new Promise(function (res, rej) {
+      /* 老内核没有 TextDecoder 时退回原来的 readAsText('utf-8')：行为不变，
+         总比整条歌词导入链路报错好。 */
+      if (typeof TextDecoder !== 'function') {
+        var r0 = new FileReader();
+        r0.onload = function () { res(stripBomAndCr(r0.result || '')); };
+        r0.onerror = function () { rej(r0.error || new Error('歌词读取失败')); };
+        r0.readAsText(file, 'utf-8');
+        return;
+      }
+      /* 完整编码识别：
+         1. 先认 BOM（Windows 记事本 / Foobar / QQ 音乐常导出 UTF-16 LE/BE）；
+         2. 无 BOM 按 UTF-8 解，若出现 U+FFFD 再试 GB18030 / GBK，取替换字符最少者。 */
       var r = new FileReader();
-      r.onload = function () { res(String(r.result || '')); };
+      r.onload = function () {
+        var buf = r.result;
+        var u8 = new Uint8Array(buf);
+        if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) {
+          try { res(stripBomAndCr(new TextDecoder('utf-16le').decode(buf))); return; } catch (e) { /* 继续 */ }
+        }
+        if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) {
+          try { res(stripBomAndCr(new TextDecoder('utf-16be').decode(buf))); return; } catch (e) { /* 继续 */ }
+        }
+        var best = '';
+        var bestBad = Infinity;
+        try {
+          best = new TextDecoder('utf-8').decode(buf);
+          bestBad = countReplacement(best);
+        } catch (e) { best = ''; bestBad = Infinity; }
+        if (bestBad > 0) {
+          var encs = ['gb18030', 'gbk'];
+          for (var i = 0; i < encs.length; i++) {
+            try {
+              var alt = new TextDecoder(encs[i]).decode(buf);
+              var bad = countReplacement(alt);
+              if (bad < bestBad) { best = alt; bestBad = bad; }
+              if (bestBad === 0) break;
+            } catch (e) { /* 当前内核不支持该编码 */ }
+          }
+        }
+        res(stripBomAndCr(best));
+      };
       r.onerror = function () { rej(r.error || new Error('歌词读取失败')); };
-      r.readAsText(file, 'utf-8');
+      r.readAsArrayBuffer(file);
     });
   }
 
   /* ------------------------------------------------------------------ *
-   * 对外 API
+   * 对外 API（全按需引用模式：绝不把音频二进制复制进 IndexedDB）
    * ------------------------------------------------------------------ */
-  async function addFile(file) {
+  function normPathKey(p) {
+    var s = String(p || '');
+    return /^[a-zA-Z]:[\\/]/.test(s) ? s.toLowerCase() : s;
+  }
+
+  function desktopPathOf(file) {
+    try {
+      var lf = window.__desktop && window.__desktop.localFiles;
+      if (lf && typeof lf.pathForFile === 'function') {
+        return String(lf.pathForFile(file) || '');
+      }
+      if (file && typeof file.path === 'string' && file.path) return file.path;
+    } catch (e) { /* 非桌面壳 */ }
+    return '';
+  }
+
+  /** 桌面路径批量登记：POST /api/local-ref 放行白名单，只存元数据 + path，零音频拷贝。 */
+  async function registerPaths(paths) {
+    var clean = (Array.isArray(paths) ? paths : []).filter(function (p) { return typeof p === 'string' && p; });
+    if (!clean.length) return { added: [], existed: [], skipped: [] };
+    var resp = await fetch('/api/local-ref', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: clean }),
+    });
+    if (!resp.ok) throw new Error('本地路径登记失败（' + resp.status + '）');
+    var data = await resp.json();
+    var valid = (data && Array.isArray(data.items)) ? data.items : [];
+    var existingRows = await list().catch(function () { return []; });
+    var byPath = new Map();
+    existingRows.forEach(function (r) {
+      if (r && r.path) byPath.set(normPathKey(r.path), r);
+    });
+    var added = [];
+    var existed = [];
+    for (var i = 0; i < valid.length; i++) {
+      var it = valid[i];
+      var key = normPathKey(it.path);
+      if (byPath.has(key)) {
+        existed.push(byPath.get(key));
+        continue;
+      }
+      var rec = await addRef({
+        path: it.path,
+        fileName: it.fileName,
+        folder: it.folder || '',
+        size: it.size || 0,
+        mime: it.mime || '',
+        album: '本地引用',
+        hasYrc: !!it.hasYrc,
+        hasLrc: !!it.hasLrc,
+      }, { silent: true, skipDupCheck: true });
+      byPath.set(key, rec);
+      added.push(rec);
+    }
+    if (added.length) emit();
+    return { added: added, existed: existed, skipped: (data && data.skipped) || [] };
+  }
+
+  /** 现代浏览器 FileSystemFileHandle 引用：只存 ~100B 句柄，不拷贝音频字节，刷新后可续播。 */
+  async function addHandle(handle, fileHint, opts) {
+    if (!handle || typeof handle.getFile !== 'function') throw new Error('无效的文件句柄');
+    var file = fileHint || await handle.getFile();
     if (!file) throw new Error('没有文件');
     if (file.size && file.size > 300 * 1024 * 1024) {
-      throw new Error('单个文件超过 300 MB，浏览器存储放不下');
+      throw new Error('单个文件超过 300 MB');
     }
-    if (await isEmpty()) throw new Error('本机存储快满了，先删掉几首再导入');
+    var fileName = file.name || handle.name || '';
+    var size = Number(file.size) || 0;
+    /* 同名同大小的句柄去重（刷新后重新选同一批歌可原地更新句柄，不丢已配好的歌词/封面） */
+    var rows = await list().catch(function () { return []; });
+    var dup = rows.find(function (r) {
+      return r && r.ref && (r.refKind === 'handle' || r.refKind === 'session') &&
+        r.fileName === fileName && Number(r.size || 0) === size;
+    });
+    if (dup) {
+      await run(S_HANDLE, 'readwrite', function (s) { return s.put({ id: dup.id, handle: handle }); });
+      dup.refKind = 'handle';
+      delete dup.sessionId;
+      await run(S_TRACK, 'readwrite', function (s) { return s.put(dup); });
+      dropUrl(dup.id);
+      if (!opts || !opts.silent) emit();
+      return Object.assign({}, dup, { _existed: true });
+    }
+
     var id = uid();
-    var meta = metaFromName(file.name);
-    var probe = await Promise.all([probeDuration(file), coverFromFile(file)]);
+    var meta = metaFromName(fileName);
     var rec = {
       id: id,
       source: 'local',
       kind: 'local',
       name: meta.name,
       artists: meta.artists,
-      album: '本地文件',
-      fileName: file.name || '',
+      album: '本地引用',
+      fileName: fileName,
       mime: file.type || '',
-      size: file.size || 0,
-      duration: probe[0] || 0,
-      cover: probe[1] || '',
+      size: size,
+      duration: 0,
+      cover: '',
+      ref: true,
+      refKind: 'handle',
       hasLrc: false,
       hasYrc: false,
       lyricName: '',
       createdAt: Date.now(),
     };
-    await run(S_AUDIO, 'readwrite', function (s) {
-      return s.put({ id: id, blob: file, mime: rec.mime });
-    });
+    await run(S_HANDLE, 'readwrite', function (s) { return s.put({ id: id, handle: handle }); });
     try {
       await run(S_TRACK, 'readwrite', function (s) { return s.put(rec); });
     } catch (e) {
-      /* 音频写进去了但曲目没写：回滚，别留孤儿 Blob 占空间 */
-      try { await run(S_AUDIO, 'readwrite', function (s) { return s.delete(id); }); } catch (e2) { /* 忽略 */ }
+      try { await run(S_HANDLE, 'readwrite', function (s) { return s.delete(id); }); } catch (e2) { /* 忽略 */ }
       throw e;
     }
     dropUrl(id);
-    emit();
+    if (!opts || !opts.silent) emit();
     return rec;
   }
 
-  /** 扫描导入：只写曲目记录（路径引用），不写 audio store，也不碰原文件。
-      ref = { path, name, artists, album, duration, size, mime, fileName, folder }
-      播放时由 urlOf() 转成 /api/local-file；封面留空，界面走占位图。 */
-  async function addRef(ref) {
+  /** 兜底环境（无 Electron 路径、无 FileSystemFileHandle）：
+      仅在内存中保留 OS 惰性 File 指针（不读取字节、不写 IndexedDB audio store），播放时按需流式读取。 */
+  async function addSessionFile(file, opts) {
+    if (!file) throw new Error('没有文件');
+    if (file.size && file.size > 300 * 1024 * 1024) {
+      throw new Error('单个文件超过 300 MB');
+    }
+    var fileName = file.name || '';
+    var size = Number(file.size) || 0;
+    var rows = await list().catch(function () { return []; });
+    var dup = rows.find(function (r) {
+      return r && r.ref && r.refKind === 'session' &&
+        r.fileName === fileName && Number(r.size || 0) === size;
+    });
+    if (dup) {
+      sessionFiles.set(dup.id, file);
+      dup.sessionId = SESSION_ID;
+      await run(S_TRACK, 'readwrite', function (s) { return s.put(dup); });
+      dropUrl(dup.id);
+      if (!opts || !opts.silent) emit();
+      return Object.assign({}, dup, { _existed: true });
+    }
+
+    var id = uid();
+    var meta = metaFromName(fileName);
+    var rec = {
+      id: id,
+      source: 'local',
+      kind: 'local',
+      name: meta.name,
+      artists: meta.artists,
+      album: '本地引用',
+      fileName: fileName,
+      mime: file.type || '',
+      size: size,
+      duration: 0,
+      cover: '',
+      ref: true,
+      refKind: 'session',
+      sessionId: SESSION_ID,
+      hasLrc: false,
+      hasYrc: false,
+      lyricName: '',
+      createdAt: Date.now(),
+    };
+    sessionFiles.set(id, file);
+    await run(S_TRACK, 'readwrite', function (s) { return s.put(rec); });
+    dropUrl(id);
+    if (!opts || !opts.silent) emit();
+    return rec;
+  }
+
+  /** 统一入口：桌面优先登记真实路径（重启不断），否则用惰性会话引用；绝不再把音频复制进 IndexedDB。 */
+  async function addFile(file, opts) {
+    if (!file) throw new Error('没有文件');
+    var p = desktopPathOf(file);
+    if (p) {
+      var res = await registerPaths([p]);
+      if (res.added && res.added.length) return res.added[0];
+      if (res.existed && res.existed.length) return Object.assign({}, res.existed[0], { _existed: true });
+    }
+    return addSessionFile(file, opts);
+  }
+
+  /** 路径引用导入（安卓 MediaStore 扫描 & 桌面按需引用共用）：
+      只写曲目元数据 + path，不写 audio store，不碰原文件。 */
+  async function addRef(ref, opts) {
     if (!ref || !ref.path) throw new Error('没有文件路径');
     var pathStr = String(ref.path);
+    if (!opts || !opts.skipDupCheck) {
+      var existing = await list().catch(function () { return []; });
+      var key = normPathKey(pathStr);
+      var hit = existing.find(function (r) { return r && r.path && normPathKey(r.path) === key; });
+      if (hit) return Object.assign({}, hit, { _existed: true });
+    }
     var fileName = String(ref.fileName || pathStr.split(/[\\/]/).pop() || '');
     var meta = metaFromName(fileName);
     var rec = {
@@ -364,7 +591,7 @@
       kind: 'local',
       name: ref.name || meta.name,
       artists: ref.artists || meta.artists,
-      album: ref.album || '手机导入',
+      album: ref.album || '本地引用',
       fileName: fileName,
       mime: ref.mime || '',
       size: Number(ref.size) || 0,
@@ -373,14 +600,15 @@
       path: pathStr,
       folder: ref.folder || '',
       ref: true,
-      hasLrc: false,
-      hasYrc: false,
+      refKind: 'path',
+      hasLrc: !!ref.hasLrc,
+      hasYrc: !!ref.hasYrc,
       lyricName: '',
       createdAt: Date.now(),
     };
     await run(S_TRACK, 'readwrite', function (s) { return s.put(rec); });
     dropUrl(rec.id);
-    emit();
+    if (!opts || !opts.silent) emit();
     return rec;
   }
 
@@ -401,27 +629,83 @@
     catch (e) { return 0; }
   }
 
-  /** 播放地址：路径引用的曲目回 /api/local-file，其余走 blob URL（按 id 缓存）。
-      文件被删后调用会拿到 null。 */
+  function isPlayable(track) {
+    if (!track) return false;
+    if (track.refKind === 'session') return sessionFiles.has(track.id);
+    return true;
+  }
+
+  /** 播放地址（按需读取，绝不常驻全量音频在内存）：
+      1. 路径引用（桌面 Electron / 安卓扫描）→ /api/local-file 流式 Range 读取；
+      2. FileSystemFileHandle（现代浏览器）→ 校验权限后 handle.getFile() 造短期 blob URL（LRU 最多 2 条）；
+      3. 会话 File 指针（兜底浏览器）→ 造短期 blob URL（LRU 最多 2 条）；
+      4. 旧版遗留 audio store → 兼容播放（同样走 LRU 最多 2 条）。 */
   async function urlOf(id) {
-    if (urlCache.has(id)) return urlCache.get(id);
+    if (urlCache.has(id)) {
+      var hit = urlCache.get(id);
+      urlCache.delete(id);
+      urlCache.set(id, hit);
+      return hit;
+    }
     var t = null;
     try { t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); }); }
     catch (e) { t = null; }
     if (t && t.path) {
       return '/api/local-file?path=' + encodeURIComponent(String(t.path));
     }
-    var row = await run(S_AUDIO, 'readonly', function (s) { return s.get(id); });
-    if (!row || !row.blob) return null;
-    var u = URL.createObjectURL(row.blob);
-    urlCache.set(id, u);
-    return u;
+    if (t && t.refKind === 'handle') {
+      try {
+        var hrow = await run(S_HANDLE, 'readonly', function (s) { return s.get(id); });
+        var handle = hrow && hrow.handle;
+        if (!handle || typeof handle.getFile !== 'function') return null;
+        if (typeof handle.queryPermission === 'function') {
+          var perm = await handle.queryPermission({ mode: 'read' });
+          if (perm !== 'granted' && typeof handle.requestPermission === 'function') {
+            perm = await handle.requestPermission({ mode: 'read' });
+          }
+          if (perm !== 'granted') return null;
+        }
+        var hf = await handle.getFile();
+        if (!hf) return null;
+        return cacheUrl(id, URL.createObjectURL(hf));
+      } catch (e) {
+        return null;
+      }
+    }
+    if (sessionFiles.has(id)) {
+      try {
+        var sf = sessionFiles.get(id);
+        return sf ? cacheUrl(id, URL.createObjectURL(sf)) : null;
+      } catch (e) { return null; }
+    }
+    /* 兼容旧版本完整写入 IndexedDB 的遗留曲目 */
+    if (!t || !t.ref) {
+      var row = await run(S_AUDIO, 'readonly', function (s) { return s.get(id); });
+      if (row && row.blob) return cacheUrl(id, URL.createObjectURL(row.blob));
+    }
+    return null;
   }
 
   async function lyricOf(id) {
     var row = await run(S_LYRIC, 'readonly', function (s) { return s.get(id); });
-    if (!row || !row.text) return null;
-    return { text: row.text, format: row.format || lyricFormat(row.text), name: row.name || '' };
+    if (row && row.text) {
+      return { text: row.text, format: row.format || lyricFormat(row.text), name: row.name || '' };
+    }
+    /* 安卓扫描导入的路径引用曲目：未手动补歌词时，自动查同目录同名 .yrc/.lrc */
+    try {
+      var t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); });
+      if (t && t.path && typeof fetch === 'function') {
+        var r = await fetch('/api/local-lyric?path=' + encodeURIComponent(String(t.path)));
+        if (r && r.ok) {
+          var d = await r.json();
+          if (d && d.text) {
+            var txt = stripBomAndCr(d.text);
+            return { text: txt, format: d.format || lyricFormat(txt), name: d.name || '' };
+          }
+        }
+      }
+    } catch (e) { /* 没有同目录歌词或非安卓环境，静默返回 null */ }
+    return null;
   }
 
   async function setLyricFile(id, file) {
@@ -468,14 +752,59 @@
     var t = null;
     try { t = await get(id); } catch (e) { t = null; }
     await run(S_TRACK, 'readwrite', function (s) { return s.delete(id); });
-    /* 路径引用的曲目没有 audio 记录；就算有也别动，原文件更不会删 */
+    /* 路径 / 句柄引用的曲目没有 audio 记录；绝不删除用户原文件 */
     if (!t || !t.ref) {
-      try { await run(S_AUDIO, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 音频删不掉也不影响曲目 */ }
+      try { await run(S_AUDIO, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 忽略 */ }
     }
+    try { await run(S_HANDLE, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 忽略 */ }
     try { await run(S_LYRIC, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 没有歌词 */ }
+    sessionFiles.delete(id);
     dropUrl(id);
+    /* 桌面白名单清理：确认没有其它曲目共用同一路径后再撤销 */
+    if (t && t.path && !/^\/(storage|sdcard)\//.test(String(t.path)) && typeof fetch === 'function') {
+      try {
+        var rest = await list().catch(function () { return []; });
+        var key = normPathKey(t.path);
+        var stillUsed = rest.some(function (r) { return r && r.path && normPathKey(r.path) === key; });
+        if (!stillUsed) {
+          fetch('/api/local-ref', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: t.path }),
+          }).catch(function () {});
+        }
+      } catch (e) { /* 忽略 */ }
+    }
     emit();
     return true;
+  }
+
+  /** 统计引用曲目与旧版整曲缓存曲目占用，方便老用户一键释放空间 */
+  async function storageStats() {
+    var rows = await list().catch(function () { return []; });
+    var refCount = 0;
+    var legacyCount = 0;
+    var legacyBytes = 0;
+    rows.forEach(function (t) {
+      if (t && t.ref) refCount++;
+      else if (t) { legacyCount++; legacyBytes += Number(t.size) || 0; }
+    });
+    return { total: rows.length, refCount: refCount, legacyCount: legacyCount, legacyBytes: legacyBytes };
+  }
+
+  /** 清理旧版复制进 IndexedDB 的完整音频缓存（保留所有按需引用曲目） */
+  async function clearLegacyAudio() {
+    var rows = await list().catch(function () { return []; });
+    var legacyIds = rows.filter(function (t) { return t && !t.ref; }).map(function (t) { return t.id; });
+    try { await run(S_AUDIO, 'readwrite', function (s) { return s.clear(); }); } catch (e) { /* 忽略 */ }
+    for (var i = 0; i < legacyIds.length; i++) {
+      var id = legacyIds[i];
+      try { await run(S_TRACK, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 忽略 */ }
+      try { await run(S_LYRIC, 'readwrite', function (s) { return s.delete(id); }); } catch (e) { /* 忽略 */ }
+      dropUrl(id);
+    }
+    emit();
+    return { removed: legacyIds.length };
   }
 
   /** 本地搜索：歌名 / 歌手 / 文件名，空关键词返回全部 */
@@ -501,6 +830,9 @@
   window.LIZI_LOCAL = {
     addFile: addFile,
     addRef: addRef,
+    addHandle: addHandle,
+    addSessionFile: addSessionFile,
+    registerPaths: registerPaths,
     list: list,
     get: get,
     count: count,
@@ -511,6 +843,11 @@
     setCoverFile: setCoverFile,
     search: search,
     onChange: onChange,
+    isPlayable: isPlayable,
+    storageStats: storageStats,
+    clearLegacyAudio: clearLegacyAudio,
+    releaseUrl: dropUrl,
+    clearUrls: clearUrls,
     uid: uid,
     metaFromName: metaFromName,
     isAudio: function (file) {

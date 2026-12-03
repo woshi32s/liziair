@@ -148,12 +148,17 @@ const saveP = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catc
 
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
-  W = window.innerWidth; H = window.innerHeight;
+  W = Math.max(1, window.innerWidth || 1);
+  H = Math.max(1, window.innerHeight || 1);
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 resize();
-addEventListener('resize', () => { resize(); buildAnchors(); });
+addEventListener('resize', () => {
+  resize();
+  buildAnchors();
+  if (W >= 32 && H >= 32) reflow(true);
+});
 
 /* ---------------- 粒子 ---------------- */
 const N = 12000;
@@ -186,12 +191,16 @@ function buildAnchors() {
   for (let i = 0; i < 96; i++) {
     const g = i * 2.399963;
     const rr = 0.35 + 0.65 * (((i * 37) % 97) / 97);
+    const baseZ = 0.9 + 0.4 * (((i * 53) % 89) / 89);
     // 存**归一化**坐标（-1~1），实际落点等知道这句字多宽之后再映射 ——
     // 直接存像素坐标的话，字宽一变就会跑到屏幕外或者全挤在一起。
     anchors.push({
       nx: Math.cos(g) * rr,
       ny: Math.sin(g) * rr * 0.75,
-      z: 0.9 + 0.4 * (((i * 53) % 89) / 89),
+      x: W / 2,
+      y: H / 2,
+      z: baseZ,
+      baseZ,
     });
   }
 }
@@ -213,29 +222,36 @@ const octx = off.getContext('2d', { willReadFrequently: true });
 
 /** 返回 { pts, owner, n }：pts 是点集，owner[k] 是第 k 个点属于第几个字 */
 function glyphPoints(text) {
-  const chars = Array.from(text);
+  const clean = String(text == null ? '' : text);
+  if (!clean.trim() || W < 32 || H < 32) return { pts: [], owner: [], n: 0 };
+  const chars = Array.from(clean);
   const n = chars.length || 1;
-  const F = P.size;
-  const maxW = Math.min(W * 0.66, 1180);
+  const F = Math.max(16, Number(P.size) || DEFAULTS.size);
+  const maxW = Math.max(64, Math.min(W * 0.66, 1180));
   // 每次都从 P.font 取字体：改设置后下一次采样就会用新字体（这个形态没有跨句字形缓存）
   const font = P.font || DEFAULTS.font;
   octx.font = `800 ${F}px ${font}`;
-  let w = Math.ceil(octx.measureText(text).width) + 8;
-  const fs = w > maxW ? F * (maxW / w) : F;
+  let w = Math.ceil(octx.measureText(clean).width) + 8;
+  const fs = Math.max(12, w > maxW ? F * (maxW / Math.max(1, w)) : F);
   octx.font = `800 ${fs}px ${font}`;
-  w = Math.ceil(octx.measureText(text).width) + 8;
-  const h = Math.ceil(fs * 1.35);
+  w = Math.max(1, Math.min(2048, Math.ceil(octx.measureText(clean).width) + 8));
+  const h = Math.max(1, Math.min(512, Math.ceil(fs * 1.35)));
   off.width = w; off.height = h;
   octx.clearRect(0, 0, w, h);
   octx.font = `800 ${fs}px ${font}`;
   octx.textAlign = 'left'; octx.textBaseline = 'middle';
   octx.fillStyle = '#fff';
   const pad = 4;
-  octx.fillText(text, pad, h / 2);
+  octx.fillText(clean, pad, h / 2);
 
   // 每个字的 x 边界（用来把点归到具体的字）
-  const bx = [];
-  for (let i = 0; i <= n; i++) bx.push(pad + octx.measureText(chars.slice(0, i).join('')).width);
+  const bx = new Float32Array(n + 1);
+  let prefix = '';
+  bx[0] = pad;
+  for (let i = 1; i <= n; i++) {
+    prefix += chars[i - 1];
+    bx[i] = pad + octx.measureText(prefix).width;
+  }
   const mid = w / 2;
 
   const d = octx.getImageData(0, 0, w, h).data;
@@ -243,8 +259,9 @@ function glyphPoints(text) {
   const owner = [];
   const step = 2;
   for (let y = 0; y < h; y += step) {
+    const rowOff = y * w;
     for (let x = 0; x < w; x += step) {
-      if (d[(y * w + x) * 4 + 3] <= 128) continue;
+      if (d[(rowOff + x) * 4 + 3] <= 128) continue;
       // 归到所属的字
       let c = 0;
       while (c < n - 1 && x >= bx[c + 1]) c++;
@@ -255,8 +272,12 @@ function glyphPoints(text) {
   return { pts, owner, n };
 }
 
-const order = new Int32Array(N);
-const dist = new Float32Array(N);
+/* O(N) 径向距离分桶挑选（替代 12000 元素的 Array.from().sort()，零 GC 分配、无 NaN 比较） */
+const RADIAL_BINS = 64;
+const binCount = new Int32Array(RADIAL_BINS);
+const binOffset = new Int32Array(RADIAL_BINS);
+const pBin = new Uint8Array(N);
+const picked = new Int32Array(N);
 
 /**
  * 派活。逐字成形时每个字有自己的起始时刻：
@@ -267,7 +288,7 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
   const TM = targetMode || 1;
   const { pts, owner, n } = glyphPoints(text);
   const pc = pts.length / 2;
-  if (!pc) return;
+  if (!pc) return false;
 
   /* 把落点夹回屏幕内。
      锚点是按黄金角散布的，可能落在很靠边的地方；而一行字上千像素宽，
@@ -280,27 +301,26 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
     if (pts[k + 1] < by0) by0 = pts[k + 1];
     if (pts[k + 1] > by1) by1 = pts[k + 1];
   }
-  const M = 56;
+  const M = Math.min(56, Math.floor(Math.min(W, H) * 0.14));
   const hw = (bx1 - bx0) / 2, hh = (by1 - by0) / 2;
   const gcx = (bx0 + bx1) / 2, gcy = (by0 + by1) / 2;
 
   /* 相机 z 会把字整体放大（渲染是 (世界坐标 - 相机) * cam.z）。
-     所以先按字形尺寸把 z 压到"放大之后仍然放得下"，
-     否则字会超出边距，上下被拦腰截断。 */
-  a.z = Math.min(a.z, (W / 2 - M) / Math.max(1, hw), (H / 2 - M) / Math.max(1, hh));
+     每次从 a.baseZ 重新计算（绝不永久把共享锚点越压越小），并夹住下限防 0/负缩放。 */
+  const baseZ = Number.isFinite(a.baseZ) ? a.baseZ : 1.0;
+  a.z = Math.max(0.35, Math.min(baseZ, (W / 2 - M) / Math.max(1, hw), (H / 2 - M) / Math.max(1, hh)));
 
   if (TM === 2) {
-    /* 酝酿中的下一句：要放在**当前镜头能完整看到**的范围里。
-       如果按它自己的锚点摆，而镜头还指着上一句，两句位置差得远时
-       整句就会被画面边缘截断 —— 看到的就是"只剩半截的字"。 */
-    const rw = Math.max(24, (W / 2 - M) / cam.z - hw);
-    const rh = Math.max(24, (H / 2 - M) / cam.z - hh);
-    a.x = cam.x + a.nx * rw - gcx;
-    a.y = cam.y + a.ny * rh - gcy;
+    /* 酝酿中的下一句：要放在**当前镜头能完整看到**的范围里。 */
+    const safeCamZ = Math.max(0.35, Number.isFinite(cam.z) ? cam.z : 1);
+    const safeCamX = Number.isFinite(cam.x) ? cam.x : W / 2;
+    const safeCamY = Number.isFinite(cam.y) ? cam.y : H / 2;
+    const rw = Math.max(24, (W / 2 - M) / safeCamZ - hw);
+    const rh = Math.max(24, (H / 2 - M) / safeCamZ - hh);
+    a.x = safeCamX + a.nx * rw - gcx;
+    a.y = safeCamY + a.ny * rh - gcy;
   } else {
-    /* 当前句：镜头会飞到它上面，所以按归一化坐标铺满合法区间。
-       不能用夹取（Math.max/min）—— 那会把超出范围的锚点全压到边界上，
-       散布塌掉，每行字就挤到一起了。 */
+    /* 当前句：镜头会飞到它上面，所以按归一化坐标铺满合法区间。 */
     const hwz = hw * a.z, hhz = hh * a.z;
     const x0 = M + hwz - gcx * a.z, x1 = W - M - hwz - gcx * a.z;
     const y0 = M + hhz - gcy * a.z, y1 = H - M - hhz - gcy * a.z;
@@ -317,8 +337,6 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
     else onset = lineT;                                                                            // 整句一起
     start[c] = onset - (c === 0 ? P.lead : P.charLead);
   }
-  /* 首字先出：整句模式下只让首字按 lead 提前飞，其余字压到句首时刻。
-     逐字模式本身每个字已有自己的 onset，再叠一层会把两种时序搅乱，所以只在整句模式生效。 */
   if (P.firstLead && !P.byChar) {
     for (let c = 1; c < n; c++) start[c] = lineT;
   }
@@ -327,20 +345,36 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
   const byChar = Array.from({ length: n }, () => []);
   for (let k = 0; k < pc; k++) byChar[owner[k]].push(k);
 
-  // 挑离落点最近的粒子。
-  // 酝酿（TM=2）时**只能从自由粒子里挑**，否则会把正在显示那一句的粒子抢走，
-  // 当前句会突然缺一块。
-  for (let i = 0; i < N; i++) {
-    if (TM === 2 && mode[i] !== 0) { dist[i] = Infinity; order[i] = i; continue; }
-    const dx = px[i] - a.x, dy = py[i] - a.y;
-    dist[i] = dx * dx + dy * dy;
-    order[i] = i;
-  }
-  const arr = Array.from(order).sort((i, j) => dist[i] - dist[j]);
-
-  const K = Math.min(P.textN, N);
-  // 只清掉自己这一组，别把另一组（正在显示 / 正在酝酿）也清了
+  // 先清掉自己这一组，再 O(N) 径向分桶挑离落点最近的 K 颗粒子
   for (let i = 0; i < N; i++) if (mode[i] === TM) mode[i] = 0;
+
+  binCount.fill(0);
+  const scaleInv = RADIAL_BINS / 1600;
+  let eligible = 0;
+  for (let i = 0; i < N; i++) {
+    if (TM === 2 && mode[i] !== 0) { pBin[i] = 255; continue; }
+    const dx = px[i] - a.x, dy = py[i] - a.y;
+    let b = (Math.sqrt(dx * dx + dy * dy) * scaleInv) | 0;
+    if (b >= RADIAL_BINS) b = RADIAL_BINS - 1;
+    pBin[i] = b;
+    binCount[b]++;
+    eligible++;
+  }
+
+  const K = Math.min(P.textN, eligible, N);
+  if (K <= 0) return false;
+
+  let acc = 0;
+  for (let b = 0; b < RADIAL_BINS; b++) {
+    binOffset[b] = acc;
+    acc += binCount[b];
+  }
+  for (let i = 0; i < N; i++) {
+    const b = pBin[i];
+    if (b === 255) continue;
+    const pos = binOffset[b]++;
+    if (pos < K) picked[pos] = i;
+  }
 
   // 按每个字的点数比例分配粒子
   let k = 0;
@@ -349,7 +383,7 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
     if (!list.length) continue;
     const want = Math.max(1, Math.round(K * list.length / pc));
     for (let j = 0; j < want && k < K; j++, k++) {
-      const i = arr[k];
+      const i = picked[k];
       const pi = list[(j * list.length / want) | 0];
       tx[i] = a.x + pts[pi * 2] + (Math.random() - 0.5) * 1.6;
       ty[i] = a.y + pts[pi * 2 + 1] + (Math.random() - 0.5) * 1.6;
@@ -357,6 +391,7 @@ function assignText(text, a, chars, lineT, lineDur, targetMode) {
       mode[i] = TM;
     }
   }
+  return true;
 }
 
 /**
@@ -369,8 +404,9 @@ function reflow(brewToo) {
   if (curIdx >= 0 && lines[curIdx]) {
     const L = lines[curIdx];
     const a = anchors[curIdx % anchors.length];
-    assignText(L.text, a, L.chars, L.t, L.dur || 4);
-    cam.tx = a.x; cam.ty = a.y; cam.tz = a.z;
+    if (assignText(L.text, a, L.chars, L.t, L.dur || 4) && Number.isFinite(a.x) && Number.isFinite(a.y)) {
+      cam.tx = a.x; cam.ty = a.y; cam.tz = a.z;
+    }
   }
   if (brewToo && brewIdx >= 0 && brewIdx !== curIdx && lines[brewIdx]) {
     const L = lines[brewIdx];
@@ -380,7 +416,9 @@ function reflow(brewToo) {
 }
 
 const shocks = [];
-const shock = (x, y, p) => shocks.push({ x, y, p, t: 0 });
+const shock = (x, y, p) => {
+  if (shocks.length < 16 && Number.isFinite(x) && Number.isFinite(y)) shocks.push({ x, y, p, t: 0 });
+};
 
 const hint = document.getElementById('hint');
 let last = performance.now();
@@ -389,189 +427,201 @@ let lastT = -1;
 let statAt = 0;
 
 function frame(nowMs) {
-  const dt = Math.min(0.05, (nowMs - last) / 1000);
-  last = nowMs; t0 += dt;
-  const T = now();
+  requestAnimationFrame(frame);
+  try {
+    const dt = Math.max(0.001, Math.min(0.05, (nowMs - last) / 1000));
+    last = nowMs; t0 += dt;
+    if (W < 32 || H < 32) return;
+    const T = now();
 
-  /* ================= 节奏 =================
-     这里必须分成两件事，混在一起就会"没念完就切"：
-       · curIdx  —— 屏幕上**显示**哪一句。只在 lines[i].t 这一刻切换，
-                    绝不提前，否则上一句会被提前顶掉。
-       · brewIdx —— 在别处**酝酿**哪一句。提前 lead 秒开始，粒子飞过去组字。
-     两句同时在场：你看到上一句还在，下一句已经在旁边慢慢聚起来了。
-     到点镜头"啪"地切过去，那边字已经立好。 */
-  if (lines.length) {
-    if (T < lastT - 0.6) { curIdx = -1; brewIdx = -1; phase = 'idle'; }
-    lastT = T;
+    /* 相机 NaN 自愈兜底 */
+    if (!Number.isFinite(cam.x)) cam.x = W / 2;
+    if (!Number.isFinite(cam.y)) cam.y = H / 2;
+    if (!Number.isFinite(cam.z) || cam.z < 0.25) cam.z = 1;
+    if (!Number.isFinite(cam.tx)) cam.tx = cam.x;
+    if (!Number.isFinite(cam.ty)) cam.ty = cam.y;
+    if (!Number.isFinite(cam.tz) || cam.tz < 0.25) cam.tz = 1;
 
-    // 显示切换：正好在句首
-    let ci = curIdx;
-    while (ci + 1 < lines.length && T >= lines[ci + 1].t) ci++;
-    if (ci !== curIdx) {
-      // 上一句：散开
-      if (curIdx >= 0) {
-        for (let i = 0; i < N; i++) {
-          if (mode[i] !== 1) continue;
-          const dx = px[i] - cam.x, dy = py[i] - cam.y;
-          const l = Math.hypot(dx, dy) || 1;
-          const sp = P.burst * (0.6 + Math.random() * 1.2);
-          vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp;
-          mode[i] = 0;
+    /* ================= 节奏 ================= */
+    if (lines.length) {
+      if (T < lastT - 0.6) {
+        curIdx = -1; brewIdx = -1; phase = 'idle';
+        for (let i = 0; i < N; i++) mode[i] = 0;
+      }
+      lastT = T;
+
+      // 显示切换：正好在句首
+      let ci = curIdx;
+      while (ci + 1 < lines.length && T >= lines[ci + 1].t) ci++;
+      if (ci !== curIdx) {
+        // 上一句：散开
+        if (curIdx >= 0) {
+          for (let i = 0; i < N; i++) {
+            if (mode[i] !== 1) continue;
+            const dx = px[i] - cam.x, dy = py[i] - cam.y;
+            const l = Math.hypot(dx, dy) || 1;
+            const sp = P.burst * (0.6 + Math.random() * 1.2);
+            vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp;
+            mode[i] = 0;
+          }
+        }
+        curIdx = ci;
+        // 已经酝酿好的那一组直接转正
+        let promoted = 0;
+        for (let i = 0; i < N; i++) if (mode[i] === 2) { mode[i] = 1; promoted++; }
+        brewIdx = -1;
+        // 没酝酿过（拖了进度条直接跳过来）就当场分配，别让这一句空着
+        const L0 = lines[curIdx];
+        let okCur = promoted > 0;
+        if (!okCur && L0) {
+          okCur = assignText(L0.text, anchors[curIdx % anchors.length], L0.chars, L0.t, L0.dur || 4, 1);
+        }
+        if (L0 && okCur) {
+          const a = anchors[curIdx % anchors.length];
+          if (Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z)) {
+            cam.tx = a.x; cam.ty = a.y; cam.tz = Math.max(0.35, a.z);
+          }
+          phase = 'form'; phaseT = 0;
         }
       }
-      curIdx = ci;
-      // 已经酝酿好的那一组直接转正
-      let promoted = 0;
-      for (let i = 0; i < N; i++) if (mode[i] === 2) { mode[i] = 1; promoted++; }
-      brewIdx = -1;
-      // 没酝酿过（拖了进度条直接跳过来）就当场分配，别让这一句空着
-      if (promoted === 0 && lines[curIdx]) {
-        const L0 = lines[curIdx];
-        assignText(L0.text, anchors[curIdx % anchors.length], L0.chars, L0.t, L0.dur || 4, 1);
+
+      // 酝酿：提前 lead 秒把下一句组起来（两句同时在场）
+      const next = curIdx + 1;
+      if (next < lines.length && brewIdx !== next) {
+        const gap = lines[next].t - (lines[curIdx] ? lines[curIdx].t : 0);
+        const lead = Math.min(P.lead, Math.max(0.4, gap * 0.55));
+        if (T >= lines[next].t - lead) {
+          const L = lines[next];
+          const a = anchors[next % anchors.length];
+          assignText(L.text, a, L.chars, L.t, L.dur || 4, 2);
+          brewIdx = next;
+        }
       }
-      const L = lines[curIdx];
-      if (L) {
-        const a = anchors[curIdx % anchors.length];
-        cam.tx = a.x; cam.ty = a.y; cam.tz = a.z;   // 镜头啪地切过去
-        phase = 'form'; phaseT = 0;
+      const cur = lines[curIdx];
+      if (cur && phase === 'form') {
+        phaseT += dt;
+        if (phaseT > P.formT) phase = 'hold';
       }
+      hint.style.opacity = lines.length ? (curIdx >= 0 ? '0' : '1') : '0.5';
     }
 
-    // 酝酿：提前 lead 秒把下一句组起来（两句同时在场）
-    const next = curIdx + 1;
-    if (next < lines.length && brewIdx !== next) {
-      const gap = lines[next].t - (lines[curIdx] ? lines[curIdx].t : 0);
-      const lead = Math.min(P.lead, Math.max(0.4, gap * 0.55));
-      if (T >= lines[next].t - lead) {
-        const L = lines[next];
-        const a = anchors[next % anchors.length];
-        assignText(L.text, a, L.chars, L.t, L.dur || 4, 2);
-        brewIdx = next;
-      }
-    }
-    const cur = lines[curIdx];
-    if (cur && phase === 'form') {
-      phaseT += dt;
-      if (phaseT > P.formT) phase = 'hold';
-    }
-    hint.style.opacity = lines.length ? (curIdx >= 0 ? '0' : '1') : '0.5';
-  }
+    const ce = 1 - Math.pow(0.0004, dt * P.camK);
+    cam.x += (cam.tx - cam.x) * ce * 0.85;
+    cam.y += (cam.ty - cam.y) * ce * 0.85;
+    cam.z += (cam.tz - cam.z) * ce * 0.6;
 
-  const ce = 1 - Math.pow(0.0004, dt * P.camK);
-  cam.x += (cam.tx - cam.x) * ce * 0.85;
-  cam.y += (cam.ty - cam.y) * ce * 0.85;
-  cam.z += (cam.tz - cam.z) * ce * 0.6;
+    for (const s of shocks) s.t += dt;
+    for (let k = shocks.length - 1; k >= 0; k--) if (shocks[k].t > 0.8) shocks.splice(k, 1);
 
-  for (const s of shocks) s.t += dt;
-  for (let k = shocks.length - 1; k >= 0; k--) if (shocks[k].t > 0.8) shocks.splice(k, 1);
-
-  /* ---- 物理：没轮到的粒子照旧在流场里飘 ---- */
-  for (let i = 0; i < N; i++) {
-    const on = mode[i] !== 0 && T >= startAt[i];
-    if (on) {
-      const dx = tx[i] - px[i], dy = ty[i] - py[i];
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d > 0.01) {
-        // 远就全速冲、近就自然减速（d*9 就是减速段）。
-        // 不能按 phase 判断速度：酝酿发生在上一句的 hold 期间，
-        // 那样酝酿中的粒子只会用 340px/s 慢慢爬，开唱时根本到不了位。
-        const want = Math.min(P.fly, d * 9);
-        vx[i] = (dx / d) * want; vy[i] = (dy / d) * want;
-      } else { vx[i] = 0; vy[i] = 0; }
-    } else {
-      const a = flowAngle(px[i], py[i], t0);
-      vx[i] += Math.cos(a) * 34 * dt;
-      vy[i] += Math.sin(a) * 34 * dt;
-      vx[i] *= 0.972; vy[i] *= 0.972;
-    }
-    for (const s of shocks) {
-      const dx = px[i] - s.x, dy = py[i] - s.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < 460 * 460 && d2 > 1) {
-        const d = Math.sqrt(d2);
-        const f = s.p * (1 - d / 460) * (1 - s.t / 0.8) * 1100 / d;
-        vx[i] += dx * f * dt; vy[i] += dy * f * dt;
-      }
-    }
-    px[i] += vx[i] * dt; py[i] += vy[i] * dt;
-    if (px[i] - cam.x > 1250) px[i] -= 2500;
-    if (px[i] - cam.x < -1250) px[i] += 2500;
-    if (py[i] - cam.y > 850) py[i] -= 1700;
-    if (py[i] - cam.y < -850) py[i] += 1700;
-  }
-
-  /* ================= 绘制 ================= */
-  ctx.fillStyle = `rgba(5,6,10,${P.trail})`;
-  ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'lighter';
-  const [ar, ag, ab] = accent;
-
-  // 背景流场（含"还没轮到"的组字粒子）
-  for (let b = 0; b < 5; b++) {
-    const al = Math.min(1, (0.34 + 0.16 * b) * P.bg);
-    ctx.strokeStyle = `rgba(${ar},${ag},${ab},${al.toFixed(3)})`;
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
+    /* ---- 物理：没轮到的粒子照旧在流场里飘 ---- */
+    const hasShocks = shocks.length > 0;
     for (let i = 0; i < N; i++) {
-      if (mode[i] !== 0 && T >= startAt[i]) continue;
-      if (bucket[i] !== b) continue;
-      const sx = w2sX(px[i]), sy = w2sY(py[i]);
-      if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
-      ctx.moveTo(w2sX(px[i] - vx[i] * 0.085), w2sY(py[i] - vy[i] * 0.085));
-      ctx.lineTo(sx, sy);
+      const on = mode[i] !== 0 && T >= startAt[i];
+      if (on) {
+        const dx = tx[i] - px[i], dy = ty[i] - py[i];
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 0.01) {
+          const want = Math.min(P.fly, d * 9);
+          vx[i] = (dx / d) * want; vy[i] = (dy / d) * want;
+        } else { vx[i] = 0; vy[i] = 0; }
+      } else {
+        const a = flowAngle(px[i], py[i], t0);
+        vx[i] += Math.cos(a) * 34 * dt;
+        vy[i] += Math.sin(a) * 34 * dt;
+        vx[i] *= 0.972; vy[i] *= 0.972;
+      }
+      if (hasShocks) {
+        for (let si = 0; si < shocks.length; si++) {
+          const s = shocks[si];
+          const dx = px[i] - s.x, dy = py[i] - s.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 460 * 460 && d2 > 1) {
+            const d = Math.sqrt(d2);
+            const f = s.p * (1 - d / 460) * (1 - s.t / 0.8) * 1100 / d;
+            vx[i] += dx * f * dt; vy[i] += dy * f * dt;
+          }
+        }
+      }
+      px[i] += vx[i] * dt; py[i] += vy[i] * dt;
+      if (px[i] - cam.x > 1250) px[i] -= 2500;
+      if (px[i] - cam.x < -1250) px[i] += 2500;
+      if (py[i] - cam.y > 850) py[i] -= 1700;
+      if (py[i] - cam.y < -850) py[i] += 1700;
     }
-    ctx.stroke();
-  }
 
-  // 已经轮到的组字粒子
-  const tsz = Math.max(2.3, 3.1 * cam.z);
-  // 当前句
-  ctx.fillStyle = `rgba(${Math.min(255, ar + 130)},${Math.min(255, ag + 125)},${Math.min(255, ab + 90)},0.97)`;
-  for (let i = 0; i < N; i++) {
-    if (mode[i] !== 1 || T < startAt[i]) continue;
-    const sx = w2sX(px[i]), sy = w2sY(py[i]);
-    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
-    ctx.fillRect(sx - tsz / 2, sy - tsz / 2, tsz, tsz);
-  }
-  // 酝酿中的下一句：暗一档，读得出是"还没轮到"
-  ctx.fillStyle = `rgba(${Math.min(255, ar + 80)},${Math.min(255, ag + 78)},${Math.min(255, ab + 55)},0.52)`;
-  for (let i = 0; i < N; i++) {
-    if (mode[i] !== 2 || T < startAt[i]) continue;
-    const sx = w2sX(px[i]), sy = w2sY(py[i]);
-    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
-    ctx.fillRect(sx - tsz / 2, sy - tsz / 2, tsz, tsz);
-  }
-  ctx.strokeStyle = `rgba(${Math.min(255, ar + 115)},${Math.min(255, ag + 110)},${Math.min(255, ab + 80)},0.55)`;
-  ctx.lineWidth = 1.7;
-  ctx.beginPath();
-  let trail = false;
-  for (let i = 0; i < N; i++) {
-    if (mode[i] === 0 || T < startAt[i]) continue;
-    if (vx[i] * vx[i] + vy[i] * vy[i] <= 16000) continue;
-    const sx = w2sX(px[i]), sy = w2sY(py[i]);
-    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
-    ctx.moveTo(w2sX(px[i] - vx[i] * 0.014), w2sY(py[i] - vy[i] * 0.014));
-    ctx.lineTo(sx, sy);
-    trail = true;
-  }
-  if (trail) ctx.stroke();
+    /* ================= 绘制 ================= */
+    ctx.fillStyle = `rgba(5,6,10,${P.trail})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    const [ar, ag, ab] = accent;
 
-  ctx.globalCompositeOperation = 'source-over';
+    // 背景流场（含"还没轮到"的组字粒子）
+    for (let b = 0; b < 5; b++) {
+      const al = Math.min(1, (0.34 + 0.16 * b) * P.bg);
+      ctx.strokeStyle = `rgba(${ar},${ag},${ab},${al.toFixed(3)})`;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        if (mode[i] !== 0 && T >= startAt[i]) continue;
+        if (bucket[i] !== b) continue;
+        const sx = w2sX(px[i]), sy = w2sY(py[i]);
+        if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
+        ctx.moveTo(w2sX(px[i] - vx[i] * 0.085), w2sY(py[i] - vy[i] * 0.085));
+        ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+    }
 
-  /* ---- 状态栏 ---- */
-  if (!panel.hidden && nowMs - statAt > 240) {
-    statAt = nowMs;
-    const cur = lines[curIdx];
-    const nxt = lines[curIdx + 1];
-    const pct = cur && nxt ? Math.round((T - cur.t) / Math.max(0.01, nxt.t - cur.t) * 100) : 0;
-    pstat.textContent =
-      `现在 ${T.toFixed(2)}s   第 ${curIdx + 1}/${lines.length} 句   ${phase}   逐字=${P.byChar ? '开' : '关'}\n` +
-      (cur ? `本句开唱 ${cur.t.toFixed(2)}s${cur.chars ? '（YRC 逐字）' : '（LRC 均分）'}` : '') +
-      (nxt ? `   下一句 ${nxt.t.toFixed(2)}s（还有 ${(nxt.t - T).toFixed(2)}s）\n` +
-             `本句进度 ${pct}%` : '');
+    // 已经轮到的组字粒子
+    const tsz = Math.max(2.3, 3.1 * cam.z);
+    // 当前句
+    ctx.fillStyle = `rgba(${Math.min(255, ar + 130)},${Math.min(255, ag + 125)},${Math.min(255, ab + 90)},0.97)`;
+    for (let i = 0; i < N; i++) {
+      if (mode[i] !== 1 || T < startAt[i]) continue;
+      const sx = w2sX(px[i]), sy = w2sY(py[i]);
+      if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+      ctx.fillRect(sx - tsz / 2, sy - tsz / 2, tsz, tsz);
+    }
+    // 酝酿中的下一句：暗一档，读得出是"还没轮到"
+    ctx.fillStyle = `rgba(${Math.min(255, ar + 80)},${Math.min(255, ag + 78)},${Math.min(255, ab + 55)},0.52)`;
+    for (let i = 0; i < N; i++) {
+      if (mode[i] !== 2 || T < startAt[i]) continue;
+      const sx = w2sX(px[i]), sy = w2sY(py[i]);
+      if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+      ctx.fillRect(sx - tsz / 2, sy - tsz / 2, tsz, tsz);
+    }
+    ctx.strokeStyle = `rgba(${Math.min(255, ar + 115)},${Math.min(255, ag + 110)},${Math.min(255, ab + 80)},0.55)`;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    let trail = false;
+    for (let i = 0; i < N; i++) {
+      if (mode[i] === 0 || T < startAt[i]) continue;
+      if (vx[i] * vx[i] + vy[i] * vy[i] <= 16000) continue;
+      const sx = w2sX(px[i]), sy = w2sY(py[i]);
+      if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+      ctx.moveTo(w2sX(px[i] - vx[i] * 0.014), w2sY(py[i] - vy[i] * 0.014));
+      ctx.lineTo(sx, sy);
+      trail = true;
+    }
+    if (trail) ctx.stroke();
+
+    ctx.globalCompositeOperation = 'source-over';
+
+    /* ---- 状态栏 ---- */
+    if (!panel.hidden && nowMs - statAt > 240) {
+      statAt = nowMs;
+      const cur = lines[curIdx];
+      const nxt = lines[curIdx + 1];
+      const pct = cur && nxt ? Math.round((T - cur.t) / Math.max(0.01, nxt.t - cur.t) * 100) : 0;
+      pstat.textContent =
+        `现在 ${T.toFixed(2)}s   第 ${curIdx + 1}/${lines.length} 句   ${phase}   逐字=${P.byChar ? '开' : '关'}\n` +
+        (cur ? `本句开唱 ${cur.t.toFixed(2)}s${cur.chars ? '（YRC 逐字）' : '（LRC 均分）'}` : '') +
+        (nxt ? `   下一句 ${nxt.t.toFixed(2)}s（还有 ${(nxt.t - T).toFixed(2)}s）\n` +
+               `本句进度 ${pct}%` : '');
+    }
+  } catch (err) {
+    console.error('[stage001] frame error:', err);
   }
-
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -675,6 +725,7 @@ addEventListener('message', (e) => {
     for (let i = 0; i < N; i++) mode[i] = 0;
     if (p.accent) accent = p.accent;
     buildAnchors();
+    cam.x = cam.tx = W / 2; cam.y = cam.ty = H / 2; cam.z = cam.tz = 1;
     clockT = 0; clockAt = performance.now();
     hint.textContent = lines.length ? '等待第一句…' : '这首没有歌词';
     hint.style.opacity = lines.length ? '1' : '0.5';

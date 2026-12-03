@@ -815,6 +815,12 @@
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (window.__liziImmersiveHome
+        && typeof window.__liziImmersiveHome.handleQueueBtnClick === 'function'
+        && window.__liziImmersiveHome.handleQueueBtnClick()) {
+        if (Q.open) closePanel(false);
+        return;
+      }
       if (Q.open) closePanel(true);
       else openPanel('queue');
     });

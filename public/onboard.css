@@ -1161,3 +1161,465 @@
   .setguide__shots svg { width: 58px; height: 36px; }
   #set-sec-guide .setpage__val { margin-left: auto; }
 }
+
+/* ==========================================================================
+   开场引导 v8（选平台 + 选新老交互面板）补充样式
+   纯色深黑底 + 细白描边 + 轻动画（无 backdrop-filter，保证 60fps）
+   ========================================================================== */
+.tour__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tour__step-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.tour__linkbtn {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.tour__linkbtn:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+/* 第 1 步：平台两列卡片网格 */
+.tour__page--pick .tour__plats {
+  width: min(640px, 100%);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 22px;
+}
+.tour__page--pick .tour__plat {
+  margin: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+.tour__page--pick .tour__plat:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+}
+.tour__page--pick .tour__plat[aria-pressed="true"] {
+  border-color: rgba(255, 255, 255, 0.76);
+  background: rgba(255, 255, 255, 0.10);
+}
+.tour__page--pick .tour__platlogo {
+  background: var(--plat-c, #262830);
+  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+}
+.tour__platbadge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(49, 194, 124, 0.20);
+  color: #6ce8a7;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+/* 第 2 步：新老交互面板双卡对比 */
+.tour__page--ui {
+  padding-top: 44px;
+  padding-bottom: 44px;
+}
+.tour__uicards {
+  width: min(740px, 100%);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 22px;
+}
+.tour__uicard {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: #ffffff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tour__uicard:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.055);
+  transform: translateY(-2px);
+}
+.tour__uicard.is-on,
+.tour__uicard[aria-checked="true"] {
+  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+
+/* 迷你界面结构预览图（纯 CSS 矢量线框，零大图零模糊） */
+.tour__mock {
+  position: relative;
+  width: 100%;
+  height: 126px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #12141c;
+  margin-bottom: 14px;
+}
+
+/* 老面板预览：顶栏 + 左栏 + 大海报 + 跑马带 + 底部播放条 */
+.tour__mock--classic {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 6px;
+  background: #161820;
+}
+.tm-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 10px;
+}
+.tm-bar i {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.tm-bar i:nth-child(1) { width: 22px; background: rgba(255, 255, 255, 0.36); }
+.tm-bar i:nth-child(2) { width: 54px; margin-left: auto; }
+.tm-bar i:nth-child(3) { width: 14px; }
+.tm-body {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 7px;
+  min-height: 0;
+}
+.tm-rail {
+  width: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.tm-rail i {
+  display: block;
+  height: 8px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.tm-rail i:first-child { background: rgba(255, 255, 255, 0.42); }
+.tm-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tm-hero {
+  flex: 1 1 auto;
+  border-radius: 7px;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.tm-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  height: 20px;
+}
+.tm-strip i {
+  display: block;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tm-player {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 14px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.tm-player i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.36);
+}
+.tm-player span {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 新面板预览：全屏 3D 形态光晕 + 3D 环形弧卡 + 底部液态三键 */
+.tour__mock--imm {
+  background: radial-gradient(80% 90% at 50% 42%, rgba(92, 118, 255, 0.26) 0%, rgba(18, 20, 30, 0.96) 72%);
+}
+.tm-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.tm-orb--a {
+  width: 78px;
+  height: 78px;
+  left: 22%;
+  top: 12%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
+}
+.tm-orb--b {
+  width: 68px;
+  height: 68px;
+  right: 18%;
+  top: 20%;
+  background: radial-gradient(circle, rgba(130, 170, 255, 0.28) 0%, transparent 72%);
+}
+.tm-arc {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tm-arc i {
+  display: block;
+  width: 28px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  background: rgba(255, 255, 255, 0.10);
+  transform: scale(0.88);
+}
+.tm-arc i.is-mid {
+  width: 34px;
+  height: 40px;
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.22);
+  transform: translateY(-4px) scale(1);
+}
+.tm-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(16, 19, 28, 0.78);
+}
+.tm-dock i {
+  display: block;
+  width: 26px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.tm-dock i.is-mid {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.tour__uibody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tour__uihead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tour__uibadge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11px;
+  font-weight: 500;
+}
+.tour__uibadge--new {
+  background: #ffffff;
+  color: #11131a;
+  font-weight: 600;
+}
+.tour__uicheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 11px;
+  color: transparent;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.tour__uicard.is-on .tour__uicheck {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #11131a;
+  font-weight: 700;
+}
+.tour__uiname {
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+.tour__uilist {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+/* 新版入口子选项 */
+.tour__immsub {
+  width: min(740px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+.tour__immsub[hidden] { display: none; }
+.tour__immsub-lbl {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.tour__immopts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tour__immopts button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.tour__immopts button:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+}
+.tour__immopts button.is-on {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #11131a;
+  font-weight: 600;
+}
+
+.tour__summary {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.62);
+  text-align: center;
+}
+.tour__pickacts--finish {
+  margin-top: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* 完成进入后的轻量提示条 */
+.tour-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(18px + env(safe-area-inset-top, 0px));
+  z-index: 430;
+  max-width: min(520px, calc(100vw - 28px));
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(16, 18, 26, 0.92);
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translate(-50%, -10px);
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tour-toast[hidden] { display: none; }
+.tour-toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 680px) {
+  .tour__page--pick .tour__plats,
+  .tour__uicards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tour__mock { height: 108px; }
+  .tour__immsub { flex-direction: column; align-items: flex-start; }
+  .tour__pickacts--finish {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    width: 100%;
+  }
+  .tour__pickacts--finish .tour__primary,
+  .tour__pickacts--finish .tour__ghost { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour__uicard,
+  .tour__uicheck,
+  .tour-toast { transition-duration: 1ms; }
+}

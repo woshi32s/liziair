@@ -159,10 +159,17 @@ async function handle(req, res, url) {
     const r = await call('login_status');
     if (!r.ok) return json(res, 200, { code: 200, loggedIn: !!current, error: r.error.message });
     const u = r.data || {};
+    const curUser = (current && current.user) || {};
+    const rawVip = u.isVip !== undefined ? u.isVip
+      : (u.vip !== undefined ? u.vip : (curUser.isVip !== undefined ? curUser.isVip : null));
+    const vip = (rawVip === true || rawVip === 1 || Number(u.vipType) > 0)
+      ? true
+      : (rawVip === false || rawVip === 0 ? false : null);
     return json(res, 200, {
       code: 200, loggedIn: !!current,
-      nickname: u.nickname || (current && current.user && current.user.nickname) || '',
+      nickname: u.nickname || curUser.nickname || '',
       avatar: u.avatarUrl || '', uid: u.id || (current && current.uid) || '',
+      vip,
     });
   }
 
@@ -330,7 +337,10 @@ async function handle(req, res, url) {
   }
 
   if (p === '/liked_songs' || p === '/liked-songs') {
-    const r = await call('liked_songs');
+    const params = {};
+    if (q.has('limit')) params.limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 50));
+    if (q.has('offset')) params.offset = Math.max(0, Number(q.get('offset')) || 0);
+    const r = await call('liked_songs', Object.keys(params).length ? params : undefined);
     if (!r.ok) return json(res, failBody(r.error).code, failBody(r.error));
     const items = r.data.list || r.data.resultList || r.data.items || [];
     return json(res, 200, {

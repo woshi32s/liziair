@@ -241,18 +241,9 @@ html.lz-android .rec__w i{top:50%;bottom:auto;height:3.24px;transform:translateY
   .meta__n{font-size:17px}
 }
 @media (max-aspect-ratio: 9/10){
-  #chassis{display:none}
-  .anchor{left:50%;top:50%;perspective:none}
-  .halo{display:none}
-  .tilt{transform:none}
-  .par{transform:none}
-  .float{transform:none}
-  .box{transform:scale(var(--k,1))}
-  .layers{display:none}
-  .phone{border-radius:44px;box-shadow:none}
-  .screen{inset:5px;border-radius:40px}
+  /* 竖屏形态同样保留 3D 钛金机身、透视与运镜，仅居中锚点并隐藏左侧曲目栏 */
+  .anchor{left:50%;top:50%}
   .meta{display:none}
-  .glass{display:none}
 }
 @media (prefers-reduced-motion: reduce){
   .phone{animation:none}
@@ -500,10 +491,12 @@ function fit(){
   PORTRAIT = portrait;
   var k;
   if (portrait){
-    k = Math.min(W / 390, H / 844);
+    /* 竖屏给 3D 机身留出四周呼吸空间，运镜推近/俯仰/偏摆才能完整看到立体层次 */
+    k = Math.min((W * 0.74) / 390, (H * 0.68) / 844);
     root.style.setProperty('--k', String(k));
     K = k;
-    SMAX = 1;
+    anchor.style.left = '50%';
+    SMAX = Math.min(1.48, (H * 0.96) / (844 * k), (W * 1.15) / (390 * k));
   } else {
     /* 基础机位留白，给运镜留出推近的余量 */
     k = Math.min((H * 0.82) / 844, (W * 0.46) / 390, 1.26);
@@ -513,7 +506,7 @@ function fit(){
     SMAX = Math.min(1.40, (H * 1.00) / (844 * k), (W * 0.84) / (390 * k));
   }
 
-  resizeChassis(W, H, portrait);
+  resizeChassis(W, H, false);
   if (!glActive) buildLayersFallback();
 
   var cw = chat.clientWidth || 350;
@@ -527,7 +520,7 @@ function fit(){
   /* 运镜要用的两个基准 */
   try {
     chatTopLocal = 6 + chat.offsetTop;
-    anchorPx = (W > 1180 ? 0.62 : 0.56) * W;
+    anchorPx = portrait ? (W * 0.5) : ((W > 1180 ? 0.62 : 0.56) * W);
   } catch(e){}
 }
 
@@ -892,8 +885,6 @@ function rezoom(){
 function applyShot(i, force, durOverride){
   if (RM || !tiltEl) return;
   if (i < 0) return;
-  /* 竖屏是"真手机"模式，不做运镜 */
-  if (PORTRAIT){ camAnim = null; tiltEl.style.transform = ''; return; }
   /* 自由视角：镜头归用户，这里什么都不做 */
   if (P.mode === 'free') return;
 
@@ -915,7 +906,7 @@ function applyShot(i, force, durOverride){
   dur = (durOverride > 0) ? durOverride : (same ? 780 : sh.d);
   bez = same ? [.33, .7, .3, 1] : sh.b;
 
-  var s = sh.s;
+  var s = PORTRAIT ? (1.0 + (sh.s - 1.0) * 0.46) : sh.s;
   var W = innerWidth || 1440, H = innerHeight || 900;
 
   /* 这句话在手机本地坐标里的中心 —— 镜头就是奔它去的 */
@@ -936,8 +927,11 @@ function applyShot(i, force, durOverride){
   }
 
   /* 把手机中心拉到屏幕中心，再把这句话拉到偏上一点的位置 */
-  var px = (W * 0.5 - anchorPx) + (sh.ox || 0) * W / 100;
-  var py = (H * 0.58 - H * 0.5) - dy * K * s;
+  var oxScale = PORTRAIT ? 0.55 : 1;
+  var px = (W * 0.5 - anchorPx) + (sh.ox || 0) * oxScale * W / 100;
+  var py = PORTRAIT
+    ? ((H * 0.52 - H * 0.5) - dy * K * s * 0.72)
+    : ((H * 0.58 - H * 0.5) - dy * K * s);
 
   startCamTween(
     { px: px, py: py, rx: sh.rx, ry: sh.ry, rz: sh.rz, s: s },
@@ -953,7 +947,7 @@ function applyShot(i, force, durOverride){
   if (settleTimer) clearTimeout(settleTimer);
   if (same) return;
   settleTimer = setTimeout(function(){
-    if (tok !== settleToken || P.mode === 'free' || PORTRAIT || RM) return;
+    if (tok !== settleToken || P.mode === 'free' || RM) return;
     var dx = (si % 2 ? 1.4 : -1.4), dy2 = (si % 3 ? -1.1 : 1.1);
     startCamTween(
       { px: px + dx, py: py + dy2, rx: sh.rx, ry: sh.ry, rz: sh.rz, s: s },
@@ -974,7 +968,7 @@ function syncFreeClass(){
 }
 
 function applyFree(){
-  if (!tiltEl || PORTRAIT) return;
+  if (!tiltEl) return;
   var W = innerWidth || 1440;
   var px = W * 0.5 - anchorPx;
   var target = { px: px, py: 0, rx: freeRX, ry: freeRY, rz: 0, s: freeS };
@@ -993,7 +987,7 @@ function applyFree(){
 /* 从当前机位接管，不跳一下 */
 function enterFree(){
   var sh = SHOTS[clamp(shotIdx < 0 ? 0 : shotIdx, 0, SHOTS.length - 1)];
-  freeRX = sh.rx; freeRY = sh.ry; freeS = sh.s;
+  freeRX = sh.rx; freeRY = sh.ry; freeS = PORTRAIT ? (1.0 + (sh.s - 1.0) * 0.46) : sh.s;
   applyFree();
 }
 
@@ -1002,7 +996,7 @@ function dragCaptureEl(){
 }
 
 addEventListener('pointerdown', function(e){
-  if (P.mode !== 'free' || PORTRAIT) return;
+  if (P.mode !== 'free') return;
   if (e.button !== undefined && e.button !== 0) return;
   if (freeDrag) return;                       /* 只跟第一根手指，第二根不抢 */
   freeDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: freeRX, ry: freeRY };
@@ -1050,7 +1044,7 @@ addEventListener('lostpointercapture', function(e){
 addEventListener('blur', endDrag);
 
 addEventListener('wheel', function(e){
-  if (P.mode !== 'free' || PORTRAIT) return;
+  if (P.mode !== 'free') return;
   e.preventDefault();
   freeS = clamp(freeS * (e.deltaY > 0 ? 0.93 : 1.075), 0.80, 2.60);
   applyFree();
@@ -1575,7 +1569,7 @@ function initChassisGL(){
 
 function resizeChassis(W, H, portrait){
   if (!chassisEl) return;
-  if (!glActive || portrait){
+  if (!glActive){
     chassisEl.style.display = 'none';
     return;
   }
@@ -1592,7 +1586,7 @@ function resizeChassis(W, H, portrait){
 }
 
 function drawChassis(W, H, ar){
-  if (!glActive || !gl || PORTRAIT) return;
+  if (!glActive || !gl) return;
   if (glW !== W || glH !== H) resizeChassis(W, H, false);
 
   var cx, cy, ox, oy;
@@ -1712,8 +1706,8 @@ function frame(now){
       mCur.textContent = mmss(S.t);
     }
 
-    /* 相机、呼吸浮动、鼠标视差：同一帧同源推进并写入 DOM + WebGL */
-    if (!PORTRAIT){
+    /* 相机、呼吸浮动、鼠标/陀螺仪视差：横屏与竖屏统一同源推进并写入 DOM + WebGL */
+    {
       var W = innerWidth || 1440, H = innerHeight || 900;
       var ar = anchor.getBoundingClientRect();
 
@@ -1748,10 +1742,6 @@ function frame(now){
       }
 
       if (glActive) drawChassis(W, H, ar);
-    } else {
-      if (lastTiltStr){ lastTiltStr = ''; tiltEl.style.transform = ''; }
-      if (lastParStr){ lastParStr = ''; parEl.style.transform = ''; }
-      if (lastFloatStr){ lastFloatStr = ''; floatEl.style.transform = ''; }
     }
 
     S.frames++;

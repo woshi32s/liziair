@@ -594,6 +594,7 @@
   } catch (e) { isTablet = false; }
 
   var ORIENT_KEY = 'lizi.m.orientation';
+  var STAGE_PORTRAIT_KEY = 'lizi.m.stagePortrait';
   var orientRow = document.getElementById('row-orientation');
   var orientSwitch = document.getElementById('set-orientation');
 
@@ -601,6 +602,12 @@
     try {
       return localStorage.getItem(ORIENT_KEY) === 'landscape' ? 'landscape' : 'portrait';
     } catch (e) { return 'portrait'; }
+  }
+
+  function isStagePortraitEnabled() {
+    try {
+      return localStorage.getItem(STAGE_PORTRAIT_KEY) === '1';
+    } catch (e) { return false; }
   }
 
   var preferredOrientation = readPreferredOrientation();
@@ -620,14 +627,16 @@
   function desiredOrientation() {
     if (!document.body) return preferredOrientation;
     var view = document.body.dataset.view;
-    /* 形态（舞台）是横屏作品；「我的专辑」那面 3D 书架在竖屏里显示很烂，
-       点进去也强制横屏，退出来按用户自己的基准方向还原。
-       body[data-view] 一变 bodyObs 就会调 syncOrientation，不用另外挂钩。 */
-    var inStage = view === 'stage' || view === 'myalbums';
-    /* 平板：形态照旧锁横屏，退出后交回设备（'auto' → UNSPECIFIED），
-       不套用手机的「基准方向」——那会把平板永远按在竖屏。 */
-    if (isTablet) return inStage ? 'landscape' : 'auto';
-    return inStage ? 'landscape' : preferredOrientation;
+    /* 「我的专辑」3D 书架始终强制横屏；
+       形态（舞台）默认强制横屏，但若用户在设置里开启了「形态竖屏展示」（默认关），
+       则进入形态时保持竖屏。 */
+    if (view === 'myalbums') return 'landscape';
+    if (view === 'stage') {
+      return isStagePortraitEnabled() ? 'portrait' : 'landscape';
+    }
+    /* 平板：退出形态后交回设备（'auto' → UNSPECIFIED），不按回竖屏。 */
+    if (isTablet) return 'auto';
+    return preferredOrientation;
   }
 
   var wantOrientation = '';
@@ -637,8 +646,20 @@
     var want = desiredOrientation();
     if (want === wantOrientation) return;
     wantOrientation = want;
-    try { nativeBridge.setOrientation(want); } catch (e) { /* 旧壳没有这个桥 */ }
+    var view = document.body.dataset.view;
+    var tone = (view === 'stage' || view === 'now' || view === 'myalbums') ? 'dark' : 'light';
+    try {
+      if (typeof nativeBridge.setOrientationSmooth === 'function') {
+        nativeBridge.setOrientationSmooth(want, tone);
+      } else {
+        nativeBridge.setOrientation(want);
+      }
+    } catch (e) { /* 旧壳没有这个桥 */ }
   }
+
+  document.addEventListener('lizi:stage-portrait', function () {
+    syncOrientation();
+  });
 
   function toggleOrientation() {
     preferredOrientation = preferredOrientation === 'landscape' ? 'portrait' : 'landscape';
@@ -702,6 +723,7 @@
     if (rotateBtn.parentElement !== host) {
       host.insertBefore(rotateBtn, inNow ? host.firstChild : null);
     }
+    document.body.classList.toggle('has-phone-rotate', !inNow);
   }
 
   buildOrientationButton();
@@ -722,6 +744,9 @@
     syncOrientation();
     syncStageMark();
     onStateChange();
+    if (enabled() && document.body.dataset.view === 'settings' && typeof syncSettingsSpy === 'function') {
+      requestAnimationFrame(syncSettingsSpy);
+    }
   });
   bodyObs.observe(document.body, { attributes: true, attributeFilter: ['data-view', 'class'] });
   syncOrientation();
@@ -857,6 +882,115 @@
 
   syncBrandSpace();
 
+  /* ------------------------------------------------------------------ *
+   * 设置页连续下滑联动（≤560px 手机竖屏）：
+   *   phone.css 在 ≤560px 已将所有 .setcard 分区连续竖排展示，无需只在顶部点标签切页。
+   *   这里接管 #setnav 的两件事：
+   *     1) 点击顶部任意快捷胶囊 → 平滑滚动 #view-settings 到对应分区，不隐藏其它分区；
+   *     2) 向下/向上滚动 #view-settings → 自动高亮当前所在分区的胶囊并居中露出。
+   *   宽屏（>560px，如横屏平板/桌面）完全放行，沿用 app.js 原生单面板切换。
+   * ------------------------------------------------------------------ */
+  var setView = document.getElementById('view-settings');
+  var setNavEl = document.getElementById('setnav');
+  var setSpyRaf = 0;
+  var setSpyLockUntil = 0;
+  var setSpyActive = '';
+
+  function setNavHighlight(secId, reveal) {
+    if (!setNavEl || !secId) return;
+    var btns = setNavEl.querySelectorAll('[data-sec]');
+    var activeBtn = null;
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var on = b.getAttribute('data-sec') === secId;
+      b.classList.toggle('is-on', on);
+      if (on) {
+        b.setAttribute('aria-current', 'true');
+        activeBtn = b;
+      } else {
+        b.removeAttribute('aria-current');
+      }
+    }
+    setSpyActive = secId;
+    if (reveal && activeBtn && setNavEl.scrollWidth > setNavEl.clientWidth + 2) {
+      var nr = setNavEl.getBoundingClientRect();
+      var br = activeBtn.getBoundingClientRect();
+      var delta = (br.left - nr.left) - (nr.width - br.width) / 2;
+      try {
+        setNavEl.scrollTo({ left: setNavEl.scrollLeft + delta, behavior: 'smooth' });
+      } catch (e) {
+        setNavEl.scrollLeft += delta;
+      }
+    }
+  }
+
+  function settingsStickyOffset() {
+    var topbar = document.getElementById('topbar');
+    var tbH = topbar ? topbar.getBoundingClientRect().height : 50;
+    var viewTop = setView ? setView.getBoundingClientRect().top : 0;
+    var underTopbar = Math.max(0, tbH - viewTop);
+    var navH = setNavEl ? setNavEl.getBoundingClientRect().height : 44;
+    return underTopbar + navH + 10;
+  }
+
+  function scrollSettingsToSec(secId) {
+    if (!setView || !secId) return;
+    var sec = document.getElementById(secId);
+    if (!sec) return;
+    var viewRect = setView.getBoundingClientRect();
+    var secRect = sec.getBoundingClientRect();
+    var targetTop = Math.max(0, setView.scrollTop + (secRect.top - viewRect.top) - settingsStickyOffset());
+    setSpyLockUntil = performance.now() + 560;
+    setNavHighlight(secId, true);
+    try {
+      setView.scrollTo({ top: targetTop, behavior: 'smooth' });
+    } catch (e) {
+      setView.scrollTop = targetTop;
+    }
+  }
+
+  function syncSettingsSpy() {
+    setSpyRaf = 0;
+    if (!enabled() || !setView || !setNavEl) return;
+    if (document.body.dataset.view !== 'settings') return;
+    if (performance.now() < setSpyLockUntil) return;
+    var cards = setView.querySelectorAll('.setpage__sec.setcard');
+    if (!cards.length) return;
+    var viewRect = setView.getBoundingClientRect();
+    var anchorY = viewRect.top + settingsStickyOffset() + 18;
+    var atBottom = (setView.scrollTop + setView.clientHeight) >= (setView.scrollHeight - 24);
+    var pick = cards[0].id;
+    if (atBottom) {
+      pick = cards[cards.length - 1].id;
+    } else {
+      for (var i = 0; i < cards.length; i++) {
+        var r = cards[i].getBoundingClientRect();
+        if (r.height <= 0) continue;
+        if (r.top <= anchorY) pick = cards[i].id;
+        else break;
+      }
+    }
+    if (pick && pick !== setSpyActive) setNavHighlight(pick, true);
+  }
+
+  if (setNavEl && setView) {
+    setNavEl.addEventListener('click', function (e) {
+      if (!enabled()) return;
+      var btn = e.target && e.target.closest ? e.target.closest('[data-sec]') : null;
+      if (!btn) return;
+      var secId = btn.getAttribute('data-sec');
+      if (!secId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      scrollSettingsToSec(secId);
+    }, true);
+
+    setView.addEventListener('scroll', function () {
+      if (!enabled() || setSpyRaf) return;
+      setSpyRaf = requestAnimationFrame(syncSettingsSpy);
+    }, { passive: true });
+  }
+
   /* 初始化 */
   buildProgress();
   syncTouchUi();
@@ -968,7 +1102,8 @@
   }
   apply();
   window.addEventListener('resize', apply);
-  window.addEventListener('orientationchange', function () { setTimeout(apply, 80); });
+  /* 旋转时同步切视口（不再延迟 80ms 二次重排），在原生转场幕布后一次落定 */
+  window.addEventListener('orientationchange', apply);
 })();
 
 /* ------------------------------------------------------------------ *

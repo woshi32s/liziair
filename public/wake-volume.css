@@ -1,0 +1,203 @@
+/* ==========================================================================
+   wake-volume.css —— 电脑端尾波音量滑杆（Bencho Wake Slider · MIT）
+   --------------------------------------------------------------------------
+   - 无滑块设计：一排 3px 细竖条，已亮起为实色、未亮起为淡色，右侧等宽数字读数
+   - 慢拖平滑填充；快扫时经过的竖条按拖动速度向上弹起并指数回落，留下真实「尾波」
+   - 仅电脑端（pointer: fine）呈现：
+       1) 设置 → 音效（#set-sec-audio）36 柱主音量行（浅色纸面）
+       2) 完整播放页（#view-now）28 柱透明尾波音量条（深色/自适应玻璃）
+       3) 悬浮播放条 #imm-play-mute & 后台预览框悬停弹出的深色尾波音量浮卡
+   ========================================================================== */
+
+.wks {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: #17171a;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wks-mute {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(23, 23, 26, 0.56);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+.wks-mute:hover {
+  color: #17171a;
+  background: rgba(23, 23, 26, 0.06);
+}
+.wks-mute svg {
+  width: 16px;
+  height: 16px;
+}
+
+.wks-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 6px;
+}
+.wks-track:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 6px;
+}
+
+.wks-bar {
+  flex: none;
+  width: 3px;
+  border-radius: 3px;
+  background: rgba(23, 23, 26, 0.22);
+  transform-origin: 50% 50%;
+  will-change: transform;
+  transition: background-color 150ms ease;
+}
+.wks-bar[data-on] {
+  background: #17171a;
+}
+
+.wks-value {
+  min-width: 3ch;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(23, 23, 26, 0.68);
+}
+
+/* ---------- 1) 设置页「音效」内嵌主音量行 ---------- */
+.setpage__row--wakevol {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 10px;
+}
+.setpage__row--wakevol[hidden] {
+  display: none;
+}
+
+/* ---------- 2) 完整播放页 #view-now 传输排下方紧凑尾波音量条 ---------- */
+.now-wakevol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+}
+.now-wakevol[hidden] {
+  display: none;
+}
+.now-wakevol .wks {
+  gap: 10px;
+  padding: 2px 10px;
+  color: rgba(255, 255, 255, 0.92);
+}
+.now-wakevol .wks-mute {
+  color: rgba(255, 255, 255, 0.62);
+}
+.now-wakevol .wks-mute:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.now-wakevol .wks-bar {
+  background: rgba(255, 255, 255, 0.24);
+}
+.now-wakevol .wks-bar[data-on] {
+  background: rgba(255, 255, 255, 0.94);
+}
+.now-wakevol .wks-value {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+/* ---------- 3) 悬浮播放条 & 后台预览框弹出的深色尾波浮卡 ---------- */
+.wks-pop {
+  position: fixed;
+  z-index: 64;
+  padding: 6px 14px;
+  border-radius: 14px;
+  background: rgba(20, 20, 23, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
+  color: #f4f4f6;
+  animation: wks-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wks-pop[hidden] {
+  display: none !important;
+}
+@keyframes wks-pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.wks-pop .wks {
+  color: #f4f4f6;
+  gap: 10px;
+}
+.wks-pop .wks-mute {
+  color: rgba(255, 255, 255, 0.62);
+}
+.wks-pop .wks-mute:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.wks-pop .wks-bar {
+  background: rgba(255, 255, 255, 0.24);
+}
+.wks-pop .wks-bar[data-on] {
+  background: #ffffff;
+}
+.wks-pop .wks-value {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12.5px;
+}
+
+/* 后台预览框（bg-sound）展开态右下角音量触发钮 */
+.bgsnd-volbtn {
+  position: absolute;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(23, 23, 26, 0.48);
+  cursor: pointer;
+  translate: 0 -50%;
+  transition: color 150ms ease, background 150ms ease;
+}
+.bgsnd-volbtn:hover {
+  color: #17171a;
+  background: rgba(23, 23, 26, 0.07);
+}
+
+/* 触屏窄屏隐藏电脑端尾波音量条 */
+@media (pointer: coarse) {
+  .setpage__row--wakevol,
+  .now-wakevol,
+  .wks-pop,
+  .bgsnd-volbtn {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wks-pop {
+    animation: none !important;
+  }
+}

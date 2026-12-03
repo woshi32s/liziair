@@ -31,6 +31,9 @@
 /* 传输排的图标尺寸沿用 app.css 的 .ntr .ico（桌面 19px / 手机 24px）。
    迷你播放器：原按钮 26px、图标 13px；红心用 18px，仍能完整放进圆里 */
 .snow__key--like .like-ico { width: 18px; height: 18px; }
+.imm-play__ic--like .like-ico { width: 16px; height: 16px; }
+.imm-play__ic--like.is-liked { color: var(--like-color); }
+.imm-play__ic--like.is-liked:hover { color: var(--like-color); }
 
 /* 亮色形态条上 app.css 的 #stage-hud.is-on-light .snow__key 特异度更高，
    会把已赞颜色压回深色；这里点名恢复主题红。 */
@@ -98,9 +101,12 @@
 body.is-now .like-toast {
   bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dock-h, 76px) + 16px);
 }
-/* 形态页：底部没有常驻控件，贴近底边即可 */
+/* 形态页：底部没有常驻控件，贴近底边即可；纯底部胶囊模式抬到胶囊上方 */
 body.is-stage .like-toast {
   bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+}
+body.is-immersive-home.is-stage.is-imm-mode-bottom-trio .like-toast {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -10,6 +10,9 @@
  *   · 安卓壳（window.__liziNative.scanAudio 存在）额外多一个「从手机导入」：
  *     扫描 MediaStore 里其它 App 下载的歌，勾选后只写路径引用（不复制文件），
  *     播放走 /api/local-file。桌面没有这个桥，按钮 / 横幅 / 扫描都不出现。
+ *   · 入口：设置 → 平台管理 → 自定义音源 的「管理本地音乐」按钮派发
+ *     lizi:open-local（桌面绑在 index.html 末尾、手机绑在 m/index.html 末尾），
+ *     由 app.js 的监听压栈打开本页；本文件不自己找入口。
  *   · 页面本身不做搜索：手机导航里的「本地」只负责进来，搜索页签另接
  *     （桌面 SEARCH_SOURCES / 手机 SEARCH_SRCS 里的 local 源）。
  *
@@ -120,7 +123,7 @@ function shell(root) {
         <p class="lc-sub" data-lc-sub>存在本机，不上传服务器</p>
       </div>
       <div class="lc-acts">
-        ${scanSupported() ? '<button class="lc-btn lc-btn--ghost" type="button" data-lc-scan>从手机导入</button>' : ''}
+        ${scanSupported() ? '<button class="lc-btn lc-btn--ghost" type="button" data-lc-scan>从手机导入（扫描系统媒体库）</button>' : ''}
         <button class="lc-btn lc-btn--ghost" type="button" data-lc-import>导入文件</button>
         <button class="lc-btn" type="button" data-lc-playall>播放全部</button>
       </div>
@@ -132,13 +135,19 @@ function shell(root) {
     ${scanSupported() ? '<p class="lsc-note" data-lc-note hidden></p>' : ''}
     <div class="lc-list" data-lc-list role="list"></div>
     <p class="lc-empty" data-lc-empty hidden>
-      <span>还没有本地歌曲。在「设置 → 平台管理 → 自定义音源」里选音频文件，
-      可以一起选 LRC / YRC 歌词（按同名自动配对）。</span>
+      <span>还没有本地歌曲。在「设置 → 平台管理 → 自定义音源」里选音频文件即可直接播放，
+      封面与歌词均为可选（同名 LRC / YRC 会自动配对）。${
+        scanSupported() ? '安卓版也可以点上面的「从手机导入（扫描系统媒体库）」。' : ''
+      }</span>
       <button class="lc-btn" type="button" data-lc-import>去导入</button>
     </p>
     <p class="lc-tip">支持 MP3 / FLAC / WAV / M4A / OGG / AAC / OPUS；歌词支持 LRC / YRC。
     文件只在本机浏览器存储里，清应用数据或换设备要重新导入。${
-      scanSupported() ? '安卓版「从手机导入」只记录路径，不复制文件。' : ''
+      scanSupported()
+        ? '安卓版「从手机导入」扫描的是系统媒体库（MediaStore）：只收系统标记为音乐的音频、' +
+          '时长 ≥45 秒、最多 500 条，排除铃声 / 通知 / 闹钟 / Android 目录，不是扫遍整个文件系统；' +
+          '只记录路径，不复制文件。'
+        : ''
     }</p>
   </div>`;
 }
@@ -179,7 +188,7 @@ function paint() {
   if (!list) return;
 
   const n = items.length;
-  if (sub) sub.textContent = n ? `${n} 首 · 存在本机，不上传服务器` : '存在本机，不上传服务器';
+  if (sub) sub.textContent = n ? `${n} 首 · 按需读取原文件，不复制音频、不占内存` : '仅建立索引引用，播放时按需读取原文件';
   if (playAll) playAll.disabled = !n;
   if (empty) empty.hidden = !!n;
   list.hidden = !n;
@@ -200,7 +209,7 @@ function paint() {
       <span class="lc-dur">${t.duration ? fmtDur(t.duration) : '--:--'}</span>
       <button class="lc-del" type="button" data-lc-del="${esc(t.id)}"
               aria-label="删除 ${esc(t.name)}"
-              title="${t.ref ? '从列表移除（不删手机里的原文件）' : '从这个列表删掉（音频一起删）'}">
+              title="${t.ref ? '从列表移除引用（不删原文件）' : '从这个列表删掉（清理旧缓存副本）'}">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
           <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor"
                 stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -243,14 +252,16 @@ function closeSheet(force) {
 }
 
 function sheetMessage(st) {
-  if (st.phase === 'loading') return '正在扫描手机里的歌曲…';
+  if (st.phase === 'loading') return '正在扫描系统媒体库里的歌曲…';
   if (st.phase === 'denied') {
     return '没有读取音频的权限，去系统设置 → 应用 → LIZI → 权限里打开。';
   }
   if (st.phase === 'permission') return '请在系统弹窗里允许 LIZI 读取音频，允许后会自动继续。';
   if (st.phase === 'unsupported') return '当前环境不支持从手机导入。';
   if (st.phase === 'busy') return '扫描还在进行，稍等一下再试。';
-  if (st.phase === 'empty') return '这部手机里没找到别的 App 下载的歌。';
+  if (st.phase === 'empty') {
+    return '系统媒体库里没找到可导入的歌曲（只收标为音乐、时长 ≥45 秒的音频）。';
+  }
   if (st.phase === 'error') {
     return `扫描失败${st.error ? '：' + st.error : ''}，稍后再试。`;
   }
@@ -321,7 +332,7 @@ function renderSheet(st) {
   }
   body.innerHTML = `<p class="lsc-msg">${esc(sheetMessage(st))}</p>`;
   if (foot) foot.hidden = true;
-  if (sub) sub.textContent = '扫描手机里其它 App 下载的歌曲';
+  if (sub) sub.textContent = '扫描系统媒体库（MediaStore）：只收标为音乐、时长 ≥45 秒，最多 500 条';
 }
 
 function applyScanResult(st, r) {
@@ -407,11 +418,11 @@ function buildSheet() {
   const root = document.createElement('div');
   root.className = 'lsc-ov';
   root.innerHTML = `
-    <section class="lsc-sheet" role="dialog" aria-modal="true" aria-label="从手机导入">
+    <section class="lsc-sheet" role="dialog" aria-modal="true" aria-label="从手机导入（扫描系统媒体库）">
       <header class="lsc-head">
         <div class="lsc-headl">
-          <h2 class="lsc-title">从手机导入</h2>
-          <p class="lsc-sub" data-lsc-sub>扫描手机里其它 App 下载的歌曲</p>
+          <h2 class="lsc-title">从手机导入（扫描系统媒体库）</h2>
+          <p class="lsc-sub" data-lsc-sub>扫描系统媒体库（MediaStore）：只收标为音乐、时长 ≥45 秒，最多 500 条</p>
         </div>
         <button class="lsc-close" type="button" data-lsc-close aria-label="关闭">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -526,8 +537,8 @@ function bind(root) {
       const id = del.dataset.lcDel;
       const t = items.find((x) => x.id === id);
       const tip = t && t.ref
-        ? `从列表移除「${t.name || '这首歌'}」？手机里的原文件不会被删除。`
-        : `删除「${(t && t.name) || '这首歌'}」？音频文件也会一起删掉。`;
+        ? `从列表移除「${t.name || '这首歌'}」？仅移除索引引用，原文件不会被删除。`
+        : `删除「${(t && t.name) || '这首歌'}」？旧版缓存的音频副本也会一起清理。`;
       if (!confirm(tip)) return false;
       const l = LIB();
       if (l) l.remove(id).then(() => refresh(), () => {});

@@ -56,26 +56,29 @@
   --r-full: 999px;
 
   /* ---------------------------------------------------------------------
-     颜色：纸面是浅色，文字是墨色，accent 只有一个（网易云红）
+     颜色：默认直接给 sRGB（所有内核/老版 Android WebView 百分百生效），
+     支持 oklch 的现代内核（Chrome 111+ / Electron）在下方 @supports 内渐进增强。
      --------------------------------------------------------------------- */
-  --paper:        oklch(96.5% 0.008 264);
-  --paper-2:      oklch(99% 0.003 264);
-  --ink:          oklch(21% 0.022 270);
-  --ink-2:        oklch(44% 0.018 270);
-  --ink-3:        oklch(58% 0.014 270);
-  --accent:       oklch(62% 0.22 12);
-  --accent-ink:   oklch(52% 0.21 12);
-  --rule:         oklch(21% 0.022 270 / 0.09);
+  --paper:        #f1f3f9;
+  --paper-2:      #fbfcfe;
+  --ink:          #171b26;
+  --ink-2:        #4e525d;
+  --ink-3:        #777a83;
+  --ink-4:        #8c9099;
+  --accent:       #e33946;
+  --accent-ink:   #c02535;
+  --rule:         rgba(23, 27, 38, 0.09);
+  --rule-soft:    rgba(23, 27, 38, 0.06);
 
   /* 玻璃：底色和描边分开控制，方便深色封面时切到 dark 变体 */
-  --glass-tint:   oklch(100% 0 0 / 0.30);
-  --glass-edge:   oklch(100% 0 0 / 0.62);
-  --glass-tint-strong: oklch(100% 0 0 / 0.46);
+  --glass-tint:   rgba(255, 255, 255, 0.30);
+  --glass-edge:   rgba(255, 255, 255, 0.62);
+  --glass-tint-strong: rgba(255, 255, 255, 0.46);
 
   /* 背景取色（JS 会按封面动态覆写这三个） */
-  --tone-a: oklch(72% 0.16 264);
-  --tone-b: oklch(76% 0.14 190);
-  --tone-c: oklch(80% 0.13 340);
+  --tone-a: #70a1ff;
+  --tone-b: #00cdc5;
+  --tone-c: #f59cd8;
 
   /* 动效：只用这三条缓动，不用浏览器默认 ease */
   --ease-out:   cubic-bezier(0.22, 1, 0.36, 1);
@@ -97,38 +100,27 @@
   :root { --gutter: var(--sp-4); --side-w: 232px; --player-h: 104px; }
 }
 
-/* -----------------------------------------------------------------------------
-   老内核 / 定制 WebView 兜底（Chromium < 111，不支持 oklch）
-   -----------------------------------------------------------------------------
-   vivo Y27t 这类机型的系统 WebView 可能停在 Chromium 87～109：
-   oklch() 会在 computed-value 阶段整条失效，--paper / --ink / --accent
-   全部作废，大厅 hero 和铺色面板会退成白底；badge 里直接写的
-   `oklch(100% 0 0 / .78)` 失效后回落到继承色（黑）——真机截图里
-   「· 还没播过」是深色、其余白字全消失，就是这条链路。
-   下面是同一色板的 sRGB 等价值，只在拿不到 oklch 的 WebView 命中；
-   Chrome / Edge / Electron（111+）完全不会进入这个 @supports 分支。
-   -------------------------------------------------------------------------- */
-@supports not (color: oklch(50% 0.1 12)) {
+/* 现代内核（Chromium 111+ / Electron）：渐进增强为感知均匀的 OKLCH 色板。
+   老版 Android WebView 跳过此块，直接稳稳使用上方 :root 里的 sRGB 默认值。 */
+@supports (color: oklch(50% 0.1 12)) {
   :root {
-    --paper: #f1f3f9;
-    --paper-2: #fbfcfe;
-    --ink: #141823;
-    --ink-2: #4e525d;
-    --ink-3: #777a83;
-    --accent: #eb3062;
-    --accent-ink: #c30048;
-    --rule: rgba(20, 24, 35, .09);
+    --paper:        oklch(96.5% 0.008 264);
+    --paper-2:      oklch(99% 0.003 264);
+    --ink:          oklch(21% 0.022 270);
+    --ink-2:        oklch(44% 0.018 270);
+    --ink-3:        oklch(58% 0.014 270);
+    --ink-4:        oklch(66% 0.012 270);
+    --accent:       oklch(62% 0.22 12);
+    --accent-ink:   oklch(52% 0.21 12);
+    --rule:         oklch(21% 0.022 270 / 0.09);
+    --rule-soft:    oklch(21% 0.022 270 / 0.06);
 
-    --glass-tint: rgba(255, 255, 255, .30);
-    --glass-edge: rgba(255, 255, 255, .62);
-    --glass-tint-strong: rgba(255, 255, 255, .46);
+    --glass-tint:   oklch(100% 0 0 / 0.30);
+    --glass-edge:   oklch(100% 0 0 / 0.62);
+    --glass-tint-strong: oklch(100% 0 0 / 0.46);
 
-    --tone-a: #70a1ff;
-    --tone-b: #00cdc5;
-    --tone-c: #f59cd8;
-
-    /* 这两个只在大厅/设置里用到；旧内核同样需要一份 sRGB 值 */
-    --ink-4: #83868c;
-    --rule-soft: rgba(20, 24, 35, .06);
+    --tone-a: oklch(72% 0.16 264);
+    --tone-b: oklch(76% 0.14 190);
+    --tone-c: oklch(80% 0.13 340);
   }
 }

@@ -51,7 +51,13 @@ const Player = (() => {
 
   const listeners = {};
   const on = (evt, fn) => (listeners[evt] = listeners[evt] || []).push(fn);
-  const emit = (evt, data) => (listeners[evt] || []).forEach((f) => f(data));
+  const emit = (evt, data) => {
+    const list = listeners[evt];
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      try { list[i](data); } catch (e) { console.warn('[player] listener error:', evt, e); }
+    }
+  };
 
   /* ------------------------------------------------------------------ *
    * 队列持久化
@@ -709,13 +715,18 @@ const Player = (() => {
    *   chars 存在即表示这行有逐字时间，每项 { c, t, d }。
    * ------------------------------------------------------------------ */
 
+  function cleanLyricText(s) {
+    return String(s || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  }
+
   /** 解析 YRC 一行 → { t, dur, text, chars }（时间统一转成秒） */
   function parseYrcLine(line) {
-    const head = line.match(/^\[(\d+),(\d+)\]/);
+    const clean = String(line || '').replace(/^\uFEFF/, '').trim();
+    const head = clean.match(/^\[(\d+),(\d+)\]/);
     if (!head) return null;
     const lineStart = +head[1];
     const lineDur = +head[2];
-    const rest = line.slice(head[0].length);
+    const rest = clean.slice(head[0].length);
 
     // 字与时间：(起点毫秒,时长毫秒,0)字
     const chars = [];
@@ -731,17 +742,41 @@ const Player = (() => {
     return { t: lineStart / 1000, dur: lineDur / 1000, text, chars };
   }
 
-  /** 解析普通 LRC（一行可能有多个时间戳） */
+  /** 解析普通 LRC：支持多时间戳复用、[offset:ms]、增强 LRC 内联 <mm:ss.xx>、同时间戳双语自动合并与严格排序 */
   function parseLrcLines(lrc, trMap) {
-    const out = [];
-    for (const line of lrc.split('\n')) {
+    const rawLines = cleanLyricText(lrc).split('\n');
+    let offsetSec = 0;
+    for (const line of rawLines) {
+      const om = line.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
+      if (om) { offsetSec = (+om[1] || 0) / 1000; break; }
+    }
+    const raw = [];
+    for (const line of rawLines) {
       const stamps = [...line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
       if (!stamps.length) continue;
-      const text = line.replace(/\[[^\]]*\]/g, '').trim();
+      /* 去掉行时间戳与增强 LRC 逐字 <mm:ss.xx> 标签 */
+      const text = line
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/<\d+:\d+(?:[.:]\d+)?>/g, '')
+        .trim();
       if (!text) continue;
       for (const m of stamps) {
-        const key = `${+m[1]}:${parseFloat(m[2].replace(':', '.'))}`;
-        out.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')), text, tr: trMap.get(key) || '' });
+        const sec = parseFloat(m[2].replace(':', '.'));
+        const key = `${+m[1]}:${sec}`;
+        const t = Math.max(0, +m[1] * 60 + sec - offsetSec);
+        raw.push({ t, text, tr: trMap.get(key) || '' });
+      }
+    }
+    /* 按时间升序稳定排序：多时间戳复用行（如副歌）不排序会把二分查找搞乱 */
+    raw.sort((a, b) => a.t - b.t);
+    /* 合并同时间戳双语 LRC（本地下载的双语歌词常见两行同时间戳：上一行原文、下一行译文） */
+    const out = [];
+    for (const item of raw) {
+      const prev = out.length ? out[out.length - 1] : null;
+      if (prev && Math.abs(prev.t - item.t) < 0.015 && !prev.tr && !item.tr && prev.text !== item.text) {
+        prev.tr = item.text;
+      } else {
+        out.push(item);
       }
     }
     return out;
@@ -751,8 +786,8 @@ const Player = (() => {
   function buildTrMap(tlyric) {
     const map = new Map();
     if (!tlyric) return map;
-    for (const line of tlyric.split('\n')) {
-      const m = line.match(/^\[(\d+):(\d+(?:[.:]\d+)?)\](.*)$/);
+    for (const line of cleanLyricText(tlyric).split('\n')) {
+      const m = line.match(/^\s*\[(\d+):(\d+(?:[.:]\d+)?)\](.*)$/);
       if (m) map.set(`${+m[1]}:${parseFloat(m[2].replace(':', '.'))}`, m[3].trim());
     }
     return map;
@@ -767,7 +802,7 @@ const Player = (() => {
 
     if (yrc) {
       const lines = [];
-      for (const raw of yrc.split('\n')) {
+      for (const raw of cleanLyricText(yrc).split('\n')) {
         const o = parseYrcLine(raw);
         if (!o) continue;
         // 逐字行的翻译：翻译表是按 [mm:ss.xx] 建的，用同一套 key 去找
@@ -822,8 +857,10 @@ const Player = (() => {
     let url = null;
     let demo = false;
     let reason = '';
+    let detail = '';
     let preview = false;
     let clipStartMs = 0;
+    let qualityInfo = null;
     try {
       if (isQQ) {
         /* QQ 给的是 http 的 vkey 直链（会过期、CDN 挑 referer），统一走本机代理；
@@ -832,11 +869,21 @@ const Player = (() => {
         if (d.url) {
           url = API.qqAudio(d.url);
           preview = !!d.preview;
+          qualityInfo = {
+            source: 'qq',
+            level: d.quality || null,
+            requested: d.requestedQuality || null,
+            degraded: !!d.degraded,
+            trial: preview,
+            url: true,
+          };
           /* 试听也要带原因出去：界面要写清"为什么只有 30 秒"（未登录 / 无会员），
              不能只写一句"试听片段"让用户猜。 */
           if (preview) reason = d.reason || 'preview';
         } else {
           reason = d.reason === 'login' ? 'vip' : 'qq-unavailable';
+          detail = (d && (d.error || d.message)) || '';
+          qualityInfo = { source: 'qq', level: null, url: false, trial: false };
         }
       } else if (isOther) {
         /* 酷狗 / 汽水 / 波点 / Spotify：一样走各自代理。
@@ -844,31 +891,73 @@ const Player = (() => {
            界面据此说清楚「为什么没声音」，绝不用假音轨冒充。 */
         const d = await API.srcSongUrl(track);
         if (d && d.url) {
-          url = API.srcAudio(src, d.url);
+          url = (src === 'custom' && d.proxy === false) ? d.url : API.srcAudio(src, d.url);
           preview = !!d.preview;
           clipStartMs = d.clipStartMs || 0;
+          qualityInfo = {
+            source: src,
+            level: d.quality || null,
+            requested: d.requestedQuality || null,
+            degraded: !!d.degraded,
+            type: d.format || null,
+            trial: preview,
+            url: true,
+          };
           /* 同上：试听把边车给的原因一起带出去（酷狗/波点回 'preview'，
              汽水不带给原因 —— 汽水的 30 秒和会员无关，界面按 source 自己说） */
           if (preview) reason = d.reason || 'preview';
         } else {
           reason = (d && d.reason) || 'unavailable';
+          detail = (d && (d.error || d.upstream || d.message)) || '';
+          qualityInfo = { source: src, level: null, url: false, trial: false };
         }
       } else {
         const d = await API.songUrl(track.id);
-        const item = (d.data || [])[0];
-        if (item?.url) url = API.neteaseAudio(item.url);
-        // code -110 = 未授权。绝大多数是 VIP 专属（fee=1），登录后就能播。
-        // 把这个原因带出去，界面才能告诉用户"为什么放不了"，而不是默默放演示音。
-        else if (item?.code === -110) reason = 'vip';
-        else reason = 'unavailable';
+        const item = (d && d.data || [])[0];
+        if (item && item.url) {
+          url = API.neteaseAudio(item.url);
+          if (item.freeTrialInfo) {
+            preview = true;
+            reason = 'vip';
+          }
+          qualityInfo = {
+            source: 'netease',
+            level: item.level || null,
+            br: item.br || 0,
+            size: item.size || 0,
+            fee: item.fee == null ? null : item.fee,
+            type: item.type || null,
+            code: item.code == null ? null : item.code,
+            freeTrialInfo: item.freeTrialInfo || null,
+            trial: !!item.freeTrialInfo,
+            url: true,
+          };
+        } else {
+          // code -110 = 未授权。绝大多数是 VIP 专属（fee=1），登录后就能播。
+          // 把这个原因带出去，界面才能告诉用户"为什么放不了"，而不是默默放演示音。
+          if ((item && item.code === -110) || (item && item.reason === 'vip')) reason = 'vip';
+          else reason = 'unavailable';
+          qualityInfo = item ? {
+            source: 'netease',
+            level: item.level || null,
+            br: item.br || 0,
+            fee: item.fee == null ? null : item.fee,
+            code: item.code == null ? null : item.code,
+            trial: false,
+            url: false,
+          } : null;
+        }
       }
-    } catch { reason = 'network'; }
+    } catch (e) {
+      reason = 'network';
+      detail = (e && e.message) ? String(e.message) : '';
+    }
 
     /* 远端音源没拿到地址：保持空 url + 原因，交给界面显示「需登录 / 无版权 /
        地区限制 / 网络异常」。绝不退回 makeDemoTrack —— 那会让用户以为歌在放，
        实际听到的是另一段合成音（酷狗试听 / VIP 场景尤其误导）。 */
     if (!url) demo = false;
-    return { url: url || '', demo, reason, preview, clipStartMs, empty: !url };
+    return { url: url || '', demo, reason, detail, preview, clipStartMs, qualityInfo, empty: !url };
   }
 
   /** 换歌时统一的元数据入口：trackchange + 清空歌词 + 异步拉歌词 / BPM。
@@ -936,8 +1025,12 @@ const Player = (() => {
     Beat.reset();
     Beat.attach(audio);
     if (Beat.setClock) Beat.setClock(audio);
+    /* 趁还在用户点击的同步调用栈里先唤醒 AudioContext，避免等异步 fetchTrackUrl 回来后
+       部分安卓 WebView 以"脱离用户手势"为由让 AudioContext 停在 suspended。 */
+    if (autoplay) Beat.resume();
 
     startTrackMeta(track, state.index, token);
+    if (autoplay) emit('playattempt', { action: 'load', track });
 
     const data = await fetchTrackUrl(track);
 
@@ -955,9 +1048,13 @@ const Player = (() => {
       try { audio.removeAttribute('src'); audio.load(); } catch { /* 老浏览器 */ }
       state.playing = false;
       state.clipStartMs = 0;
+      if (window.LIZI_LOG) {
+        window.LIZI_LOG.add('warn', 'player', `取流不可用: ${track.name || track.id} [${track.source || 'netease'}]`, `${data.reason || 'unavailable'}${data.detail ? ' · ' + data.detail : ''}`);
+      }
       emit('source', {
-        demo: false, empty: true, track,
-        reason: data.reason || 'unavailable', preview: false, clipStartMs: 0,
+        demo: false, empty: true, track, autoplay: !!autoplay,
+        reason: data.reason || 'unavailable', detail: data.detail || '',
+        preview: false, clipStartMs: 0,
       });
       emit('playstate', false);
       emit('time', { cur: 0, total: 0 });
@@ -968,11 +1065,15 @@ const Player = (() => {
     state.clipStartMs = data.clipStartMs || 0;   // 试听片段起点（歌词偏移用）
     if (data.demo) { deckBlobs.set(audio, data.url); state.objectUrl = data.url; }
 
+    if (data.qualityInfo && window.EqEngine && typeof window.EqEngine.setActual === 'function') {
+      try { window.EqEngine.setActual(data.qualityInfo); } catch { /* ignore */ }
+    }
     audio.preload = 'metadata';
     audio.src = data.url;
     emit('source', {
-      demo: data.demo, empty: false, track,
-      reason: data.reason, preview: data.preview, clipStartMs: data.clipStartMs,
+      demo: data.demo, empty: false, track, autoplay: !!autoplay,
+      reason: data.reason, detail: data.detail || '', preview: data.preview,
+      clipStartMs: data.clipStartMs, qualityInfo: data.qualityInfo || null,
     });
 
     if (autoplay) {
@@ -983,9 +1084,20 @@ const Player = (() => {
         Beat.start();
         state.playing = true;
         emit('playstate', true);
-      } catch {
+      } catch (err) {
         state.playing = false;
         emit('playstate', false);
+        /* 快速切歌打断上一次 play() 会报 AbortError，属于正常现象；
+           其余（NotSupportedError / NotAllowedError / 解码失败等）必须上报，
+           否则界面按钮纹丝不动、用户只能觉得"播放键点不动"。 */
+        const name = err && err.name ? String(err.name) : '';
+        if (name && name !== 'AbortError' && window.LIZI_LOG) {
+          window.LIZI_LOG.add('error', 'player', `play() 失败: ${track.name || track.id} [${track.source || 'netease'}]`, `${name}: ${(err && err.message) || ''}`);
+        }
+        const msg = err && err.message ? String(err.message) : '';
+        if (token === state.token && name !== 'AbortError') {
+          emit('playerror', { track, name, message: msg });
+        }
       }
     }
     return { demo: data.demo, empty: false };
@@ -1020,10 +1132,17 @@ const Player = (() => {
 
       revokeDeckBlob(audio);
       state.clipStartMs = data.clipStartMs || 0;
+      if (data.qualityInfo && window.EqEngine && typeof window.EqEngine.setActual === 'function') {
+        try { window.EqEngine.setActual(data.qualityInfo); } catch { /* ignore */ }
+      }
       audio.preload = 'metadata';
       lastTick = 0;                         // 新流的时间从 0 重新算
       audio.src = data.url;
-      emit('source', { demo: false, empty: false, track, reason: data.reason, preview: data.preview, clipStartMs: data.clipStartMs });
+      emit('source', {
+        demo: false, empty: false, track, reason: data.reason,
+        preview: data.preview, clipStartMs: data.clipStartMs,
+        qualityInfo: data.qualityInfo || null,
+      });
 
       /* src 刚设好就写 currentTime 会被忽略：等元数据或出错再定位（4 秒兜底） */
       await new Promise((done) => {
@@ -1082,9 +1201,23 @@ const Player = (() => {
 
   function kickRefresh(at) {
     if (refreshing) return;
-    if (Date.now() - lastSrcRetry < 5000) { emit('sourceerror', {}); return; }
+    const cur = state.queue[state.index];
+    if (Date.now() - lastSrcRetry < 5000) {
+      if (window.LIZI_LOG && cur) {
+        window.LIZI_LOG.add('error', 'player', `换链节流放弃: ${cur.name || cur.id} [${cur.source || 'netease'}]`);
+      }
+      emit('sourceerror', {});
+      return;
+    }
     lastSrcRetry = Date.now();
-    refreshSource(at).then((ok) => { if (!ok) emit('sourceerror', {}); });
+    refreshSource(at).then((ok) => {
+      if (!ok) {
+        if (window.LIZI_LOG && cur) {
+          window.LIZI_LOG.add('error', 'player', `换链续播失败: ${cur.name || cur.id} [${cur.source || 'netease'}]`);
+        }
+        emit('sourceerror', {});
+      }
+    });
   }
 
   function armSeekWatch(target) {
@@ -1355,6 +1488,11 @@ const Player = (() => {
     });
     el.addEventListener('error', () => {
       if (el !== audio || !el.src) return;
+      if (window.LIZI_LOG) {
+        const cur = state.queue[state.index];
+        const code = el.error ? el.error.code : 0;
+        window.LIZI_LOG.add('error', 'player', `音频流错误(code=${code}): ${(cur && cur.name) || '?'} [${(cur && cur.source) || 'netease'}]`);
+      }
       /* 直链过期最常见：先自动换一次地址续播，换不动才亮「播放失败」。
          5 秒节流（和看门狗共用），避免新地址也出错时打出重试风暴。 */
       kickRefresh(el.currentTime || 0);
@@ -1367,7 +1505,10 @@ const Player = (() => {
    * 对外 API
    * ------------------------------------------------------------------ */
   function next(auto = false) {
-    if (!state.queue.length) return;
+    if (!state.queue.length) {
+      if (!auto) emit('emptyqueue', { action: 'next' });
+      return;
+    }
     cancelGlide('next');
     if (state.mode === 'shuffle') return load(shufflePickNext());
     // 顺序播放：到底了就停，不自动回到第一首（用户手点下一首才回）
@@ -1379,7 +1520,10 @@ const Player = (() => {
   }
 
   function prev() {
-    if (!state.queue.length) return;
+    if (!state.queue.length) {
+      emit('emptyqueue', { action: 'prev' });
+      return;
+    }
     cancelGlide('prev');
     if (audio.currentTime > 3) { audio.currentTime = 0; return; }   // 先回到本曲开头，符合直觉
     if (state.mode === 'shuffle') {
@@ -1419,15 +1563,33 @@ const Player = (() => {
        decks：活动 / 空闲元素；peekNext / prepareIncoming / commitIncoming 见上。 */
     get decks() { return { active: audio, idle: idleDeck }; },
     peekNext, prepareIncoming, commitIncoming,
+    resolveTrackUrl: fetchTrackUrl,
 
     toggle() {
       cancelGlide('toggle');
-      if (!audio.src) { if (state.queue.length) load(Math.max(0, state.index)); return; }
+      if (!audio.src) {
+        if (state.queue.length) load(Math.max(0, state.index));
+        else emit('emptyqueue', { action: 'toggle' });
+        return;
+      }
       if (!audio.paused) { audio.pause(); return; }
+      const track = state.queue[state.index] || null;
+      const tok = state.token;
+      emit('playattempt', { action: 'toggle', track });
       Beat.resume();
       /* play() 失败基本都是直链过期（见 refreshSource 上面那段）：换一次地址再续播，
-         而不是把异常吞掉、让播放键看起来像坏了。 */
-      audio.play().catch(() => { refreshSource(); });
+         换链仍失败时必须上报 playerror，绝不静默吞掉让播放键看起来像坏了。 */
+      audio.play().catch((err) => {
+        refreshSource().then((ok) => {
+          if (ok || tok !== state.token) return;
+          const name = err && err.name ? String(err.name) : '';
+        if (name && name !== 'AbortError' && window.LIZI_LOG) {
+          window.LIZI_LOG.add('error', 'player', `play() 失败: ${track.name || track.id} [${track.source || 'netease'}]`, `${name}: ${(err && err.message) || ''}`);
+        }
+          const msg = err && err.message ? String(err.message) : '';
+          if (name !== 'AbortError') emit('playerror', { track, name, message: msg });
+        });
+      });
     },
 
     seek(sec) {
@@ -1459,6 +1621,18 @@ const Player = (() => {
     get volume() { return audio.volume; },
 
     setMode(m) { cancelGlide('mode'); state.mode = m; if (m === 'shuffle') shuffleBuild(state.index); saveQueue(); emit('mode', m); },
+    /** 音质变更时废掉下一首的预载缓存，并可保进度热重载当前曲 */
+    invalidatePreload() { cancelGlide('quality'); },
+    async reloadCurrent() {
+      cancelGlide('quality');
+      if (state.index < 0 || !state.queue[state.index]) return false;
+      if (audio.src && (audio.currentTime || 0) > 0.5) {
+        const ok = await refreshSource();
+        if (ok) return true;
+      }
+      await load(state.index, true);
+      return true;
+    },
     cycleMode() {
       cancelGlide('mode');
       const order = ['order', 'loop', 'single', 'shuffle'];

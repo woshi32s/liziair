@@ -22,6 +22,11 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const zlib = require('node:zlib');
+const { registerVideoExporter } = require('./video-exporter');
+const { registerWallpaper } = require('./wallpaper');
+const { registerVocalSep } = require('./vocal-sep');
+const { registerMiniPlayer } = require('./mini-player');
 
 /* 防一枪：如果整个进程被 ELECTRON_RUN_AS_NODE=1 污染（比如从 Electron 系
    agent/终端里启动），electron.exe 会退化成纯 Node，app 就是 undefined。
@@ -33,6 +38,38 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 const ROOT = path.join(__dirname, '..');
 const PORT_FILE = path.join(ROOT, '.port');
 const IS_PACKAGED = app.isPackaged;
+
+/* ---- Windows SMTC（系统媒体传输控制）启动期初始化 ----
+   必须在 app.whenReady() 之前设置 AppUserModelID 与 Chromium SMTC 特性开关，
+   才能让 Windows 10/11 媒体浮窗、锁屏、任务栏、蓝牙/硬件多媒体键及第三方 SMTC 读取器正确识别 LIZI。 */
+const APP_USER_MODEL_ID = 'app.lizi.player';
+function smtcConfigFile() {
+  return path.join(app.getPath('userData'), 'smtc.json');
+}
+function readSmtcEnabled() {
+  try {
+    const raw = fs.readFileSync(smtcConfigFile(), 'utf8');
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj.enabled === 'boolean') return obj.enabled;
+  } catch { /* 首次启动或尚未配置，默认开启 */ }
+  return true;
+}
+let smtcEnabled = readSmtcEnabled();
+const smtcBootEnabled = smtcEnabled;
+let smtcPlaying = false;
+let smtcTrackTip = '';
+let downloadingUpdate = false;
+
+if (process.platform === 'win32') {
+  try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch {}
+  try {
+    if (smtcEnabled) {
+      app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService,GlobalMediaControls');
+    } else {
+      app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+    }
+  } catch {}
+}
 
 /* ---- 自动更新 / 下载页 ------------------------------------------------
    两个网盘链接都是「固定分享目录」：链接本身永久不变，以后每次发版
@@ -74,7 +111,40 @@ let updateDialogOpen = false;
 let downloading = false;
 let checkingUpdates = null;
 
-const log = (...a) => console.log('[desktop]', ...a);
+const MAIN_LOGS = [];
+const MAIN_LOGS_MAX = 200;
+function redactMainLog(str) {
+  let s = String(str == null ? '' : str);
+  s = s.replace(
+    /(\b(?:MUSIC_U|__csrf|qm_keyst|p_skey|skey|SESSDATA|token|access_token|refresh_token|authorization|cookie|set-cookie|password|passwd|pwd|secret|dfid)\s*[=:]\s*)([^;\s&,"'\n\r]+)/gi,
+    '$1***'
+  );
+  s = s.replace(/([?&](?:cookie|token|t|key|keyst|sig|sign|auth|secret|pwd|password)=)([^&#\s]+)/gi, '$1***');
+  s = s.replace(/([A-Za-z]:\\Users\\)([^\\/\s]+)/g, '$1<user>');
+  s = s.replace(/(\/Users\/|\/home\/)([^\\/\s]+)/g, '$1<user>');
+  return s;
+}
+function pushMainLog(args) {
+  try {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const ts = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+    const body = args.map((v) => {
+      if (v instanceof Error) return v.stack || `${v.name}: ${v.message}`;
+      if (typeof v === 'object' && v !== null) {
+        try { return JSON.stringify(v); } catch { return String(v); }
+      }
+      return String(v);
+    }).join(' ');
+    const line = `[${ts}] ${redactMainLog(body).replace(/\r\n?/g, ' ').slice(0, 500)}`;
+    MAIN_LOGS.push(line);
+    if (MAIN_LOGS.length > MAIN_LOGS_MAX) MAIN_LOGS.splice(0, MAIN_LOGS.length - MAIN_LOGS_MAX);
+  } catch { /* ignore */ }
+}
+const log = (...a) => {
+  pushMainLog(a);
+  console.log('[desktop]', ...a);
+};
 
 /* ---------------------------------------------------------------- 服务 ---- */
 
@@ -102,7 +172,7 @@ function ping(port) {
 function startServer() {
   const child = spawn(process.execPath, [path.join(ROOT, 'server.mjs')], {
     cwd: ROOT,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', LIZI_USER_DATA: app.getPath('userData') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', (d) => log('[server]', String(d).trim()));
@@ -160,18 +230,95 @@ function rememberNormalBounds() {
   normalBounds = b;
 }
 
+/* 右上角放大键默认走真全屏（隐藏任务栏），可在设置 → 外观切换回窗口最大化 */
+let maxBtnMode = 'fullscreen';
+let wantFullScreen = false;
+
+function defaultNormalBounds() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(1320, Math.max(960, wa.width - 80));
+  const height = Math.min(860, Math.max(640, wa.height - 80));
+  return {
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y + (wa.height - height) / 2),
+    width,
+    height,
+  };
+}
+
+function coversFullScreen() {
+  if (!win || win.isDestroyed()) return false;
+  const b = win.getBounds();
+  const sb = screen.getDisplayMatching(b).bounds;
+  return b.x <= sb.x + 2 && b.y <= sb.y + 2
+    && b.width >= sb.width - 4 && b.height >= sb.height - 4;
+}
+
+/** 真实的真全屏状态：Electron 标记 + 几何兜底（Windows 无边框透明窗偶发 isFullScreen 不同步） */
+function isFullScreenNow() {
+  if (!win || win.isDestroyed()) return false;
+  return win.isFullScreen() || (wantFullScreen && coversFullScreen());
+}
+
 /** 真实的最大化状态：Electron 的标记 + 工作区几何兜底。图标状态跟它走。 */
 function isMaximizedNow() {
   return !!win && !win.isDestroyed() && (win.isMaximized() || coversWorkArea());
 }
 
+/** 切换真全屏（隐藏任务栏，沉浸全屏）；
+    Windows 下 transparent:true + frame:false 退出真全屏常卡在满屏或退回最大化态，
+    因此退出时同步退出 fullscreen + unmaximize + 强制 setBounds 回 normalBounds。 */
+function toggleFullscreen() {
+  if (!win || win.isDestroyed()) return;
+  if (isFullScreenNow()) {
+    wantFullScreen = false;
+    boundsSettlingUntil = Date.now() + 1000;
+    const target = (normalBounds && normalBounds.width >= 960 && normalBounds.height >= 640)
+      ? { ...normalBounds }
+      : defaultNormalBounds();
+    try { if (win.isFullScreen()) win.setFullScreen(false); } catch {}
+    try { if (win.isMaximized()) win.unmaximize(); } catch {}
+    const restore = () => {
+      if (!win || win.isDestroyed() || wantFullScreen) return;
+      try { if (win.isFullScreen()) win.setFullScreen(false); } catch {}
+      try { if (win.isMaximized()) win.unmaximize(); } catch {}
+      try { win.setBounds(target); } catch {}
+      pushWinState();
+    };
+    setTimeout(restore, 40);
+    setTimeout(restore, 220);
+    pushWinState();
+  } else {
+    rememberNormalBounds();
+    if (!normalBounds) {
+      const b = win.getBounds();
+      if (b.width >= 960 && b.height >= 640 && !coversWorkArea()) normalBounds = { ...b };
+      else normalBounds = defaultNormalBounds();
+    }
+    wantFullScreen = true;
+    boundsSettlingUntil = Date.now() + 1000;
+    /* 若当前是最大化态先取消最大化，避免退出真全屏时被 Windows 弹回最大化 */
+    try { if (win.isMaximized()) win.unmaximize(); } catch {}
+    try { win.setFullScreen(true); } catch {}
+    setTimeout(() => {
+      if (!win || win.isDestroyed() || !wantFullScreen) return;
+      if (!win.isFullScreen() && !coversFullScreen()) {
+        const sb = screen.getDisplayMatching(win.getBounds()).bounds;
+        try { win.setBounds(sb); } catch {}
+      }
+      pushWinState();
+    }, 120);
+    pushWinState();
+  }
+}
+
 /** 点一下放大键 = 最大化到工作区；再点 = 精确回到记下的正常尺寸和位置 */
 function toggleMaximize() {
   if (!win || win.isDestroyed()) return;
-  if (win.isFullScreen()) { win.setFullScreen(false); return; }
+  if (isFullScreenNow()) { toggleFullscreen(); return; }
   if (isMaximizedNow()) {
     boundsSettlingUntil = Date.now() + 900;
-    const target = normalBounds;
+    const target = normalBounds || defaultNormalBounds();
     win.unmaximize();
     /* unmaximize 之后核对一次：没回到正常尺寸就自己摆回去。
        个别情况下（窗口被系统按最大化处理）Electron 的 unmaximize 会空转。 */
@@ -187,10 +334,7 @@ function toggleMaximize() {
   }
 }
 
-/** 双击顶栏 / 顶部拖动带 = 最大化 / 还原（Windows 习惯）。
-    这两块是 -webkit-app-region: drag（非客户区），页面的 dblclick 收不到；
-    Windows 会把双击翻译成 WM_SYSCOMMAND(SC_MAXIMIZE)，但无边框窗口自己不处理。
-    在主进程接住这条命令，和右上角放大键走同一个 toggle。 */
+/** 双击顶栏 / 顶部拖动带：跟随设置（默认真全屏，切到窗口最大化后走最大化） */
 function hookCaptionDoubleClick() {
   if (process.platform !== 'win32' || typeof win.hookWindowMessage !== 'function') return;
   win.hookWindowMessage(0x0112 /* WM_SYSCOMMAND */, (wParam) => {
@@ -199,6 +343,10 @@ function hookCaptionDoubleClick() {
       cmd = Buffer.isBuffer(wParam) ? wParam.readUInt32LE(0) : Number(wParam) >>> 0;
     } catch { return; }
     if ((cmd & 0xfff0) !== 0xf030 /* SC_MAXIMIZE */) return;
+    if (maxBtnMode === 'fullscreen') {
+      setTimeout(() => toggleFullscreen(), 0);
+      return;
+    }
     const before = isMaximizedNow();
     /* 等默认处理走完再核对：系统若已经自己翻了状态，就不要再翻一次 */
     setTimeout(() => {
@@ -241,7 +389,11 @@ function createWindow(port) {
      避免开发者版写进 localStorage 后，普通启动也继续列全部形态）。 */
   win.loadURL(pageUrl(port, editionFromArgv(process.argv) || 'release', previewUpd));
 
-  win.once('ready-to-show', () => { win.show(); rememberNormalBounds(); });
+  win.once('ready-to-show', () => {
+    win.show();
+    rememberNormalBounds();
+    updateThumbar(smtcPlaying);
+  });
 
   /* 点歌、登录这类新窗口一律走系统浏览器（server 的登录流程在浏览器里更顺） */
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -263,13 +415,28 @@ function createWindow(port) {
   for (const evName of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'resize', 'show', 'hide']) {
     win.on(evName, pushWinState);
   }
-  /* 最大化 / 还原切换期间先别记尺寸（Windows 会连发中间态 resize） */
+  /* 最大化 / 还原 / 全屏切换期间先别记尺寸（Windows 会连发中间态 resize） */
   win.on('maximize', () => { boundsSettlingUntil = Date.now() + 900; });
   win.on('unmaximize', () => { boundsSettlingUntil = Date.now() + 900; });
+  win.on('enter-full-screen', () => { wantFullScreen = true; boundsSettlingUntil = Date.now() + 900; });
+  win.on('leave-full-screen', () => { wantFullScreen = false; boundsSettlingUntil = Date.now() + 900; });
   /* 正常态的尺寸随时记：移动 / 拖边 / 从托盘显示回来都要更新 */
   win.on('move', rememberNormalBounds);
   win.on('resize', rememberNormalBounds);
-  win.on('show', rememberNormalBounds);
+  win.on('show', () => {
+    rememberNormalBounds();
+    updateThumbar(smtcPlaying);
+    if (miniPlayer) miniPlayer.onMainShown();
+  });
+  win.on('restore', () => {
+    if (miniPlayer) miniPlayer.onMainShown();
+  });
+  win.on('minimize', () => {
+    if (miniPlayer) miniPlayer.onMainHidden();
+  });
+  win.on('hide', () => {
+    if (miniPlayer) miniPlayer.onMainHidden();
+  });
 
   /* 双击顶栏 / 拖动带（非客户区）：接住系统发的 SC_MAXIMIZE */
   hookCaptionDoubleClick();
@@ -277,21 +444,89 @@ function createWindow(port) {
   win.webContents.on('did-finish-load', () => log('页面加载完成'));
   /* 页面一加载好先给一次真实状态（页面启动时也会自己读一次 isMaximized） */
   win.webContents.on('did-finish-load', pushWinState);
+  /* 首次页面加载完成后延迟 1.2s 按用户偏好自动开启桌面动态壁纸 */
+  win.webContents.once('did-finish-load', () => {
+    setTimeout(() => {
+      if (!quitting && wallpaper) wallpaper.maybeAutoStart();
+    }, 1200);
+  });
 }
 
 /* ---------------------------------------------------------------- 托盘 ---- */
 
-function createTray() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
-  const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
-  tray = new Tray(img);
-  tray.setToolTip('LIZI');
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const dlyricsItems = DLYRICS_ENABLED ? [
+    { type: 'separator' },
+    {
+      label: '桌面透明形态字幕',
+      type: 'checkbox',
+      checked: lyricOpen,
+      click: (item) => setDesktopLyricsOpen(item.checked),
+    },
+    {
+      label: '锁定鼠标穿透（Alt+Shift+L）',
+      type: 'checkbox',
+      checked: lyricLocked,
+      enabled: lyricOpen,
+      click: (item) => setDesktopLyricsLocked(item.checked),
+    },
+    {
+      label: '铺满整个屏幕',
+      type: 'checkbox',
+      checked: lyricFullscreen,
+      enabled: lyricOpen,
+      click: (item) => setDesktopLyricsFullscreen(item.checked),
+    },
+  ] : [];
+  const wpState = (process.platform === 'win32' && wallpaper) ? wallpaper.getState() : null;
+  const wpDisplays = (wpState && wallpaper) ? wallpaper.getDisplays() : [];
+  const wallpaperItems = wpState ? [
+    { type: 'separator' },
+    {
+      label: '设为电脑动态壁纸',
+      type: 'checkbox',
+      checked: !!wpState.open,
+      click: (item) => {
+        wallpaper.setOpen(item.checked).catch((err) => log('[wallpaper] 切换失败', err && err.message ? err.message : err));
+      },
+    },
+    {
+      label: '壁纸显示器',
+      enabled: !!wpState.open,
+      submenu: wpDisplays.length
+        ? wpDisplays.map((d) => ({
+          label: d.label,
+          type: 'radio',
+          checked: wpState.displayId === d.id,
+          click: () => {
+            wallpaper.setDisplay(d.id).catch((err) => log('[wallpaper] 切换显示器失败', err && err.message ? err.message : err));
+          },
+        }))
+        : [{ label: '主显示器', enabled: false }],
+    },
+    {
+      label: '暂停壁纸动画',
+      type: 'checkbox',
+      checked: !!wpState.paused,
+      enabled: !!wpState.open,
+      click: (item) => wallpaper.setPaused(item.checked),
+    },
+  ] : [];
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示主窗口', click: () => { if (win) { win.show(); win.focus(); } } },
     { type: 'separator' },
     { label: '播放 / 暂停', click: () => sendToPage('media:toggle') },
     { label: '下一首', click: () => sendToPage('media:next') },
     { label: '上一首', click: () => sendToPage('media:prev') },
+    {
+      label: '桌面迷你播放窗',
+      type: 'checkbox',
+      checked: !!(miniPlayer && miniPlayer.isOpen()),
+      click: () => { if (miniPlayer) miniPlayer.toggle(); },
+    },
+    ...dlyricsItems,
+    ...wallpaperItems,
     { type: 'separator' },
     {
       label: '开机自启',
@@ -305,6 +540,14 @@ function createTray() {
       click: () => { quitting = true; app.quit(); },
     },
   ]));
+}
+
+function createTray() {
+  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
+  const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip('LIZI');
+  rebuildTrayMenu();
   tray.on('double-click', () => { if (win) { win.show(); win.focus(); } });
 }
 
@@ -312,12 +555,17 @@ function sendToPage(channel) {
   if (win) win.webContents.send(channel);
 }
 
-/* ---- 自绘窗口控制：最小化 / 最大化 / 关闭(到托盘) ---- */
+/* ---- 自绘窗口控制：最小化 / 真全屏(最大化) / 关闭(到托盘) ---- */
 const { ipcMain } = require('electron');
 ipcMain.on('win:minimize', () => win && win.minimize());
 ipcMain.on('win:maximize', toggleMaximize);
+ipcMain.on('win:fullscreen', toggleFullscreen);
+ipcMain.on('win:setMaxMode', (_e, m) => {
+  maxBtnMode = m === 'maximize' ? 'maximize' : 'fullscreen';
+});
 ipcMain.on('win:close', () => win && win.hide());        // 关 = 到托盘
 ipcMain.on('win:isMaximized', (e) => { e.returnValue = isMaximizedNow(); });
+ipcMain.on('win:isFullScreen', (e) => { e.returnValue = isFullScreenNow(); });
 
 /* ---- 窗口状态（新增）：页面点完三键不能靠猜，真实状态只有主进程知道 ---- */
 
@@ -326,7 +574,7 @@ function winState() {
   return {
     maximized: isMaximizedNow(),
     minimized: !!win && win.isMinimized(),
-    fullscreen: !!win && win.isFullScreen(),
+    fullscreen: isFullScreenNow(),
     visible: !!win && win.isVisible(),
   };
 }
@@ -341,20 +589,533 @@ function pushWinState() {
 /* getState()：一次拿全部（测试/页面兜底用；异步，不卡渲染进程） */
 ipcMain.handle('win:getState', () => winState());
 
-/* ------------------------------------------------------------ 媒体键 ---- */
+/* ------------------------------------------------ 桌面透明形态字幕窗 ---- */
+/* 2026-11-25 暂缓上线：先隐藏入口，不占托盘菜单和全局快捷键；后续需要时改 true 即可恢复 */
+const DLYRICS_ENABLED = false;
+let lyricWin = null;
+let lyricOpen = false;
+let lyricLocked = false;
+let lyricFullscreen = false;
+let lyricNormalBounds = null;
+let lastLyricConfig = null;
+let lastStageInit = null;
+let lyricSaveTimer = 0;
 
-function bindMediaKeys() {
-  const map = [
-    ['MediaPlayPause', 'media:toggle'],
-    ['MediaNextTrack', 'media:next'],
-    ['MediaPreviousTrack', 'media:prev'],
-    ['MediaStop', 'media:stop'],
-  ];
-  for (const [key, ch] of map) {
-    const ok = globalShortcut.register(key, () => sendToPage(ch));
-    if (!ok) log('媒体键被占用：', key);
+function lyricStateFile() {
+  return path.join(app.getPath('userData'), 'desktop-lyrics.json');
+}
+
+function defaultLyricBounds() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(960, Math.max(520, Math.round(wa.width * 0.62)));
+  const height = Math.min(460, Math.max(240, Math.round(wa.height * 0.42)));
+  return {
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y + wa.height - height - 28),
+    width,
+    height,
+  };
+}
+
+function fullDisplayBounds() {
+  try {
+    const ref = (lyricWin && !lyricWin.isDestroyed())
+      ? lyricWin.getBounds()
+      : (lyricNormalBounds || defaultLyricBounds());
+    return screen.getDisplayMatching(ref).bounds;
+  } catch {
+    return screen.getPrimaryDisplay().bounds;
   }
 }
+
+function loadLyricPref() {
+  try {
+    const raw = fs.readFileSync(lyricStateFile(), 'utf8');
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === 'object') {
+      if (typeof obj.locked === 'boolean') lyricLocked = obj.locked;
+      if (typeof obj.fullscreen === 'boolean') lyricFullscreen = obj.fullscreen;
+      const b = obj.bounds;
+      if (b && Number.isFinite(b.x) && Number.isFinite(b.y) && b.width >= 380 && b.height >= 160) {
+        const wa = screen.getDisplayMatching(b).workArea;
+        const width = Math.min(wa.width, Math.max(420, Math.round(b.width)));
+        const height = Math.min(wa.height, Math.max(160, Math.round(b.height)));
+        const x = Math.min(wa.x + wa.width - 80, Math.max(wa.x - width + 80, Math.round(b.x)));
+        const y = Math.min(wa.y + wa.height - 40, Math.max(wa.y, Math.round(b.y)));
+        lyricNormalBounds = { x, y, width, height };
+        return lyricNormalBounds;
+      }
+    }
+  } catch { /* 首次使用或坏文件，走默认居中位置 */ }
+  lyricNormalBounds = defaultLyricBounds();
+  return lyricNormalBounds;
+}
+
+function saveLyricPrefSoon() {
+  clearTimeout(lyricSaveTimer);
+  lyricSaveTimer = setTimeout(() => {
+    try {
+      if (lyricWin && !lyricWin.isDestroyed() && !lyricFullscreen) {
+        const b = lyricWin.getBounds();
+        if (b.width >= 380 && b.height >= 160) lyricNormalBounds = b;
+      }
+      const prev = (() => {
+        try { return JSON.parse(fs.readFileSync(lyricStateFile(), 'utf8')); } catch { return {}; }
+      })();
+      fs.writeFileSync(lyricStateFile(), JSON.stringify({
+        bounds: lyricNormalBounds || prev.bounds || defaultLyricBounds(),
+        locked: lyricLocked,
+        fullscreen: lyricFullscreen,
+      }), 'utf8');
+    } catch { /* ignore */ }
+  }, 240);
+}
+
+function pushDesktopLyricState() {
+  const st = { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen };
+  if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+    win.webContents.send('dlyrics:state', st);
+  }
+  if (lyricWin && !lyricWin.isDestroyed() && lyricWin.webContents && !lyricWin.webContents.isDestroyed()) {
+    lyricWin.webContents.send('dlyrics:state', st);
+  }
+}
+
+function applyDesktopLyricLock() {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  try {
+    lyricWin.setIgnoreMouseEvents(lyricLocked, lyricLocked ? { forward: true } : undefined);
+    lyricWin.setResizable(!lyricLocked && !lyricFullscreen);
+    if (typeof lyricWin.setFocusable === 'function') lyricWin.setFocusable(!lyricLocked);
+    lyricWin.setAlwaysOnTop(true, 'screen-saver');
+  } catch (e) {
+    log('[dlyrics] 更新穿透态失败', e && e.message ? e.message : e);
+  }
+}
+
+function setDesktopLyricsFullscreen(on) {
+  const want = !!on;
+  if (lyricWin && !lyricWin.isDestroyed() && !lyricFullscreen && want) {
+    const b = lyricWin.getBounds();
+    if (b.width >= 380 && b.height >= 160) lyricNormalBounds = b;
+  }
+  lyricFullscreen = want;
+  if (lyricWin && !lyricWin.isDestroyed()) {
+    try {
+      const target = lyricFullscreen
+        ? fullDisplayBounds()
+        : (lyricNormalBounds || defaultLyricBounds());
+      lyricWin.setBounds(target);
+      applyDesktopLyricLock();
+    } catch (e) {
+      log('[dlyrics] 切换铺满失败', e && e.message ? e.message : e);
+    }
+  }
+  saveLyricPrefSoon();
+  pushDesktopLyricState();
+  rebuildTrayMenu();
+  return { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen };
+}
+
+function setDesktopLyricsOpen(on) {
+  if (!DLYRICS_ENABLED) return { open: false, locked: false, fullscreen: false };
+  const want = !!on;
+  if (want) {
+    if (lyricWin && !lyricWin.isDestroyed()) {
+      lyricOpen = true;
+      lyricWin.showInactive();
+      applyDesktopLyricLock();
+      pushDesktopLyricState();
+      rebuildTrayMenu();
+      return { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen };
+    }
+    if (!serverPort) return { open: false, locked: lyricLocked, fullscreen: lyricFullscreen };
+    const normal = loadLyricPref();
+    const b = lyricFullscreen ? fullDisplayBounds() : normal;
+    lyricWin = new BrowserWindow({
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      minWidth: 420,
+      minHeight: 160,
+      title: 'LIZI 桌面形态字幕',
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      hasShadow: false,
+      roundedCorners: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: !lyricLocked,
+      resizable: !lyricLocked && !lyricFullscreen,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        preload: path.join(__dirname, 'preload.js'),
+      },
+    });
+    lyricOpen = true;
+    try { lyricWin.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+    try { lyricWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch {}
+    const showLyricWin = () => {
+      if (!lyricWin || lyricWin.isDestroyed()) return;
+      applyDesktopLyricLock();
+      if (!lyricWin.isVisible()) lyricWin.showInactive();
+    };
+    lyricWin.loadURL(`http://127.0.0.1:${serverPort}/desktop-lyrics.html`);
+    lyricWin.once('ready-to-show', showLyricWin);
+    lyricWin.webContents.on('did-finish-load', () => {
+      if (!lyricWin || lyricWin.isDestroyed()) return;
+      showLyricWin();
+      lyricWin.webContents.send('dlyrics:state', { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen });
+      if (lastLyricConfig) {
+        lyricWin.webContents.send('dlyrics:config', { ...lastLyricConfig, locked: lyricLocked, fullscreen: lyricFullscreen });
+      }
+      if (lastStageInit) {
+        lyricWin.webContents.send('dlyrics:stageMsg', lastStageInit);
+      }
+    });
+    lyricWin.on('move', saveLyricPrefSoon);
+    lyricWin.on('resize', saveLyricPrefSoon);
+    lyricWin.on('closed', () => {
+      lyricWin = null;
+      lyricOpen = false;
+      pushDesktopLyricState();
+      rebuildTrayMenu();
+    });
+  } else {
+    lyricOpen = false;
+    if (lyricWin && !lyricWin.isDestroyed()) {
+      try { lyricWin.close(); } catch {}
+      lyricWin = null;
+    }
+  }
+  pushDesktopLyricState();
+  rebuildTrayMenu();
+  return { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen };
+}
+
+function setDesktopLyricsLocked(locked) {
+  lyricLocked = !!locked;
+  applyDesktopLyricLock();
+  saveLyricPrefSoon();
+  pushDesktopLyricState();
+  rebuildTrayMenu();
+  return { open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen };
+}
+
+ipcMain.handle('dlyrics:getState', () => ({ open: lyricOpen, locked: lyricLocked, fullscreen: lyricFullscreen }));
+ipcMain.handle('dlyrics:setOpen', (_e, on) => setDesktopLyricsOpen(!!on));
+ipcMain.handle('dlyrics:setLocked', (_e, locked) => setDesktopLyricsLocked(!!locked));
+ipcMain.handle('dlyrics:setFullscreen', (_e, on) => setDesktopLyricsFullscreen(!!on));
+ipcMain.handle('dlyrics:resetPos', () => {
+  lyricFullscreen = false;
+  const b = defaultLyricBounds();
+  lyricNormalBounds = b;
+  if (lyricWin && !lyricWin.isDestroyed()) {
+    lyricWin.setBounds(b);
+    applyDesktopLyricLock();
+    saveLyricPrefSoon();
+  }
+  pushDesktopLyricState();
+  rebuildTrayMenu();
+  return b;
+});
+ipcMain.on('dlyrics:config', (_e, cfg) => {
+  if (!cfg || typeof cfg !== 'object') return;
+  lastLyricConfig = cfg;
+  if (lyricWin && !lyricWin.isDestroyed() && lyricWin.webContents && !lyricWin.webContents.isDestroyed()) {
+    lyricWin.webContents.send('dlyrics:config', { ...cfg, locked: lyricLocked, fullscreen: lyricFullscreen });
+  }
+});
+ipcMain.on('dlyrics:stageMsg', (_e, msg) => {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'init') lastStageInit = msg;
+  if (lyricWin && !lyricWin.isDestroyed() && lyricWin.webContents && !lyricWin.webContents.isDestroyed()) {
+    lyricWin.webContents.send('dlyrics:stageMsg', msg);
+  }
+});
+ipcMain.on('dlyrics:action', (_e, cmd) => {
+  if (cmd === 'toggle') sendToPage('media:toggle');
+  else if (cmd === 'next') sendToPage('media:next');
+  else if (cmd === 'prev') sendToPage('media:prev');
+  else if (cmd === 'lock') setDesktopLyricsLocked(true);
+  else if (cmd === 'unlock') setDesktopLyricsLocked(false);
+  else if (cmd === 'fullscreen') setDesktopLyricsFullscreen(!lyricFullscreen);
+  else if (cmd === 'close') setDesktopLyricsOpen(false);
+  else if (typeof cmd === 'string' && cmd.startsWith('stage:')) {
+    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+      win.webContents.send('dlyrics:action', cmd);
+    }
+  }
+});
+
+/* ------------------------------------------------------------ 媒体键 & SMTC ---- */
+
+const MEDIA_SHORTCUTS = [
+  ['MediaPlayPause', 'media:toggle'],
+  ['MediaNextTrack', 'media:next'],
+  ['MediaPreviousTrack', 'media:prev'],
+  ['MediaStop', 'media:stop'],
+];
+
+function registerFallbackMediaKeys() {
+  for (const [key, ch] of MEDIA_SHORTCUTS) {
+    try {
+      if (globalShortcut.isRegistered(key)) continue;
+      const ok = globalShortcut.register(key, () => sendToPage(ch));
+      if (!ok) log('媒体键被占用：', key);
+    } catch { /* ignore */ }
+  }
+}
+
+function unregisterFallbackMediaKeys() {
+  for (const [key] of MEDIA_SHORTCUTS) {
+    try {
+      if (globalShortcut.isRegistered(key)) globalShortcut.unregister(key);
+    } catch { /* ignore */ }
+  }
+}
+
+function bindMediaKeys() {
+  /* Windows 上开启 SMTC 时，硬件多媒体键交给 Windows 原生 SMTC -> MediaSession 路由，
+     避免 globalShortcut 抢键导致双触发或覆盖系统其它媒体的焦点切换；关闭 SMTC 或非 Windows 时回退全局快捷键。 */
+  if (process.platform === 'win32' && smtcEnabled) {
+    unregisterFallbackMediaKeys();
+    log('SMTC 已启用：硬件多媒体键由 Windows 系统媒体传输控制原生接管');
+  } else {
+    registerFallbackMediaKeys();
+  }
+  /* 桌面歌词一键锁定 / 解锁鼠标穿透（功能启用时才注册全局快捷键） */
+  if (DLYRICS_ENABLED) {
+    try {
+      const ok = globalShortcut.register('Alt+Shift+L', () => {
+        if (lyricOpen) setDesktopLyricsLocked(!lyricLocked);
+      });
+      if (!ok) log('快捷键 Alt+Shift+L 被占用');
+    } catch { /* ignore */ }
+  }
+}
+
+/* ---- Windows 任务栏缩略图工具栏（Thumbar：上一首 / 播放暂停 / 下一首） ----
+   零外部依赖：纯 JS 生成 24x24 抗锯齿 PNG（白图标 + 极轻暗边，深/浅色任务栏都清晰）。 */
+const thumbarIconCache = new Map();
+
+function pngCrc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, 4, 'ascii');
+  const body = Buffer.concat([head.subarray(4), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(pngCrc32(body), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+function encodeRgbaPng(w, h, rgba) {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 4 + 1)] = 0;
+    rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', zlib.deflateSync(raw)),
+    makePngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function buildThumbarIcon(kind) {
+  if (thumbarIconCache.has(kind)) return thumbarIconCache.get(kind);
+  const S = 24;
+  const mask = new Float32Array(S * S);
+
+  const inShape = (kindName, x, y) => {
+    if (kindName === 'play') {
+      if (x < 7.0 || x > 18.6 || y < 5.2 || y > 18.8) return false;
+      const t = (x - 7.0) / 11.6;
+      const half = 6.8 * (1 - t);
+      return Math.abs(y - 12.0) <= half;
+    }
+    if (kindName === 'pause') {
+      const inY = y >= 5.5 && y <= 18.5;
+      return inY && ((x >= 6.5 && x <= 10.2) || (x >= 13.8 && x <= 17.5));
+    }
+    if (kindName === 'prev') {
+      if (y < 5.8 || y > 18.2) return false;
+      if (x >= 5.5 && x <= 8.2) return true;
+      if (x >= 8.8 && x <= 18.5) {
+        const t = (x - 8.8) / 9.7;
+        const half = 6.2 * t;
+        return Math.abs(y - 12.0) <= half;
+      }
+      return false;
+    }
+    if (kindName === 'next') {
+      if (y < 5.8 || y > 18.2) return false;
+      if (x >= 15.8 && x <= 18.5) return true;
+      if (x >= 5.5 && x <= 15.2) {
+        const t = (x - 5.5) / 9.7;
+        const half = 6.2 * (1 - t);
+        return Math.abs(y - 12.0) <= half;
+      }
+      return false;
+    }
+    return false;
+  };
+
+  /* 4x4 超采样抗锯齿 */
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      let hits = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          if (inShape(kind, px + (sx + 0.5) / 4, py + (sy + 0.5) / 4)) hits++;
+        }
+      }
+      mask[py * S + px] = hits / 16;
+    }
+  }
+
+  /* 1px 轻暗边（确保 Windows 浅色/深色任务栏均清晰辨认） */
+  const rgba = Buffer.alloc(S * S * 4);
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const fg = mask[py * S + px];
+      let halo = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = py + dy;
+        if (ny < 0 || ny >= S) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = px + dx;
+          if (nx < 0 || nx >= S) continue;
+          const v = mask[ny * S + nx];
+          if (v > halo) halo = v;
+        }
+      }
+      const bgA = halo * (1 - fg) * 0.42;
+      const outA = fg + bgA;
+      const idx = (py * S + px) * 4;
+      if (outA > 0.001) {
+        const lum = Math.round((fg / outA) * 255);
+        rgba[idx] = lum;
+        rgba[idx + 1] = lum;
+        rgba[idx + 2] = lum;
+        rgba[idx + 3] = Math.min(255, Math.round(outA * 255));
+      }
+    }
+  }
+
+  const img = nativeImage.createFromBuffer(encodeRgbaPng(S, S, rgba));
+  thumbarIconCache.set(kind, img);
+  return img;
+}
+
+function updateThumbar(playing) {
+  if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
+  try {
+    if (!smtcEnabled) {
+      win.setThumbarButtons([]);
+      return;
+    }
+    win.setThumbarButtons([
+      {
+        tooltip: '上一首',
+        icon: buildThumbarIcon('prev'),
+        click: () => sendToPage('media:prev'),
+      },
+      {
+        tooltip: playing ? '暂停' : '播放',
+        icon: buildThumbarIcon(playing ? 'pause' : 'play'),
+        click: () => sendToPage('media:toggle'),
+      },
+      {
+        tooltip: '下一首',
+        icon: buildThumbarIcon('next'),
+        click: () => sendToPage('media:next'),
+      },
+    ]);
+  } catch (err) {
+    log('[smtc] 更新任务栏缩略图按钮失败：', err && err.message ? err.message : err);
+  }
+}
+
+function syncTrayTooltip() {
+  if (!tray || downloadingUpdate) return;
+  try {
+    const tip = (smtcEnabled && smtcTrackTip) ? `LIZI · ${smtcTrackTip}` : 'LIZI';
+    tray.setToolTip(tip.slice(0, 120));
+  } catch { /* ignore */ }
+}
+
+function saveSmtcEnabled(on) {
+  try {
+    fs.writeFileSync(smtcConfigFile(), JSON.stringify({ enabled: !!on }), 'utf8');
+  } catch (err) {
+    log('[smtc] 写入 smtc.json 失败：', err && err.message ? err.message : err);
+  }
+}
+
+ipcMain.handle('smtc:getState', () => ({
+  enabled: smtcEnabled,
+  bootEnabled: smtcBootEnabled,
+  supported: process.platform === 'win32',
+}));
+
+ipcMain.handle('smtc:setEnabled', (_e, on) => {
+  smtcEnabled = !!on;
+  saveSmtcEnabled(smtcEnabled);
+  if (process.platform === 'win32') {
+    if (smtcEnabled) {
+      unregisterFallbackMediaKeys();
+      updateThumbar(smtcPlaying);
+    } else {
+      registerFallbackMediaKeys();
+      updateThumbar(false);
+    }
+    syncTrayTooltip();
+  }
+  log('[smtc] 系统媒体控制已' + (smtcEnabled ? '开启' : '关闭'));
+  return {
+    ok: true,
+    enabled: smtcEnabled,
+    bootEnabled: smtcBootEnabled,
+    restartNeeded: smtcEnabled !== smtcBootEnabled,
+  };
+});
+
+ipcMain.on('smtc:updateState', (_e, st) => {
+  const playing = !!(st && st.playing);
+  const title = String((st && st.title) || '').trim();
+  const artist = String((st && st.artist) || '').trim();
+  const nextTip = title ? (artist ? `${title} - ${artist}` : title) : '';
+  const playChanged = playing !== smtcPlaying;
+  const tipChanged = nextTip !== smtcTrackTip;
+  smtcPlaying = playing;
+  smtcTrackTip = nextTip;
+  if (playChanged) updateThumbar(smtcPlaying);
+  if (tipChanged) syncTrayTooltip();
+});
 
 /* ---------------------------------------------------------- 自动更新 ---- */
 
@@ -375,6 +1136,7 @@ function showBox(options) {
 
 /* 进度同时走任务栏进度条、窗口标题和托盘提示，页面里不加任何 UI。 */
 function setDownloadProgress(percent) {
+  downloadingUpdate = true;
   const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
   if (win && !win.isDestroyed()) {
     win.setProgressBar(pct / 100);
@@ -384,11 +1146,12 @@ function setDownloadProgress(percent) {
 }
 
 function clearDownloadProgress() {
+  downloadingUpdate = false;
   if (win && !win.isDestroyed()) {
     win.setProgressBar(-1);
     win.setTitle('LIZI');
   }
-  if (tray) tray.setToolTip('LIZI');
+  syncTrayTooltip();
 }
 
 /** 窗口是否真的看得见（最小化 / 收进托盘都算不可见） */
@@ -644,6 +1407,124 @@ ipcMain.handle('update:open', (_e, target) => {
 /** 设置页「版本」一栏用真实应用版本（打包后升级会变）。 */
 ipcMain.handle('app:version', () => app.getVersion());
 
+/** 本地文件按需引用选择框：
+    音频只回真实路径（零字节读取、不复制文件）；
+    伴生小文件（歌词 <=2MB / 封面 <=20MB）顺手回字节给前端配对。 */
+const LOCAL_AUDIO_RE = /\.(mp3|flac|wav|m4a|m4b|ogg|oga|aac|opus|wma|aiff?)$/i;
+const LOCAL_LYRIC_RE = /\.(lrc|yrc|txt)$/i;
+const LOCAL_IMAGE_RE = /\.(jpe?g|png|webp)$/i;
+ipcMain.handle('local:pickFiles', async () => {
+  const usable = win && !win.isDestroyed();
+  const opts = {
+    title: '选择本地音乐（仅建立索引引用，不复制原文件）',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: '音乐 / 歌词 / 封面', extensions: ['mp3', 'flac', 'wav', 'm4a', 'm4b', 'ogg', 'oga', 'aac', 'opus', 'wma', 'aiff', 'aif', 'lrc', 'yrc', 'txt', 'jpg', 'jpeg', 'png', 'webp'] },
+      { name: '音频文件', extensions: ['mp3', 'flac', 'wav', 'm4a', 'm4b', 'ogg', 'oga', 'aac', 'opus', 'wma', 'aiff', 'aif'] },
+      { name: '全部文件', extensions: ['*'] },
+    ],
+  };
+  const r = usable ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (!r || r.canceled || !Array.isArray(r.filePaths) || !r.filePaths.length) {
+    return { canceled: true, audioPaths: [], lyricFiles: [], coverFiles: [], skipped: [] };
+  }
+  const audioPaths = [];
+  const lyricFiles = [];
+  const coverFiles = [];
+  const skipped = [];
+  for (const fp of r.filePaths) {
+    const name = path.basename(fp);
+    if (LOCAL_AUDIO_RE.test(name)) {
+      audioPaths.push(fp);
+    } else if (LOCAL_LYRIC_RE.test(name)) {
+      try {
+        const st = await fs.promises.stat(fp);
+        if (st.isFile() && st.size <= 2 * 1024 * 1024) {
+          const buf = await fs.promises.readFile(fp);
+          lyricFiles.push({ name, bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) });
+        } else {
+          skipped.push(name);
+        }
+      } catch { skipped.push(name); }
+    } else if (LOCAL_IMAGE_RE.test(name)) {
+      try {
+        const st = await fs.promises.stat(fp);
+        if (st.isFile() && st.size <= 20 * 1024 * 1024) {
+          const buf = await fs.promises.readFile(fp);
+          const ext = path.extname(name).toLowerCase();
+          const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+          coverFiles.push({ name, mime, bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) });
+        } else {
+          skipped.push(name);
+        }
+      } catch { skipped.push(name); }
+    } else {
+      skipped.push(name);
+    }
+  }
+  return { canceled: false, audioPaths, lyricFiles, coverFiles, skipped };
+});
+
+/* ---- 后台离屏视频导出 + 本机 ffmpeg 合成 MP4 ---- */
+const videoExporter = registerVideoExporter({
+  app,
+  ipcMain,
+  BrowserWindow,
+  dialog,
+  shell,
+  getWin: () => win,
+  getServerPort: () => serverPort,
+  log,
+});
+
+/* ---- Windows 动态桌面壁纸引擎 ---- */
+const wallpaper = registerWallpaper({
+  app,
+  ipcMain,
+  BrowserWindow,
+  screen,
+  getWin: () => win,
+  getServerPort: () => serverPort,
+  onStateChange: () => rebuildTrayMenu(),
+  log,
+});
+
+/* ---- 近期运行日志（供设置页一键复制排障报告，已脱敏） ---- */
+ipcMain.handle('logs:getRecent', () => ({
+  platform: process.platform,
+  arch: process.arch,
+  electron: process.versions.electron || '',
+  node: process.versions.node || '',
+  version: app.getVersion(),
+  packaged: IS_PACKAGED,
+  lines: MAIN_LOGS.slice(-80),
+}));
+ipcMain.handle('logs:clear', () => {
+  MAIN_LOGS.length = 0;
+  return { ok: true };
+});
+
+/* ---- AI 实时伴奏/人声分轨引擎（DirectML GPU） ---- */
+const vocalSep = registerVocalSep({
+  app,
+  ipcMain,
+  getWin: () => win,
+  log,
+});
+
+/* ---- 桌面后台迷你播放窗（Bencho Sound 独立置顶小窗） ---- */
+const miniPlayer = registerMiniPlayer({
+  app,
+  ipcMain,
+  BrowserWindow,
+  Menu,
+  screen,
+  getWin: () => win,
+  getServerPort: () => serverPort,
+  onStateChange: () => rebuildTrayMenu(),
+  log,
+});
+
 /* ------------------------------------------------------------- 生命周期 -- */
 
 if (!app.requestSingleInstanceLock()) {
@@ -667,6 +1548,7 @@ if (!app.requestSingleInstanceLock()) {
 
     /* 托盘/媒体键等主进程崩溃不应无声退出 —— 打到日志里 */
     process.on('uncaughtException', (err) => log('uncaught:', err));
+    process.on('unhandledRejection', (err) => log('unhandledRejection:', err));
   });
 
   app.on('window-all-closed', () => { /* 有托盘在，不退出 */ });
@@ -674,6 +1556,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
     globalShortcut.unregisterAll();
+    if (wallpaper) wallpaper.cleanup();
+    if (videoExporter) videoExporter.cleanup();
+    if (vocalSep) vocalSep.cleanup();
+    if (miniPlayer) miniPlayer.cleanup();
+    if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.destroy(); } catch {} lyricWin = null; }
     if (serverChild) { try { serverChild.kill(); } catch {} }
   });
 }

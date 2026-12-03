@@ -90,7 +90,10 @@ const LIZI_VIP = (() => {
         } else {
           const r = await withTimeout(Promise.resolve().then(() => acct.check()), CHECK_TIMEOUT);
           if (r === TIMEOUT || !r || r.error === true) vip = null;
-          else vip = r.vip === true;       // 未登录时没有 vip 字段 → false
+          else if (!r.loggedIn) vip = false;           // 明确未登录 = 没 VIP
+          else if (r.vip === true) vip = true;         // 明确有 VIP
+          else if (r.vip === false) vip = false;       // 明确无 VIP
+          else vip = null;                             // 已登录但接口未提供 VIP 态 → 未知，不误报
         }
       } catch {
         vip = null;                        // check() 抛错：未知

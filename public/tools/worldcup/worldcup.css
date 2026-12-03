@@ -24,6 +24,7 @@
   --wc-hard-sm: 4px 4px 0 var(--wc-ink);
 
   position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
   inset: 0;
   z-index: 280;
   display: flex;
@@ -49,6 +50,7 @@
 .wc__grain,
 .wc__speed {
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
   inset: 0;
   z-index: 0;
   pointer-events: none;
@@ -74,10 +76,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 16px 26px 13px;
+  gap: 18px;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 24px 12px;
   background: var(--wc-paper);
-  border-bottom: 4px solid var(--wc-ink);
+  border-bottom: 3px solid var(--wc-ink);
 }
 .wc__brand {
   display: flex;
@@ -1626,8 +1628,17 @@
   .wc-champ__actions .wc-btn { min-height: 64px; font-size: 15px; padding: 0 14px; }
 }
 
-/* 竖屏手机：封面并排会太窄，改成上下两张对位卡，仍然不整页滚动 */
+/* 竖屏手机：封面并排会太窄，改成上下两张对位卡，补足安全区并给歌名/封面留足呼吸 */
 @media (max-width: 760px) and (orientation: portrait) {
+  .wc__head {
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+    gap: 10px;
+  }
+  .wc__kicker { font-size: 10px; }
+  .wc__title { font-size: 24px; text-shadow: 3px 3px 0 var(--wc-gold); }
+  .wc__close { width: 42px; height: 42px; border-width: 3px; border-radius: 12px; }
+  .wc-screen { padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+  .wc-btn { min-height: 48px; padding: 0 18px; font-size: 16px; border-width: 3px; box-shadow: 3px 3px 0 var(--wc-ink); }
   .wc-arena {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
