@@ -22480,6 +22480,22 @@
     if (queueBox && !queueBox.hidden) renderQueue();
   });
 
+  /* 本地曲目后台抠出 ID3v2 封面 / 歌名后（local/lib.js 广播），当前曲目立即换上新封面，
+     不用切歌或重启；非当前曲目只刷新队列抽屉。 */
+  document.addEventListener('lizi:local-meta', (e) => {
+    const d = e && e.detail;
+    if (!d || !d.id) return;
+    const s = Player.state;
+    const cur = s && Array.isArray(s.queue) ? s.queue[s.index] : null;
+    if (cur && cur.source === 'local' && cur.id === d.id) {
+      paintTrackUI(cur);
+      applyArtwork(cur);
+      try { Hall.saveTrack(cur); Hall.recolor(cur); } catch { /* 大厅未就绪 */ }
+      try { StageHost.refresh(); } catch { /* ignore */ }
+    }
+    if (queueBox && !queueBox.hidden) renderQueue();
+  });
+
   /* 冷启动补画：player.js 启动时 restoreQueue() 已经把上次的队列和当前曲目读回来了
      （所以「点海报进播放页」时 ensureHeroTrack 看到队列里就是这首，直接早退、不发
      trackchange），可界面上的歌名 / 封面 / 歌手还是 HTML 里的「未播放」。

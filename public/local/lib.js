@@ -297,7 +297,24 @@
     }
     var descEnd = findNullEnd(frame, q, frame.length, isUtf16);
     var imgStart = descEnd + (isUtf16 ? 2 : 1);
+    /* 容错：不少下载站 / 老打标工具的描述字段编码写错（UTF-16 奇偶错位、缺结尾 NUL），
+       按规范算出的图片起点会偏几个字节导致解码失败 —— 直接按 JPEG/PNG/WebP 魔数校正起点。 */
+    var isMagic = function (i) {
+      return (frame[i] === 0xff && frame[i + 1] === 0xd8 && frame[i + 2] === 0xff) ||
+        (frame[i] === 0x89 && frame[i + 1] === 0x50 && frame[i + 2] === 0x4e && frame[i + 3] === 0x47) ||
+        (frame[i] === 0x52 && frame[i + 1] === 0x49 && frame[i + 2] === 0x46 && frame[i + 3] === 0x46);
+    };
+    if (!isMagic(imgStart)) {
+      var lim = Math.min(frame.length - 4, q + 1024);
+      for (var k = q; k < lim; k++) {
+        if (isMagic(k)) { imgStart = k; break; }
+      }
+    }
     if (imgStart >= frame.length || frame.length - imgStart < 64) return null;
+    var head0 = frame[imgStart];
+    if (head0 === 0x89) mime = 'image/png';
+    else if (head0 === 0xff) mime = 'image/jpeg';
+    else if (head0 === 0x52) mime = 'image/webp';
     return {
       bytes: frame.subarray(imgStart),
       mime: /^image\//.test(mime) ? mime : 'image/jpeg',
@@ -516,8 +533,8 @@
     return { title: title, artist: artist, album: album, cover: cover, lyric: lyric, lyricFormat: lyricFmt };
   }
 
-  async function readHeadBytes(track, fileHint) {
-    var MAX_HEAD = 2 << 20;
+  async function readHeadBytes(track, fileHint, maxBytes) {
+    var MAX_HEAD = maxBytes || (2 << 20);
     try {
       var f = fileHint || null;
       if (!f && track && track.refKind === 'session' && sessionFiles.has(track.id)) {
@@ -568,9 +585,49 @@
     }, 220);
   }
 
+  var ENRICH_VER = 2;
+  function needsEnrich(t) {
+    if (!t || !t.id) return false;
+    var v = Number(t.id3Parsed) || 0;
+    if (!v) return true;
+    return v < ENRICH_VER && !t.cover;
+  }
+
+  /* 把补全后的元数据同步到正在播放的队列快照（队列里是导入时的旧对象，不会自己刷新），
+     并广播事件让播放页 / 大厅 / 队列立即换上新封面与歌名。 */
+  function broadcastMeta(rec) {
+    try {
+      var P = window.Player;
+      var q = P && P.state && Array.isArray(P.state.queue) ? P.state.queue : null;
+      if (q) {
+        for (var i = 0; i < q.length; i++) {
+          var it = q[i];
+          if (!it || it.source !== 'local' || it.id !== rec.id) continue;
+          if (rec.cover) it.cover = rec.cover;
+          if (rec.name) it.name = rec.name;
+          if (rec.artists) it.artists = rec.artists;
+          if (rec.album) it.album = rec.album;
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+    try {
+      document.dispatchEvent(new CustomEvent('lizi:local-meta', {
+        detail: { id: rec.id, cover: rec.cover || '', name: rec.name || '', artists: rec.artists || '', album: rec.album || '' },
+      }));
+    } catch (e) { /* 忽略 */ }
+  }
+
   async function enrichOne(track, fileHint) {
     if (!track || !track.id) return null;
     var u8 = await readHeadBytes(track, fileHint);
+    /* 高清封面（APIC 3~10 MB）会超出默认 2 MB 文件头：按 ID3 标签声明的总长补读一次（上限 12 MB） */
+    if (u8 && u8.length >= 10 && u8[0] === 0x49 && u8[1] === 0x44 && u8[2] === 0x33) {
+      var need = 10 + syncsafe(u8, 6);
+      if (need > u8.length && u8.length >= (2 << 20) - 16) {
+        var bigger = await readHeadBytes(track, fileHint, Math.min(need + 16, 12 << 20));
+        if (bigger && bigger.length > u8.length) u8 = bigger;
+      }
+    }
     var parsed = u8 ? await parseMetaFromBytes(u8) : null;
     var cur = await get(track.id).catch(function () { return null; });
     if (!cur) return parsed;
@@ -610,19 +667,20 @@
         }
       }
     }
-    if (!cur.id3Parsed) {
-      cur.id3Parsed = 1;
+    if ((Number(cur.id3Parsed) || 0) < ENRICH_VER) {
+      cur.id3Parsed = ENRICH_VER;
       dirty = true;
     }
     if (dirty) {
       await run(S_TRACK, 'readwrite', function (s) { return s.put(cur); }).catch(function () {});
+      broadcastMeta(cur);
       scheduleEnrichEmit();
     }
     return parsed;
   }
 
   function pumpEnrich() {
-    while (enrichBusy < 3 && enrichQueue.length) {
+    while (enrichBusy < 2 && enrichQueue.length) {
       var job = enrichQueue.shift();
       enrichBusy++;
       enrichOne(job.track, job.file).catch(function () {}).finally(function () {
@@ -632,12 +690,20 @@
     }
   }
 
-  function queueEnrich(track, fileHint) {
-    if (!track || !track.id || track.id3Parsed || enrichSeen.has(track.id)) return;
+  function queueEnrich(track, fileHint, front) {
+    if (!needsEnrich(track) || enrichSeen.has(track.id)) return;
     enrichSeen.add(track.id);
-    enrichQueue.push({ track: track, file: fileHint || null });
+    var job = { track: track, file: fileHint || null };
+    if (front) enrichQueue.unshift(job); else enrichQueue.push(job);
     pumpEnrich();
   }
+
+  /* 启动 8 秒后在后台给整库补一遍（只补还没解析过 / 上次没抠到封面的曲目，2 路并发不卡播放） */
+  setTimeout(function () {
+    list().then(function (rows) {
+      (rows || []).forEach(function (t) { queueEnrich(t); });
+    }).catch(function () {});
+  }, 8000);
 
   /* ------------------------------------------------------------------ *
    * blob URL 有界 LRU 缓存（播放用，最多保留 2 条，避免切歌堆积内存）
@@ -1008,7 +1074,7 @@
     var t = null;
     try { t = await run(S_TRACK, 'readonly', function (s) { return s.get(id); }); }
     catch (e) { t = null; }
-    if (t && !t.id3Parsed) queueEnrich(t);
+    if (t && needsEnrich(t)) queueEnrich(t, null, true);
     if (t && t.path) {
       return '/api/local-file?path=' + encodeURIComponent(String(t.path));
     }
@@ -1069,7 +1135,7 @@
       return { text: row.text, format: row.format || lyricFormat(row.text), name: row.name || '' };
     }
     /* 兜底：已导入老曲目首次播放时按需从文件头解析 ID3v2 内嵌歌词（USLT / SYLT） */
-    if (t && !t.id3Parsed) {
+    if (t && needsEnrich(t)) {
       try {
         var parsed = await enrichOne(t);
         if (parsed && parsed.lyric) {
