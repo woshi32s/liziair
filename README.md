@@ -4,7 +4,7 @@
 
 # LIZI Air · 粒子播放器
 
-**用液态折射玻璃与 690+ 套实时视觉形态打造的跨平台歌词演出器**
+**用液态折射玻璃与 100 套精选实时视觉形态打造的跨平台歌词演出器**
 
 可登录你自己的音乐平台账号，拉取真实歌单、逐字歌词与音频流，将每一首歌变成可交互、可录制、可设为壁纸的全屏视觉现场。
 
@@ -25,7 +25,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20%7C%20Web-1f222a?style=flat-square" alt="Platforms" />
-  <img src="https://img.shields.io/badge/Stages-690%2B%20Visual%20Stages-6d28d9?style=flat-square" alt="690+ Stages" />
+  <img src="https://img.shields.io/badge/Stages-100%20Visual%20Stages-6d28d9?style=flat-square" alt="100 Visual Stages" />
   <img src="https://img.shields.io/badge/Lyrics-YRC%20%E9%80%90%E5%AD%97%20%2F%20LRC-0f7688?style=flat-square" alt="YRC & LRC Lyrics" />
   <img src="https://img.shields.io/badge/Node.js-18%2B%20(%E7%BD%91%E9%A1%B5%E7%AB%AF%E9%9B%B6%E4%BE%9D%E8%B5%96)-339933?style=flat-square" alt="Node.js 18+" />
 </p>
@@ -50,122 +50,122 @@
 
 ## 视觉形态画廊
 
-LIZI Air 内置 **690+ 套实时音频驱动的视觉形态（Stages）**，覆盖 3D WebGL 装置、AE 级动力学排版、东方水墨/器物美学、复古胶片与赛博声波；全部实时响应当前歌曲的 **YRC 逐字歌词、BPM 节拍、低频鼓点与专辑封面主色**，并支持手机端 **陀螺仪 3D 视角** 与 **AI 工坊自建形态**。
+LIZI Air 发行版精选上架 **100 套实时音频驱动的视觉形态（Stages）**，覆盖 3D WebGL 装置、AE 级动力学排版、东方纸墨美学、复古磁带胶片与实验光学；全部实时响应当前歌曲的 **YRC 逐字歌词、BPM 节拍、低频鼓点与专辑封面主色**，并支持手机端 **陀螺仪 3D 视角** 与 **AI 工坊自建形态**。
 
 <table>
   <tr>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/504.jpg" alt="#504 已发送" /><br />
-      <b>#504 · 已发送</b><br />
+      <b>已发送</b><br />
       <sub>3D 钛金属机身与机械臂运镜，歌词化作实时消息</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/519.jpg" alt="#519 琉璃幻境" /><br />
-      <b>#519 · 琉璃幻境</b><br />
+      <b>琉璃幻境</b><br />
       <sub>极光流体着色器与水晶折射消散梦境</sub>
     </td>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/550.jpg" alt="#550 青花金缮" /><br />
-      <b>#550 · 青花金缮</b><br />
-      <sub>3D 汝窑青花瓷开片裂纹与液态纯金流淌</sub>
+      <img src="public/forms-labs/previews/558.jpg" alt="#558 98磁带记忆" /><br />
+      <b>98磁带记忆</b><br />
+      <sub>家用 VHS 录像机寻像器、磁带噪点与光学变焦</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/699.jpg" alt="#699 断时巨刃" /><br />
-      <b>#699 · 断时巨刃</b><br />
+      <b>断时巨刃</b><br />
       <sub>工业机械 3D 动力学排字与欧拉相机多轴运镜</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/700.jpg" alt="#700 失重建筑" /><br />
-      <b>#700 · 失重建筑</b><br />
+      <b>失重建筑</b><br />
       <sub>瑞士粗野主义 3D 建筑构图，20 套导演镜头</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/696.jpg" alt="#696 和纸诗镜" /><br />
-      <b>#696 · 和纸诗镜</b><br />
+      <b>和纸诗镜</b><br />
       <sub>无边暖调和纸上的东方诗意运镜 PV</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/670.jpg" alt="#670 深夜灯箱" /><br />
-      <b>#670 · 深夜灯箱</b><br />
-      <sub>雨夜便利店招牌逐字点亮当前歌词</sub>
+      <img src="public/forms-labs/previews/620.jpg" alt="#620 花火摩天轮" /><br />
+      <b>花火摩天轮</b><br />
+      <sub>夏日祭夜空 3D 发光摩天轮与连环物理烟花</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/666.jpg" alt="#666 拼豆工坊" /><br />
-      <b>#666 · 拼豆工坊</b><br />
+      <b>拼豆工坊</b><br />
       <sub>封面拼豆钉板，漫天小柱飞落拼出每句歌词</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/681.jpg" alt="#681 动能排版" /><br />
-      <b>#681 · 动能排版</b><br />
+      <b>动能排版</b><br />
       <sub>AE 动力学贴片舞台，支持封面取色与绿幕抠像</sub>
     </td>
   </tr>
 </table>
 
 <details>
-<summary><b>展开查看更多风格形态（器物材质 · 电影光学 · 瑞士排版 · 实验视觉）</b></summary>
+<summary><b>展开查看更多已上架形态（空间装置 · 电影光学 · 瑞士排版 · 暗房实验）</b></summary>
 
 <br />
 
 <table>
   <tr>
     <td align="center" width="33.3%">
-      <img src="public/site/img/10-stage-beeswax.png" alt="蜜蜡形态" /><br />
-      <sub>琥珀蜜蜡光学折射</sub>
+      <img src="public/forms-labs/previews/581.jpg" alt="#581 空间玻璃视窗" /><br />
+      <sub>空间玻璃视窗 · 3D 悬浮毛玻璃面板</sub>
     </td>
     <td align="center" width="33.3%">
-      <img src="public/site/img/12-stage-maki-e.png" alt="莳绘形态" /><br />
-      <sub>黑漆金粉莳绘质感</sub>
+      <img src="public/forms-labs/previews/570.jpg" alt="#570 血月鸦群" /><br />
+      <sub>血月鸦群 · 猩红月夜与 3D 惊飞鸦群</sub>
     </td>
     <td align="center" width="33.3%">
-      <img src="public/site/img/17-stage-celadon.png" alt="青瓷形态" /><br />
-      <sub>宋瓷釉面温润光影</sub>
+      <img src="public/forms-labs/previews/568.jpg" alt="#568 重工电锯火花" /><br />
+      <sub>重工电锯火花 · 重金属齿轮与切割火花</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/001.jpg" alt="#001 粒子歌词" /><br />
-      <sub>#001 粒子歌词 · 聚散运镜</sub>
+      <img src="public/forms-labs/previews/564.jpg" alt="#564 暗房显影" /><br />
+      <sub>暗房显影 · 红光暗房显影液相纸画框</sub>
     </td>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/520.jpg" alt="#520 胶片慢门" /><br />
-      <sub>#520 胶片慢门 · 抽帧残影</sub>
+      <sub>胶片慢门 · 王家卫式抽帧残影漏光</sub>
     </td>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/600.jpg" alt="#600 美术馆光影" /><br />
-      <sub>#600 美术馆光影 · 天窗展厅</sub>
+      <img src="public/forms-labs/previews/664.jpg" alt="#664 深渊标本" /><br />
+      <sub>深渊标本 · 黑白封面切片与 X 光套准</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/640.jpg" alt="#640 光弹应力" /><br />
-      <sub>#640 光弹应力 · 偏振彩虹纹</sub>
+      <img src="public/forms-labs/previews/665.jpg" alt="#665 彩色刊报" /><br />
+      <sub>彩色刊报 · 现代彩色刊志案头排版</sub>
     </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/683.jpg" alt="#683 凸镜剧场" /><br />
+      <sub>凸镜剧场 · 凸面玻璃镜与曲线变速运镜</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/685.jpg" alt="#685 瑞士拼贴" /><br />
+      <sub>瑞士拼贴 · 12×8 网格非对称编辑拼贴</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/686.jpg" alt="#686 光学狭缝" /><br />
-      <sub>#686 光学狭缝 · RGB 色散扫描</sub>
+      <sub>光学狭缝 · 透镜折射与 RGB 色散扫描</sub>
     </td>
-    <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/689.jpg" alt="#689 全息投影" /><br />
-      <sub>#689 全息投影 · 体积光锥线框</sub>
-    </td>
-  </tr>
-  <tr>
     <td align="center" width="33.3%">
       <img src="public/forms-labs/previews/690.jpg" alt="#690 达达剪贴" /><br />
-      <sub>#690 达达剪贴 · 8fps 拼贴定格</sub>
+      <sub>达达剪贴 · 牛皮纸 8fps 撕边拼贴定格</sub>
     </td>
     <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/693.jpg" alt="#693 水银液面" /><br />
-      <sub>#693 水银液面 · 液态镀铬字形</sub>
-    </td>
-    <td align="center" width="33.3%">
-      <img src="public/forms-labs/previews/695.jpg" alt="#695 铅字社论" /><br />
-      <sub>#695 铅字社论 · 20 套杂志跨页</sub>
+      <img src="public/forms-labs/previews/001.jpg" alt="#001 粒子歌词" /><br />
+      <sub>粒子歌词 · 粒子空间聚散与镜头游走</sub>
     </td>
   </tr>
 </table>
@@ -191,7 +191,7 @@ LIZI Air 内置 **690+ 套实时音频驱动的视觉形态（Stages）**，覆�
 
 | 领域 | 功能亮点 |
 |---|---|
-| **视觉形态与创作** | **690+ 套实时视觉形态**，支持实时参数调节、双语/原文歌词切换、手机端陀螺仪 3D 视角；内置 **AI 工坊**，用自然语言即可生成并保存你自己的专属形态。 |
+| **视觉形态与创作** | **100 套精选上架实时视觉形态**，支持实时参数调节、双语/原文歌词切换、手机端陀螺仪 3D 视角；内置 **AI 工坊**，用自然语言即可生成并保存你自己的专属形态。 |
 | **视频导出工坊** | 选歌 → 点歌词框选高潮片段 → 选形态与实时调参 → 一键生成 **H.264 + AAC 标准 MP4**（支持 9:16 竖屏 / 16:9 横屏 / 1:1 方形、30/60fps）。桌面端离线渲染，**安卓端采用原生硬件编码直存系统相册**（兼容 3D 与 504 等排版形态）。 |
 | **动态桌面壁纸** | Windows 桌面端可将任意播放形态直接渲染为动态桌面底层壁纸，随当前听歌实时律动与切词。 |
 | **声学与互动玩法** | **AI 实时人声跟唱**（原唱滑块自由调节伴奏比例）、**360° 空间音频**、**音乐实验室**（双 Deck 搓碟混音）、**歌单世界杯**（一对一淘汰赛选出最爱）、**破环解压**（同心破环 + 音乐潜水闷音互动）。 |
@@ -291,7 +291,7 @@ music-player/
 └── public/
     ├── index.html           桌面与网页主入口
     ├── m/                   移动端适配层（竖屏排版 / 陀螺仪 / 队列 / 原生桥）
-    ├── stages/              690+ 套全屏实时视觉形态
+    ├── stages/              精选上架视觉形态舞台集
     ├── studio/              AI 自定义形态工坊
     ├── tools/               视频导出 / 人声跟唱 / 空间音频 / 电脑壁纸 / 歌单世界杯 / 破环解压 / 扩展中心
     ├── local/               本地音乐按需引用索引库与安卓扫描桥
