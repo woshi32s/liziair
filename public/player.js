@@ -773,7 +773,69 @@ const Player = (() => {
     return { t: lineStart / 1000, dur: lineDur / 1000, text, chars };
   }
 
-  /** 解析普通 LRC：支持多时间戳复用、[offset:ms]、增强 LRC 内联 <mm:ss.xx>、同时间戳双语自动合并与严格排序 */
+  /** 解析增强逐字 LRC 一行：
+   *    1) 方括号逐字（ESLyric / LDDC / 椒盐等）：[00:37.368]穿[00:37.676]越...[00:44.567]
+   *    2) 尖括号逐字（Enhanced LRC）：[00:37.368]<00:37.368>穿<00:37.676>越...<00:44.567>
+   *  注意区分「多时间戳复用副歌」（所有 [mm:ss.xx] 紧挨在行首、中间没有任何正文）—— 那种不是逐字，返回 null 交给普通 LRC。 */
+  function parseEnhancedLrcLine(line, offsetSec, trMap) {
+    const clean = String(line || '').trim();
+    if (!clean) return null;
+    const isAngle = /<\d+:\d+(?:[.:]\d+)?>/.test(clean);
+    const stampRe = isAngle
+      ? /<(\d+):(\d+(?:[.:]\d+)?)>/g
+      : /\[(\d+):(\d+(?:[.:]\d+)?)\]/g;
+
+    let work = clean;
+    let leadTime = null;
+    let leadKey = '';
+    if (isAngle) {
+      const hm = work.match(/^\s*\[(\d+):(\d+(?:[.:]\d+)?)\]/);
+      if (hm) {
+        const sec = parseFloat(hm[2].replace(':', '.'));
+        leadKey = `${+hm[1]}:${sec}`;
+        leadTime = Math.max(0, +hm[1] * 60 + sec - offsetSec);
+        work = work.replace(/^\s*(?:\[\d+:\d+(?:[.:]\d+)?\]\s*)+/, '');
+      }
+    }
+
+    const matches = [...work.matchAll(stampRe)];
+    if (matches.length < 2) return null;
+
+    /* 判断时间戳之间是否真的夹着歌词正文（排除 [00:10.00][01:20.00]副歌 这种行首多时间戳复用） */
+    let hasInlineText = false;
+    const segs = [];
+    for (let i = 0; i < matches.length; i++) {
+      const m = matches[i];
+      const sec = parseFloat(m[2].replace(':', '.'));
+      const t = Math.max(0, +m[1] * 60 + sec - offsetSec);
+      const textStart = m.index + m[0].length;
+      const textEnd = i + 1 < matches.length ? matches[i + 1].index : work.length;
+      const chunk = work.slice(textStart, textEnd);
+      if (i + 1 < matches.length && chunk.trim()) hasInlineText = true;
+      segs.push({ t, chunk, key: `${+m[1]}:${sec}` });
+    }
+    if (!isAngle && !hasInlineText) return null;
+
+    const chars = [];
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const cleanChunk = s.chunk.replace(/\[[^\]]*\]/g, '').replace(/<\d+:\d+(?:[.:]\d+)?>/g, '');
+      if (!cleanChunk) continue;
+      const nextT = i + 1 < segs.length ? segs[i + 1].t : s.t + 0.35;
+      chars.push({ c: cleanChunk, t: s.t, d: Math.max(0, nextT - s.t) });
+    }
+    if (!chars.length) return null;
+    const text = chars.map((c) => c.c).join('').trim();
+    if (!text) return null;
+
+    const lineStart = leadTime != null ? leadTime : segs[0].t;
+    const lineEnd = segs[segs.length - 1].t;
+    const dur = lineEnd > lineStart ? (lineEnd - lineStart) : 0;
+    const trKey = leadKey || segs[0].key;
+    return { t: lineStart, dur, text, chars, tr: (trMap && trMap.get(trKey)) || '' };
+  }
+
+  /** 解析普通 LRC（同时自动识别并无缝升级行内逐字增强 LRC：[mm:ss.xxx]字 / <mm:ss.xxx>字） */
   function parseLrcLines(lrc, trMap) {
     const rawLines = cleanLyricText(lrc).split('\n');
     let offsetSec = 0;
@@ -782,7 +844,15 @@ const Player = (() => {
       if (om) { offsetSec = (+om[1] || 0) / 1000; break; }
     }
     const raw = [];
+    let enhancedCount = 0;
     for (const line of rawLines) {
+      /* 优先尝试按逐字增强 LRC 解析：防止 [00:00.00]字[00:00.38]字 被拆成十几条重复行 */
+      const enh = parseEnhancedLrcLine(line, offsetSec, trMap);
+      if (enh) {
+        enhancedCount++;
+        raw.push(enh);
+        continue;
+      }
       const stamps = [...line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
       if (!stamps.length) continue;
       /* 去掉行时间戳与增强 LRC 逐字 <mm:ss.xx> 标签 */
@@ -807,6 +877,10 @@ const Player = (() => {
       if (prev && Math.abs(prev.t - item.t) < 0.05) {
         if (normLyricKey(prev.text) === normLyricKey(item.text)) {
           if (!prev.tr && item.tr) prev.tr = item.tr;
+          if ((item.chars && item.chars.length || 0) > (prev.chars && prev.chars.length || 0)) {
+            prev.chars = item.chars;
+            prev.dur = Math.max(prev.dur || 0, item.dur || 0);
+          }
           continue;
         }
         if (!prev.tr && !item.tr) {
@@ -816,6 +890,7 @@ const Player = (() => {
       }
       out.push(item);
     }
+    out._hasChars = enhancedCount > 0;
     return out;
   }
 
@@ -831,15 +906,17 @@ const Player = (() => {
   }
 
   /**
-   * 统一入口：优先用 YRC（逐字），没有就退回 LRC。
+   * 统一入口：完全按文件内容自动识别 YRC / 增强逐字 LRC / 普通 LRC，不依赖文件后缀名。
    * @returns {{ lines: Array, format: 'yrc'|'lrc'|'none' }}
    */
   function parseLyrics({ lyric, yrc, tlyric, ytlrc }) {
     const trMap = buildTrMap(tlyric || ytlrc);
+    /* 自动识别：哪怕用户把网易云 YRC 存成了 .lrc（传进 lyric 字段），或把逐字 LRC 存成了 .yrc（传进 yrc 字段），都能精准识别 */
+    const yrcText = yrc || (lyric && /^\s*\[\d+,\d+\]\(\d+,\d+,-?\d+\)/m.test(cleanLyricText(lyric)) ? lyric : '');
 
-    if (yrc) {
+    if (yrcText) {
       const rawLines = [];
-      for (const raw of cleanLyricText(yrc).split('\n')) {
+      for (const raw of cleanLyricText(yrcText).split('\n')) {
         const o = parseYrcLine(raw);
         if (!o) continue;
         // 逐字行的翻译：翻译表是按 [mm:ss.xx] 建的，用同一套 key 去找
@@ -884,9 +961,10 @@ const Player = (() => {
       }
     }
 
-    if (lyric) {
-      const lines = parseLrcLines(lyric, trMap);
-      if (lines.length) return { lines, format: 'lrc' };
+    const lrcText = lyric || yrc;
+    if (lrcText) {
+      const lines = parseLrcLines(lrcText, trMap);
+      if (lines.length) return { lines, format: lines._hasChars ? 'yrc' : 'lrc' };
     }
     return { lines: [], format: 'none' };
   }

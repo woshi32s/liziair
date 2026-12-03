@@ -797,11 +797,16 @@
     return n;
   }
 
-  /** YRC 行是 [毫秒,时长](字起点,字时长,0)字（不限位数，0ms 开头也能认）；LRC 是 [mm:ss.xx] */
+  /** 按内容自动识别逐字歌词（不依赖文件后缀名）：
+      1) 网易云 YRC：[毫秒,时长](字起点,字时长,0)字
+      2) 方括号增强逐字 LRC（ESLyric / LDDC / 椒盐等）：[00:37.368]穿[00:37.676]越...[00:44.567]
+      3) 尖括号增强逐字 LRC：[00:37.368]<00:37.368>穿<00:37.676>越... */
   function lyricFormat(text) {
     var s = stripBomAndCr(text);
-    if (/^[ \t]*\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(s)) return 'yrc';
-    if (/^[ \t]*\[\d{4,},\d+\]/m.test(s) && /\(\d+,\d+,\d+\)/.test(s)) return 'yrc';
+    if (/^[ \t]*\[\d+,\d+\]\(\d+,\d+,-?\d+\)/m.test(s)) return 'yrc';
+    if (/^[ \t]*\[\d{4,},\d+\]/m.test(s) && /\(\d+,\d+,-?\d+\)/.test(s)) return 'yrc';
+    if (/\[\d+:\d+(?:[.:]\d+)?\][^\[\]\r\n]*\S[^\[\]\r\n]*\[\d+:\d+(?:[.:]\d+)?\]/.test(s)) return 'yrc';
+    if (/<\d+:\d+(?:[.:]\d+)?>/.test(s)) return 'yrc';
     return 'lrc';
   }
 
