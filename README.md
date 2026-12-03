@@ -1,311 +1,328 @@
-# LIZI · 粒子播放器
+<div align="center">
 
-用折射型玻璃引擎做的歌词演出器：**可登录你自己的音乐平台账号**，拉真实歌单、真实歌词、真实播放地址。
+<img src="public/site/img/00-logo.png" alt="LIZI Air" width="96" />
 
-![播放中](public/site/img/03-now-playing.png)
+# LIZI Air · 粒子播放器
+
+**用液态折射玻璃与 690+ 套实时视觉形态打造的跨平台歌词演出器**
+
+可登录你自己的音乐平台账号，拉取真实歌单、逐字歌词与音频流，将每一首歌变成可交互、可录制、可设为壁纸的全屏视觉现场。
+
+<p>
+  <a href="https://github.com/woshi32s/liziair/releases">
+    <img src="https://img.shields.io/github/v/release/woshi32s/liziair?style=flat-square&color=111318&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/woshi32s/liziair/stargazers">
+    <img src="https://img.shields.io/github/stars/woshi32s/liziair?style=flat-square&color=d94438&label=Stars" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/woshi32s/liziair/releases">
+    <img src="https://img.shields.io/github/downloads/woshi32s/liziair/total?style=flat-square&color=2b6b52&label=Downloads" alt="Total Downloads" />
+  </a>
+  <a href="#开源协议">
+    <img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License AGPL-3.0" />
+  </a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20%7C%20Web-1f222a?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Stages-690%2B%20Visual%20Stages-6d28d9?style=flat-square" alt="690+ Stages" />
+  <img src="https://img.shields.io/badge/Lyrics-YRC%20%E9%80%90%E5%AD%97%20%2F%20LRC-0f7688?style=flat-square" alt="YRC & LRC Lyrics" />
+  <img src="https://img.shields.io/badge/Node.js-18%2B%20(%E7%BD%91%E9%A1%B5%E7%AB%AF%E9%9B%B6%E4%BE%9D%E8%B5%96)-339933?style=flat-square" alt="Node.js 18+" />
+</p>
+
+<p>
+  <a href="#视觉形态画廊">视觉形态画廊</a> ·
+  <a href="#界面与核心功能">核心功能</a> ·
+  <a href="#下载安装">下载安装</a> ·
+  <a href="#多平台音源与账号">多平台音源</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#技术架构与细节">技术细节</a> ·
+  <a href="#开源协议">AGPL-3.0 协议</a>
+</p>
+
+<br />
+
+<img src="public/site/img/03-now-playing.png" alt="LIZI Air 播放界面" width="92%" />
+
+</div>
 
 ---
 
-## 下载
+## 视觉形态画廊
 
-| 平台 | 文件 | 夸克网盘 | 百度网盘 |
-|---|---|---|---|
-| Windows | `LIZI-Setup-1.1.5.exe` | [下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
-| Android | `LIZI-Android-1.1.5-universal.apk` | [下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
+LIZI Air 内置 **690+ 套实时音频驱动的视觉形态（Stages）**，覆盖 3D WebGL 装置、AE 级动力学排版、东方水墨/器物美学、复古胶片与赛博声波；全部实时响应当前歌曲的 **YRC 逐字歌词、BPM 节拍、低频鼓点与专辑封面主色**，并支持手机端 **陀螺仪 3D 视角** 与 **AI 工坊自建形态**。
 
-- 网盘只维护**两个固定目录**（夸克、百度各一个），Windows 安装包和 Android APK 都放在同一个目录里，发版只往里拖新文件，链接永久不变。
-- 百度网盘提取码 **`lizi`**；夸克链接点开即可，不需要提取码。
-- 安卓包是通用包，包含 `arm64-v8a` + `armeabi-v7a`；现在的手机直接装这个，不用再挑架构。
-- 安装包和 APK 都没有做代码签名，Windows SmartScreen 可能提示「未知发布者」，选「仍要运行」即可。
+<table>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/504.jpg" alt="#504 已发送" /><br />
+      <b>#504 · 已发送</b><br />
+      <sub>3D 钛金属机身与机械臂运镜，歌词化作实时消息</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/519.jpg" alt="#519 琉璃幻境" /><br />
+      <b>#519 · 琉璃幻境</b><br />
+      <sub>极光流体着色器与水晶折射消散梦境</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/550.jpg" alt="#550 青花金缮" /><br />
+      <b>#550 · 青花金缮</b><br />
+      <sub>3D 汝窑青花瓷开片裂纹与液态纯金流淌</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/699.jpg" alt="#699 断时巨刃" /><br />
+      <b>#699 · 断时巨刃</b><br />
+      <sub>工业机械 3D 动力学排字与欧拉相机多轴运镜</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/700.jpg" alt="#700 失重建筑" /><br />
+      <b>#700 · 失重建筑</b><br />
+      <sub>瑞士粗野主义 3D 建筑构图，20 套导演镜头</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/696.jpg" alt="#696 和纸诗镜" /><br />
+      <b>#696 · 和纸诗镜</b><br />
+      <sub>无边暖调和纸上的东方诗意运镜 PV</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/670.jpg" alt="#670 深夜灯箱" /><br />
+      <b>#670 · 深夜灯箱</b><br />
+      <sub>雨夜便利店招牌逐字点亮当前歌词</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/666.jpg" alt="#666 拼豆工坊" /><br />
+      <b>#666 · 拼豆工坊</b><br />
+      <sub>封面拼豆钉板，漫天小柱飞落拼出每句歌词</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/681.jpg" alt="#681 动能排版" /><br />
+      <b>#681 · 动能排版</b><br />
+      <sub>AE 动力学贴片舞台，支持封面取色与绿幕抠像</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>展开查看更多风格形态（器物材质 · 电影光学 · 瑞士排版 · 实验视觉）</b></summary>
+
+<br />
+
+<table>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/site/img/10-stage-beeswax.png" alt="蜜蜡形态" /><br />
+      <sub>琥珀蜜蜡光学折射</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/site/img/12-stage-maki-e.png" alt="莳绘形态" /><br />
+      <sub>黑漆金粉莳绘质感</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/site/img/17-stage-celadon.png" alt="青瓷形态" /><br />
+      <sub>宋瓷釉面温润光影</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/001.jpg" alt="#001 粒子歌词" /><br />
+      <sub>#001 粒子歌词 · 聚散运镜</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/520.jpg" alt="#520 胶片慢门" /><br />
+      <sub>#520 胶片慢门 · 抽帧残影</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/600.jpg" alt="#600 美术馆光影" /><br />
+      <sub>#600 美术馆光影 · 天窗展厅</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/640.jpg" alt="#640 光弹应力" /><br />
+      <sub>#640 光弹应力 · 偏振彩虹纹</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/686.jpg" alt="#686 光学狭缝" /><br />
+      <sub>#686 光学狭缝 · RGB 色散扫描</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/689.jpg" alt="#689 全息投影" /><br />
+      <sub>#689 全息投影 · 体积光锥线框</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/690.jpg" alt="#690 达达剪贴" /><br />
+      <sub>#690 达达剪贴 · 8fps 拼贴定格</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/693.jpg" alt="#693 水银液面" /><br />
+      <sub>#693 水银液面 · 液态镀铬字形</sub>
+    </td>
+    <td align="center" width="33.3%">
+      <img src="public/forms-labs/previews/695.jpg" alt="#695 铅字社论" /><br />
+      <sub>#695 铅字社论 · 20 套杂志跨页</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+---
+
+## 界面与核心功能
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="public/site/img/06-my-albums.png" alt="3D 我的专辑陈列架" /><br />
+      <b>我的专辑 · 3D 实体唱片陈列架</b>
+    </td>
+    <td align="center" width="50%">
+      <img src="public/site/img/04-dj-deck.png" alt="音乐实验室双 Deck 混音台" /><br />
+      <b>音乐实验室 · 双 Deck 混音台</b>
+    </td>
+  </tr>
+</table>
+
+| 领域 | 功能亮点 |
+|---|---|
+| **视觉形态与创作** | **690+ 套实时视觉形态**，支持实时参数调节、双语/原文歌词切换、手机端陀螺仪 3D 视角；内置 **AI 工坊**，用自然语言即可生成并保存你自己的专属形态。 |
+| **视频导出工坊** | 选歌 → 点歌词框选高潮片段 → 选形态与实时调参 → 一键生成 **H.264 + AAC 标准 MP4**（支持 9:16 竖屏 / 16:9 横屏 / 1:1 方形、30/60fps）。桌面端离线渲染，**安卓端采用原生硬件编码直存系统相册**（兼容 3D 与 504 等排版形态）。 |
+| **动态桌面壁纸** | Windows 桌面端可将任意播放形态直接渲染为动态桌面底层壁纸，随当前听歌实时律动与切词。 |
+| **声学与互动玩法** | **AI 实时人声跟唱**（原唱滑块自由调节伴奏比例）、**360° 空间音频**、**音乐实验室**（双 Deck 搓碟混音）、**歌单世界杯**（一对一淘汰赛选出最爱）、**破环解压**（同心破环 + 音乐潜水闷音互动）。 |
+| **跨平台歌单与扩展** | **歌单搬运**（跨平台自动匹配建歌单，酷狗端智能避开无音源空壳优先可播版本）、**本地音乐按需引用**（不复制原文件、不占应用内存，封面/歌词均可选）、**自定义 HTTP API 音源**（兼容 Standard / Netease / Meting / 自定义模板）、**本地插件包导入与扩展仓库**。 |
+| **移动端原生体验** | 独立手机版视图（`/m`）+ Android 原生壳：原生横竖屏交叉淡化转场、系统媒体中心/锁屏播放控制、系统媒体库扫描导入、相册直存与一键分享。 |
+
+---
+
+## 下载安装
+
+| 平台 | 安装包 | GitHub Releases | 夸克网盘 | 百度网盘 |
+|---|---|---|---|---|
+| **Windows** (x64) | `LIZI-Setup-1.1.5.exe` | [前往下载](https://github.com/woshi32s/liziair/releases) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
+| **Android** (通用包) | `LIZI-Android-1.1.5-universal.apk` | [前往下载](https://github.com/woshi32s/liziair/releases) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
+
+- 百度网盘提取码：**`lizi`**；夸克网盘直链打开无需提取码（两个网盘目录永久固定，发新版自动更新）。
+- Android 为 `arm64-v8a` + `armeabi-v7a` 通用包，主流安卓手机直接安装即可。
+- 安装包未购商业代码签名，Windows SmartScreen 如提示「未知发布者」，选择「仍要运行」即可。
+
+---
+
+## 多平台音源与账号
+
+入口位于 **设置 → 平台账号 / 平台管理**，全部凭证仅保存在本机，不上传任何第三方服务器：
+
+| 音源 | 登录与使用说明 |
+|---|---|
+| **网易云音乐** | App 扫码登录（支持状态轮询与自动刷新），被风控时可粘贴 `MUSIC_U` Cookie；登录后自动解锁 YRC 逐字歌词。 |
+| **QQ 音乐** | 支持 QQ 音乐 / 手机 QQ / 微信三种扫码渠道。 |
+| **酷狗音乐** | 支持 **酷狗音乐** 与 **酷狗概念版** 独立扫码登录，主页统一聚合呈现并可随时切换版本。 |
+| **汽水音乐** | 抖音扫码授权（边车需要 Node ≥ 24；受上游接口限制为 30 秒试听片段）。 |
+| **波点音乐** | 扫码登录（未登录 30 秒试听，播放仅放行中国大陆网络）。 |
+| **本地音乐** | 仅建立索引引用，按需读取原文件不复制音频；支持 MP3 / FLAC / WAV / M4A / OGG / AAC / OPUS，封面与 LRC/YRC 歌词均可选。 |
+| **自定义 API** | 支持接入自建或第三方 HTTP 音乐接口（`Standard JSON` / `NeteaseCloudMusicApi` / `Meting` / `自定义 URL 模板`），服务端代理转发 Range 音频零 CORS 障碍。 |
 
 ---
 
 ## 快速开始
 
-双击 **`start.cmd`**（会自动开浏览器）。
-或者手动：
+### 网页版运行（服务端零 npm 依赖）
+
+要求 **Node.js 18+**（使用内置 `fetch`）。Windows 用户可直接双击 **`start.cmd`**，或终端执行：
 
 ```powershell
 node server.mjs
 ```
 
-> 端口是**自动分配**的：Windows 有一批端口被系统保留，写死容易冲突。
-> 启动后会打印真实地址，同时写进 `.port` 文件。想固定端口：`$env:PORT=8080; node server.mjs`
-
-要求：Node 18+（用到内置 `fetch`）。**网页版服务端零 npm 依赖**，不用 `npm install`；
-桌面打包需要构建依赖（`npm install`，见 [RELEASE.md](RELEASE.md)）。
-
----
-
-## 登录
-
-登录入口在 **设置页 → 平台账号**，一家一行、一行一个「登录」，没有账号密码表单：
-
-| 平台 | 方式 |
-|---|---|
-| **网易云** | App 扫码（等待扫码 → 待确认 → 成功/过期自动刷新）；扫码被风控时可在同一弹窗粘贴 `MUSIC_U` Cookie |
-| **QQ 音乐** | 用 QQ 音乐 / 手机 QQ / 微信扫码 |
-| **酷狗** | 酷狗 App 扫码；未登录能搜，但播放会被酷狗风控拦 |
-| **汽水** | 抖音扫码授权；未登录只有 30 秒试听，边车需要本机 Node ≥ 24 |
-| **波点** | 扫码登录；未登录只有 30 秒试听，播放只放行中国大陆网络 |
-
-登录态全部存在本机：网易云在根目录 **`.session.json`**，其它平台在各边车自己的 `.auth-*` 文件里，重启仍然是登录状态。
-退出登录：同一行行尾的「退出」。
-
-未登录也能用：会展示上游平台的「推荐新歌」，搜索也照常工作。
-
----
-
-## 功能
-
-- **歌单**：登录后左侧列出你创建 + 收藏的全部歌单，千首以上的大列表也能正常滚动
-- **搜索**：顶栏输入即搜（420ms 防抖），结果带**真实专辑封面缩略图**
-- **播放页**：点播放条左侧封面进入。默认**封面居中 + 下方 3 行歌词预览**；
-  拉起歌词面板后**封面缩小滑到左边**，歌词面板在右侧展开（见下节）
-- **节拍检测器**：BPM 优先取上游歌曲百科元数据（约 1 秒出，无倍速歧义），
-  缺失时退回实时音频检测；封面跟拍脉动
-- **歌词动画模式**：经典 / 聚焦 / 上浮三套可切，选择会记住
-- **背景显示封面**：播放时封面大图作为页面背景淡入，同时**按封面色板动态染色**整个背景光斑
-- **歌词**：支持 **YRC 逐字歌词**与 LRC 两种格式（见下节）
-- **播放**：队列播放、上一首/下一首、顺序 / 单曲循环 / 随机；空格键暂停/播放
-- **进度条 / 音量条**：可拖拽，也支持左右方向键（Shift 加速）
-
----
-
-## 节拍检测器
-
-播放页右下角一块玻璃 HUD，实时显示 BPM、4 拍指示和频谱。
-
-### BPM 来源：歌曲百科元数据优先
-
-上游平台的常规歌曲接口不带 BPM，真正的出处是**歌曲百科**：
-
-```
-POST /api/song/play/about/block/page   { songId }
-  → data.blocks[] 里 code === 'SONG_PLAY_ABOUT_SONG_BASIC'
-  → creatives[] 里 creativeType === 'bpm'
-  → uiElement.textLinks[0].text 就是 BPM
-```
-
-匿名即可访问，覆盖率 9/9，还顺带提供语言、风格标签与获奖信息。
-
-### 速度与相位分工
-
-元数据和实时检测各管一段：
-
-- **速度（BPM）用元数据**：权威值、约 1 秒就出，而且没有倍速歧义。
-- **相位用实时检测**：元数据只说明“多快”，不说明“第一拍落在哪”；
-  封面脉动、拍点跳动必须知道相位。锁速之后检测不关，只是不再改 BPM，
-  继续用起音把节拍时钟对齐。
-- **元数据缺失时整套退回实时检测。**
-
-结果按歌曲 id 缓存进 localStorage（最多 300 首），重播瞬间就有。
-
-### 实时检测算法
-
-`public/beat.js`，三段式：
-
-1. **起音检测**：频谱通量（相邻帧频谱的正向差值累加）。阈值取「局部均值 + 1.15×标准差」，
-   再要求是局部极大值且距上次起音 >120ms。窗口取 1.5 秒：太短时窗口里只剩鼓点本身，
-   均值和标准差被峰值抬高，阈值水涨船高反而漏掉一半拍子。
-2. **速度估计**：对起音强度包络做自相关，在 60~200 BPM 对应的延迟里找峰，
-   配合谐波求和与对数先验压制倍速/半速误判。
-3. **拍相位**：按 BPM 推进节拍时钟，每次检测到起音就朝最近的预测拍轻推相位（系数 0.22），
-   BPM 有零头也能慢慢对齐而不是越跑越偏。
-
-精度：常见速度误差基本为 0，最差 −0.6 BPM；拍间隔抖动约 8ms。
-
----
-
-## 歌词动画模式
-
-三套全屏歌词动画，播放页顶栏一键切换，选择记在 localStorage：
-
-| 模式 | 效果 |
-|---|---|
-| **经典** | 当前句放大高亮，逐字卡拉OK 点亮 |
-| **聚焦** | 当前句放大，其余句子虚化缩小 —— 像镜头对焦 |
-| **上浮** | 唱过的句子向上压暗，未唱的下沉，当前句浮上来 |
-
-逐字歌词（YRC）在三种模式下都走同一套 `.ly__c.is-sung` 逐字点亮逻辑。
-
----
-
-## 播放页：两种状态，一条过渡
-
-| 状态 | 样子 |
-|---|---|
-| **默认（收起）** | 封面居中，标题/歌手在下，再下面是**当前句 + 上下各一句**的 3 行歌词预览，底部一根拉起手柄 |
-| **拉起** | 封面缩小并滑到**左边**，歌词面板从右侧展开占满剩余宽度 |
-
-拉起方式有三种：点顶栏「拉起歌词」按钮、点 3 行预览区域、**在手柄上往上拖**（往下拖收起，轻点切换）。
-
-**动画设计**：不用 JS 逐帧算位置，而是让两个状态共用一条 CSS 过渡，
-靠 `grid-template-columns` 从 `min(0fr)` 到 `minmax(0, 1fr)` 插值：
-
-```css
-.now__stage {
-  display: grid;
-  grid-template-columns: var(--stage-art) var(--stage-ly);
-  justify-content: center;            /* 第二轨为 0fr 时把封面居中 */
-  transition: grid-template-columns 560ms var(--ease-out), gap 560ms var(--ease-out);
-}
-```
-
-第二轨长起来后自由空间归零、居中自动失效，封面于是被“推”到左边 ——
-**封面的左移、缩小和面板的展开天然是同一条过渡**，不会脱节。
-
-面板的玻璃延迟到第一次拉起时才挂载：收起时宽度是 0，
-在 0×0 上挂载会生成无效的位移贴图，展开后折射边缘会整体跑位。
-
----
-
-## 歌词：YRC 逐字 / LRC 逐行
-
-引擎两种格式都吃，**有 YRC 就用 YRC，没有自动退回 LRC**，播放页右上角会显示当前用的是哪种。
-
-| | 格式 | 效果 |
-|---|---|---|
-| **YRC** | `[5000,3000](5000,400,0)今(5400,400,0)天…` | **逐字**点亮（卡拉OK）：唱到的字变红加粗，没唱到的保持灰色 |
-| **LRC** | `[00:05.00]今天我 寒夜里看雪飘` | 逐行高亮 |
-
-两者都支持**翻译行**（YRC 配 `ytlrc`，LRC 配 `tlyric`）。
-
-### 一个服务端限制
-
-**YRC 由上游平台只在「已登录」时下发。** 匿名请求即使带上 `kv: -1 / yv: -1 / ytv: -1 / yrv: -1` 全部开关，
-返回的也只有 `lrc` / `tlyric` / `romalrc`，**`yrc` 字段始终不存在**。
-
-所以：**扫码登录后播放，逐字歌词就会自动生效**，角标会变成「逐字」。
-登录前显示的是逐行 LRC —— 这不是降级缺陷，是上游平台的服务端策略。
-
-> `/song/lyric/v1` 在匿名下返回的 `lrc` 是 JSON 结构
-> （`{"t":0,"c":[{"tx":"作词: ","li":"http://…jpg"}]}`），其中的 `li` 是**歌手头像图 URL**
-> 而不是逐字时间，容易误判成“拿到了逐字”。本项目取同接口的 `yrc` 字段。
-
----
-
-## 搜索结果封面
-
-搜索接口 `/search/get` 只返回 `album.picId`，不返回 `picUrl`，而 `picId` 与图片文件名并不对应，
-无法直接拼出可用的封面地址。
-
-设计上采用 **先搜索、再补封面**：拿到歌曲 id 后批量查询一次 `song/detail`（每批 500 首），
-用其中的 `al.picUrl` 回填。代价是多一次请求，换来搜索结果封面完整。
-
----
-
-## 关于「演示音轨」
-
-上游平台现在对**大量歌曲**返回 `url: null`（会员专享 / 无版权），这是上游策略，不是播放器缺陷。
-本播放器的处理方式：
-
-- 拿得到地址 → 放真歌
-- 拿不到地址 → 用 WebAudio 现场合成一段 40 秒的和弦琶音（种子取歌曲 id，所以每首歌听感不同），
-  播放条上打一个 **「演示音轨」** 角标明确标注
-
-列表里 VIP 曲目会提前标一个 **VIP** 小签，让用户点之前就有预期。
-
----
-
-## 液态玻璃是怎么接进来的
-
-引擎是零依赖的两个文件（`public/assets/liquid-glass.js` + `.css`），
-原理是**运行时按元素像素尺寸生成位移贴图**（R 通道编码横向位移、B 通道编码纵向位移），
-再走 `feImage → 3× feDisplacementMap(色散) → feColorMatrix → feBlend(screen)` 滤镜链，
-最后交给 `backdrop-filter: url(#id) blur() saturate()`。
-
-页面上一共 **17 个玻璃表面**，按场景分三种挂法：
-
-| 场景 | 挂法 |
-|---|---|
-| 面板 / 卡片 / 输入框 / 按钮 | 声明式：`class="lg-surface"` + `data-liquid-glass='{...}'` |
-| **顶栏 / 播放条** | **bare 模式**：样式自己写，`backdrop-filter` 里拼引擎注入的 `var(--lg-filter)` |
-| 视图切换后新增的玻璃 | 命令式 `LiquidGlass.refresh()` |
-
-背景光斑全部用 `radial-gradient`，没有用大尺寸 `filter: blur()` 做动画：
-后者在移动端和低性能设备上开销明显更高。另有细网格背景，
-专门用来让折射的「推弯 + 红蓝彩边」看得见 —— 纯色背景上是看不出来的。
-
----
-
-## 设计说明
-
-视觉整理遵循一套统一规范：
-
-- **字体 3 族封顶**。Fraunces（品牌名 + 播放页大标题，做为一个“印出来的”register）· Geist（正文与全部 UI）· Geist Mono（时长、播放数等数字）。全部走 `--font-*` 令牌。
-- **禁止 emoji**。所有图标是内联 SVG symbol，通过 `<use href="#i-*">` 引用，换图标就改 href。
-- **颜色全部 OKLCH 且令牌化**，只允许引用 `var(--*)`，不内联色值。accent 只有一个（平台强调红）。
-- **间距 4pt 级数**，所有留白由 `--sp-1`～`--sp-10` 拼出，没有 7px / 13px 这种野值。
-- **统一基线**。全站共用一个 `.shell` 容器，品牌、侧栏、头部卡片左边缘严格对齐。
-- **留白**：区块之间 24px、面板内 padding 24–32px、播放页大封面与标题间距 40px。
-
----
-
-## 已知限制
-
-- **浏览器兼容**：折射与色散**只有 Chromium 内核**（Chrome / Edge）有。
-  Safari、Firefox 不解析 `backdrop-filter` 里的 `url()`，会落到前面那条纯 `blur()` 降级声明 —— 变成普通毛玻璃，功能不受影响。
-- **网易云二维码**由公开的 `api.qrserver.com` 渲染（内容就是登录 key）。
-  完全离线环境下二维码图会加载失败，可在同一弹窗里粘贴 `MUSIC_U` Cookie 登录。
-  酷狗 / 汽水 / 波点的二维码由各家官方接口直接下发图片，不走这个服务。
-- **封面取色**依赖 `<canvas>` 读像素，必须走同源代理（`/api/img`）。
-  直接用平台原图会因缺 CORS 头污染画布，`getImageData` 抛 `SecurityError`。
-- 网易云扫码通道偶尔会被上游风控挑中，此时改用同一弹窗里的 `MUSIC_U` Cookie 登录。
-
----
-
-## 法律与免责声明
-
-本项目在 AI 辅助下开发，仍可能存在未被发现的问题，使用时请自行评估。
-
-本项目只展示播放动效、界面设计与工程实现，不提供、不存储任何音乐内容。应用内涉及的音频、歌词、封面及其他素材，版权均归对应权利人所有。
-
-仓库与源代码仅供个人学习、技术交流与非营利测试使用，请勿用于商业用途。因使用本项目，或对第三方内容进行传播、加工、再分发而产生的版权纠纷及其他责任，由使用者自行承担，项目作者不承担相关责任。
-
-请尊重数字版权；条件允许时，请通过官方平台支持正版音乐。
-
-## 致谢
-
-感谢为本项目提供思路与公开接口的社区项目、歌词库维护者，以及所有参与测试形态的朋友。
-
----
-
-## 文件
-
-```
-music-player/
-├── server.mjs          零依赖服务端：weapi 加密 / 二维码登录 / cookie 落盘 / 静态托管
-├── start.cmd           双击启动
-├── .session.json       登录态（自动生成，别外传）
-└── public/
-    ├── index.html      结构 + 内联 SVG 图标库（无 emoji）
-    ├── tokens.css      设计令牌：字体 / 字号 / 间距 / OKLCH 色板 / 动效
-    ├── app.css         布局与排版（玻璃表面样式来自引擎的 .lg-surface）
-    ├── api.js          前端 API 层（封面走 /api/img 代理，绕开防盗链）
-    ├── beat.js         节拍检测：起音检测 / 自相关测速 / 拍相位 / 频谱
-    ├── player.js       播放引擎：队列 / YRC+LRC 解析 / 演示音轨合成 / 封面包彩提取
-    ├── app.js          UI 装配：视图切换、歌词面板、节拍器、登录、歌单、搜索、拖拽
-    └── assets/         液态玻璃引擎（liquid-glass.js + .css）
-```
-
----
-
-## 桌面版与自动更新
-
-桌面版（Electron）和网页版共用同一个 `server.mjs`，打包机需要先装构建依赖：
+> 端口默认**自动分配**（避免与 Windows 系统保留端口冲突），启动后打印访问地址并写入 `.port`。如需固定端口：
+> ```powershell
+> $env:PORT=8080; node server.mjs
+> ```
+
+### 桌面端开发与打包（Electron）
 
 ```powershell
 npm install
-npm run dist        # 只打包，不上传
-npm run release -- v1.1.5   # 打包 + 发 GitHub Release + 出 Android APK
+npm start           # 启动 Electron 桌面开发版
+npm run dist        # 仅打包 Windows 安装包（不上传）
 ```
 
-- 自动更新走 `electron-updater` + GitHub Releases，安装目录里的 `resources/app-update.yml`
-  由 `package.json` 的 `build.publish` 生成。
-- 仓库信息统一写在 `package.json` 的 `repository.url` / `build.publish` 和
-  `desktop/main.js` 的 `GITHUB_OWNER` / `GITHUB_REPO`，换仓库时一起改。
-- 更新弹窗里的网盘备用地址在 `desktop/main.js` 顶部的 `PAN_QUARK_URL` / `PAN_BAIDU_URL`。
-- 完整发版流程、通道约定、Android 签名见 **[RELEASE.md](RELEASE.md)**。
+---
 
-> 网页版服务端本身仍然是零 npm 依赖；`npm install` 只用于 Electron 打包。
+## 技术架构与细节
+
+<details>
+<summary><b>点击展开：节拍检测算法 · YRC 逐字歌词 · 液态玻璃引擎 · 设计规范 · 目录结构</b></summary>
+
+### 1. 节拍检测器（元数据优先 + 实时相位锁相）
+- **BPM 来源**：优先读取歌曲百科接口（`SONG_PLAY_ABOUT_SONG_BASIC → bpm`），约 1 秒返回权威速度且无倍速歧义，结果缓存至 `localStorage`（上限 300 首）。
+- **相位对齐（`public/beat.js`）**：三段式实时检测 —— 频谱通量起音检测（1.5s 滑动窗口，阈值 `均值 + 1.15×标准差`，间隔 `>120ms`）→ 自相关测速（60~200 BPM + 谐波压制倍速误判）→ 锁相时钟微调（系数 `0.22`），常见速度误差接近 0，拍间隔抖动约 8ms。
+
+### 2. 歌词引擎（YRC 逐字 / LRC 逐行 + 译文双语）
+- 有 YRC 优先走逐字卡拉 OK 点亮（`.ly__c.is-sung`），缺失时平滑退回 LRC 逐行高亮，均支持译文（`ytlrc` / `tlyric`）。
+- 播放页「收起 / 展开歌词」共用一条 `grid-template-columns` 560ms 过渡动画，封面左移缩小与歌词面板展开天然同轨；提供「经典 / 聚焦 / 上浮」三套动画模式。
+- 匿名状态下上游平台不下发 `yrc` 字段，扫码登录后自动切换为「逐字」。
+
+### 3. 零依赖液态折射玻璃引擎
+- `public/assets/liquid-glass.js` + `.css` 运行时按元素尺寸生成位移贴图（R/B 通道分别编码 X/Y 折射偏移），经 `feImage → 3× feDisplacementMap(色散) → feColorMatrix → feBlend(screen)` 滤镜链挂载至 `backdrop-filter`。
+- 支持声明式 `.lg-surface` 与顶栏 `bare` 折射条两种模式；Safari / Firefox 自动平滑降级为标准毛玻璃。
+
+### 4. 视觉设计约束
+- **字体三族封顶**：`Fraunces`（标题）/ `Geist`（UI 正文）/ `Geist Mono`（数字与时间码）。
+- **无 Emoji 图标**：全站统一使用内联单色 SVG `<symbol>` 图标库。
+- **OKLCH 令牌化色板 & 4pt 间距体系**：背景光斑纯用 `radial-gradient`，避免大面积 `filter: blur()` 拖慢低性能设备。
+
+### 5. 核心目录结构
+
+```text
+music-player/
+├── server.mjs               零依赖服务端：多平台路由 / 登录态管理 / 音频与封面代理 / 自定义 API
+├── wallpaper-api.mjs        Windows 动态桌面壁纸服务桥
+├── start.cmd                Windows 一键启动脚本
+├── desktop/
+│   ├── main.js              Electron 主进程（托盘 / 桌面壁纸 / 离线视频导出 / 更新）
+│   └── plugins-api.mjs      插件沙箱托管、本地导入与远程仓库拉取
+├── services/                各音乐平台独立边车服务（netease / qq / kugou / qishui / bodian / kuwo）
+└── public/
+    ├── index.html           桌面与网页主入口
+    ├── m/                   移动端适配层（竖屏排版 / 陀螺仪 / 队列 / 原生桥）
+    ├── stages/              690+ 套全屏实时视觉形态
+    ├── studio/              AI 自定义形态工坊
+    ├── tools/               视频导出 / 人声跟唱 / 空间音频 / 电脑壁纸 / 歌单世界杯 / 破环解压 / 扩展中心
+    ├── local/               本地音乐按需引用索引库与安卓扫描桥
+    ├── beat.js              节拍与鼓点实时检测引擎
+    ├── player.js            播放引擎、YRC/LRC 解析与封面取色
+    └── assets/              零依赖液态玻璃引擎与平台图标
+```
+
+### 6. 已知限制
+- **液态折射色散**：依赖 Chromium 对 `backdrop-filter: url(#svg)` 的支持；Safari / Firefox 自动降级为普通毛玻璃，功能不受影响。
+- **封面取色**：通过同源 `/api/img` 代理避免跨域画布污染。
+- **无版权 / VIP 曲目**：上游返回 `url: null` 时自动使用 WebAudio 合成 40 秒和弦演示音轨并标示「演示音轨」，本软件不提供任何绕过会员或付费限制的功能。
+
+</details>
+
+---
+
+## 开源协议
+
+本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](https://www.gnu.org/licenses/agpl-3.0.html)** 开源协议发布：
+
+- 你可以自由使用、学习、修改与分发本项目代码；
+- **强传染性开源要求**：任何基于本项目修改后分发的衍生程序（包括桌面安装包、Android APK），**以及部署在网络服务器上供他人远程访问的修改版 Web 服务**，都**必须同样以 AGPL-3.0 协议公开完整源代码**并保留原作者版权与协议声明；
+- 协议仅约束软件源代码与衍生作品，不影响普通用户日常听歌或使用「视频导出」功能生成的个人视频文件。
+
+## 法律与免责声明
+
+- 本项目在 AI 辅助下开发，仍可能存在未发现的问题，使用时请自行评估。
+- 本项目仅展示播放动效、视觉形态与工程实现，**不提供、不存储、不分发任何音乐版权内容**；应用内呈现的音频、歌词、封面等素材版权均归各自权利人所有。
+- 仓库与源代码仅供个人学习、技术交流与非营利测试使用，请勿用于商业用途或侵犯他人合法权益；因传播、再分发第三方内容产生的责任由使用者自行承担。请尊重数字版权，条件允许时请通过官方渠道支持正版音乐。
+
+## 致谢
+
+感谢开源社区的协议研究项目、歌词库维护者，以及所有参与体验和反馈视觉形态的朋友。
