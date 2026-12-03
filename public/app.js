@@ -28123,6 +28123,66 @@
       setTimeout(() => toast('核心热补丁启动异常，已自动回滚为内置版本'), 900);
     }
 
+    /* 静默后台自动热更新：启动 5 秒后及每 4 小时自动检查并后台同步，不弹窗、不打断听歌
+       - 音源边车（services）自动无缝热重启立即生效
+       - 视觉形态 / 工具下次打开即生效
+       - 核心界面静默落盘，下次启动自动生效（若当前打开了设置页则亮出可选「立即刷新」）
+       - 若本次刚触发过核心自动回滚，跳过自动拉取防止死循环 */
+    let silentRunning = false;
+    async function runSilentAutoHotUpdate() {
+      if (silentRunning || st.loading || window.__liziHotRolledBack) return;
+      silentRunning = true;
+      try {
+        const res = await fetch('/api/plugins/hot-modules?refresh=1', { cache: 'no-store' });
+        const d = await res.json().catch(() => null);
+        if (!res.ok || !d || d.code !== 200) return;
+        st.loaded = true;
+        st.appVersion = d.appVersion || '';
+        st.platform = d.platform || '';
+        st.via = d.via || '';
+        st.warning = d.warning || '';
+        st.boot = d.boot || null;
+        st.modules = Array.isArray(d.modules) ? d.modules : [];
+
+        /* 同步刷新扩展中心缓存，避免旧演示插件残留 */
+        if (window.LIZI_PLUGINS && typeof window.LIZI_PLUGINS.refresh === 'function') {
+          try { window.LIZI_PLUGINS.refresh(); } catch { /* ignore */ }
+        }
+
+        const hasUpd = st.modules.some((m) => m && m.hasUpdate && m.compatible);
+        if (!hasUpd) {
+          render();
+          return;
+        }
+        const upRes = await fetch('/api/plugins/hot-modules/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ all: true, refresh: false }),
+        });
+        const upData = await upRes.json().catch(() => null);
+        if (!upRes.ok || !upData || upData.code !== 200) return;
+        const cnt = Array.isArray(upData.updated) ? upData.updated.length : 0;
+        if (cnt > 0 && upData.needsReload) {
+          st.needsReload = true;
+          if (reloadText) {
+            const svcs = Array.isArray(upData.restartedServices) && upData.restartedServices.length
+              ? `（音源边车 ${upData.restartedServices.join(', ')} 已热重启）` : '';
+            reloadText.textContent = `后台已静默同步 ${cnt} 个热更模块${svcs}，下次启动自动生效或点此立即刷新`;
+          }
+        }
+        await refreshList(false);
+      } catch {
+        /* 离线 / 超时完全静默，不打扰用户 */
+      } finally {
+        silentRunning = false;
+      }
+    }
+
+    setTimeout(() => {
+      runSilentAutoHotUpdate();
+      setInterval(runSilentAutoHotUpdate, 4 * 60 * 60 * 1000);
+    }, 5000);
+
     /* 首次打开设置页时静默拉取一次热更新状态（兼容顶部老齿轮与底部液态胶囊入口） */
     const onSettingsEnter = () => {
       loadMirrorCfg();
