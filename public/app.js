@@ -245,7 +245,7 @@
     /* AI 自定义形态工坊：置顶展示，手机/电脑均可创作形态 */
     { id: 'studio', group: 'view', name: 'AI 工坊', desc: '自己做形态', pinned: true, isStage: true, needsAudio: false, act: () => window.LIZI_STUDIO && window.LIZI_STUDIO.open() },
     /* 2026-11-27：视频导出工作台。选歌 + 选段 + 选形态调参 + 一键导出 MP4（桌面离线 / 手机硬件编码直存相册） */
-    { id: 'videoexport', group: 'view', name: '视频导出', desc: '形态片段 · MP4', pinned: true, isStage: true, needsAudio: true, act: () => window.LIZI_VIDEO_EXPORT && window.LIZI_VIDEO_EXPORT.open() },
+    { id: 'videoexport', group: 'view', name: '视频导出', desc: '形态片段 · MP4', pinned: true, isStage: true, needsAudio: true, act: () => { if (typeof window.__liziWarnLegacyKernel === 'function') window.__liziWarnLegacyKernel('videoexport'); window.LIZI_VIDEO_EXPORT && window.LIZI_VIDEO_EXPORT.open(); } },
     /* 2026-11-28：电脑动态壁纸。将当前播放形态实时渲染至桌面底层（仅桌面端可用） */
     { id: 'wallpaper', group: 'view', name: '电脑壁纸', desc: '动态桌面壁纸', pinned: true, isStage: true, desktopOnly: true, needsAudio: true, act: () => window.LIZI_WALLPAPER && window.LIZI_WALLPAPER.open() },
     /* 2026-11-28：AI 实时人声跟唱（Apple Music Sing 模式，DirectML GPU 分轨 + 原唱滑块） */
@@ -1162,6 +1162,7 @@
        下次再进来重新加载，所以不会带着上一次的滚动/相机状态。 */
     if (el.formsFrame) {
       if (next === 'forms') {
+        if (typeof window.__liziWarnLegacyKernel === 'function') window.__liziWarnLegacyKernel('forms');
         if (el.formsFrame.getAttribute('src') !== '/forms-labs/') {
           el.formsFrame.setAttribute('src', '/forms-labs/');
         }
@@ -1183,6 +1184,7 @@
     }
     location.hash = next === 'now' ? 'now' : '';
     if (next === 'stage') {
+      if (typeof window.__liziWarnLegacyKernel === 'function') window.__liziWarnLegacyKernel('stage');
       StageHost.enter();
     } else {
       StageHost.leave();
@@ -23819,6 +23821,143 @@
     }, BOOT_DELAY);
   })();
 
+  /* ==========================================================================
+     老版本系统 WebView 内核（Chromium < 111 / 无 oklch·color-mix）兼容提醒
+     - 现代内核（Chrome >= 111，含桌面 Electron 与新安卓机）零开销直接跳过
+     - 老内核在进入视觉形态、形态长廊、视频导出或触发舞台异常时弹出可关闭提醒，
+       引导用户在应用商店更新系统 WebView；支持「我知道了（本次）」与「7 天内不再提示」
+     - 地址栏带 ?legacy-test=1 可在现代设备上预览样式
+     ========================================================================== */
+  (function initLegacyKernelNotice() {
+    const MUTE_KEY = 'lizi.legacyKernel.muteUntil';
+    let forcePreview = false;
+    try {
+      forcePreview = new URLSearchParams(location.search).get('legacy-test') === '1';
+    } catch { /* ignore */ }
+
+    let chromeVer = 0;
+    try {
+      const m = /(?:Chrome|Chromium)\/(\d+)/.exec(navigator.userAgent || '');
+      if (m) chromeVer = parseInt(m[1], 10) || 0;
+    } catch { /* ignore */ }
+
+    const sup = (p, v) => {
+      try { return !!(window.CSS && CSS.supports && CSS.supports(p, v)); } catch { return false; }
+    };
+    const hasOklch = sup('color', 'oklch(50% 0.1 12)');
+    const hasColorMix = sup('color', 'color-mix(in oklab, #fff 50%, transparent)');
+    const isLegacy = forcePreview || (chromeVer > 0 && chromeVer < 111) || !hasOklch || !hasColorMix;
+    window.__liziLegacyKernel = { isLegacy, chromeVer, hasOklch, hasColorMix };
+    if (!isLegacy) {
+      window.__liziWarnLegacyKernel = () => {};
+      return;
+    }
+
+    let bar = null;
+    let titleEl = null;
+    let descEl = null;
+    let sessionDismissed = false;
+    let errorToastShown = false;
+
+    function isMuted() {
+      if (forcePreview) return false;
+      try {
+        const until = Number(localStorage.getItem(MUTE_KEY) || 0);
+        return until > Date.now();
+      } catch { return false; }
+    }
+
+    function ensureBar() {
+      if (bar) return bar;
+      bar = document.createElement('aside');
+      bar.className = 'lizi-legacy-bar';
+      bar.hidden = true;
+      bar.setAttribute('role', 'status');
+      bar.setAttribute('aria-live', 'polite');
+      bar.innerHTML = `
+        <div class="lizi-legacy-bar__hd">
+          <span class="lizi-legacy-bar__dot" aria-hidden="true"></span>
+          <b class="lizi-legacy-bar__title"></b>
+          <button class="lizi-legacy-bar__x" type="button" data-act="close" aria-label="关闭提醒">×</button>
+        </div>
+        <p class="lizi-legacy-bar__desc"></p>
+        <div class="lizi-legacy-bar__acts">
+          <button class="lizi-legacy-bar__btn" type="button" data-act="mute">7 天内不再提示</button>
+          <button class="lizi-legacy-bar__btn lizi-legacy-bar__btn--ok" type="button" data-act="close">我知道了</button>
+        </div>`;
+      titleEl = bar.querySelector('.lizi-legacy-bar__title');
+      descEl = bar.querySelector('.lizi-legacy-bar__desc');
+      bar.addEventListener('click', (e) => {
+        const act = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+        if (!act) return;
+        const k = act.dataset.act;
+        if (k === 'mute') {
+          try { localStorage.setItem(MUTE_KEY, String(Date.now() + 7 * 24 * 3600 * 1000)); } catch { /* ignore */ }
+        }
+        sessionDismissed = true;
+        bar.hidden = true;
+      });
+      document.body.appendChild(bar);
+      return bar;
+    }
+
+    function warnLegacyKernel(scene, opts) {
+      const isErr = !!(opts && opts.isError);
+      if (isErr) {
+        if (errorToastShown) return;
+        errorToastShown = true;
+      } else {
+        if (sessionDismissed || isMuted()) return;
+      }
+      const elBar = ensureBar();
+      const verTag = chromeVer ? `Chrome ${chromeVer}` : '低版本内核';
+      if (titleEl) {
+        titleEl.textContent = isErr
+          ? `检测到老内核渲染异常（${verTag}）`
+          : `当前系统 WebView 内核偏旧（${verTag}）`;
+      }
+      if (descEl) {
+        if (scene === 'videoexport') {
+          descEl.textContent = '当前设备系统 WebView 较旧，导出视频时可能出现字体错位、字幕异常或画面闪烁。建议在手机「应用商店」更新「Android System WebView / 系统 WebView」后重启本应用。';
+        } else {
+          descEl.textContent = '当前页面依赖较新图形与样式特性，老内核下部分视觉形态可能出现闪烁、错位或无法显示。建议在手机「应用商店」更新「Android System WebView / 系统 WebView」后重启本应用。';
+        }
+      }
+      elBar.hidden = false;
+    }
+
+    window.__liziWarnLegacyKernel = warnLegacyKernel;
+
+    /* 底部胶囊里的「视频导出」入口也同步触发一次老内核提醒 */
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#imm-btn-vexp')) {
+        warnLegacyKernel('videoexport');
+      }
+    }, true);
+
+    /* 若形态页在老内核上实际触发了脚本异常或 WebGL 上下文丢失，主动补弹一次异常提醒 */
+    window.addEventListener('error', () => {
+      if (document.body && document.body.dataset && document.body.dataset.view === 'stage') {
+        warnLegacyKernel('stage', { isError: true });
+      }
+    });
+    const stageIframe = document.getElementById('stage-frame');
+    if (stageIframe) {
+      stageIframe.addEventListener('load', () => {
+        try {
+          const cw = stageIframe.contentWindow;
+          if (!cw) return;
+          cw.addEventListener('error', () => warnLegacyKernel('stage', { isError: true }));
+          const canvases = cw.document ? cw.document.querySelectorAll('canvas') : [];
+          canvases.forEach((c) => {
+            c.addEventListener('webglcontextlost', () => warnLegacyKernel('stage', { isError: true }));
+          });
+        } catch { /* 跨域沙箱忽略 */ }
+      });
+    }
+    if (forcePreview) setTimeout(() => warnLegacyKernel('stage'), 600);
+  })();
+
   /* 设置 → 关于：运行环境诊断（2026-11-14）。
      vivo Y 系列的系统 WebView 很多停在 oklch / color-mix（要 Chrome 111）之前，
      大厅铺色态在那类内核上会整块失效；这一行把内核和铺色态的实际尺寸写出来，
@@ -23840,8 +23979,9 @@
       const plat = document.getElementById('hall-plat');
       const platOn = !!(plat && hall && hall.classList.contains('is-plat-mode') && !plat.hidden);
       const pid = (plat && plat.dataset && plat.dataset.plat) || (platOn ? '?' : '');
+      const legacyTag = (window.__liziLegacyKernel && window.__liziLegacyKernel.isLegacy) ? '(偏旧,建议更新WebView)' : '';
       const bits = [
-        `内核 ${core}`,
+        `内核 ${core}${legacyTag}`,
         `oklch${mark(sup('color', 'oklch(50% 0.1 12)'))}`,
         `color-mix${mark(sup('color', 'color-mix(in oklab, #fff 74%, transparent)'))}`,
         `aspect${mark(sup('aspect-ratio', '1'))}`,

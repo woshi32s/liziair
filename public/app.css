@@ -11794,6 +11794,90 @@ body.is-stage .updtoast { bottom: 18px; }
   .updmodal, .updmodal__card { animation: none; }
 }
 
+/* ---------- 老版本 WebView 内核（Chromium < 111）兼容提醒条 ----------
+   纯 sRGB rgba 编写，严禁使用 oklch / color-mix / 重度 backdrop-filter，
+   确保在 Chrome 97 等老内核上依然清晰不透明、不闪烁、横竖屏自适应。 */
+.lizi-legacy-bar {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 990;
+  width: min(520px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(20, 22, 28, 0.96);
+  border: 1px solid rgba(245, 190, 96, 0.38);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  color: #f4f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lizi-legacy-bar[hidden] { display: none !important; }
+.lizi-legacy-bar__hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lizi-legacy-bar__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5b952;
+  box-shadow: 0 0 8px rgba(245, 185, 82, 0.75);
+}
+.lizi-legacy-bar__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.35;
+}
+.lizi-legacy-bar__x {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lizi-legacy-bar__desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.8);
+}
+.lizi-legacy-bar__acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+.lizi-legacy-bar__btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  cursor: pointer;
+}
+.lizi-legacy-bar__btn--ok {
+  border-color: transparent;
+  background: #ffffff;
+  color: #16181e;
+  font-weight: 600;
+}
+
 /* ==========================================================================
    大厅兜底：旧 WebView（Chromium < 111）与低端 GPU
    --------------------------------------------------------------------------
