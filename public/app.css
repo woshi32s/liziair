@@ -9028,18 +9028,17 @@ span.pstrip__crumb-seg { cursor: default; }
 }
 .psrc.is-open { opacity: 1; pointer-events: auto; cursor: grab; }
 .psrc.is-open.is-dragging { cursor: grabbing; }
-/* 触屏上命中盒只留可见文字行（2026-11-24，清单第 5 条）：
-   容器还是 170×160、放大倍率也不动（option-wheel.js 的排布数学按这个算），
-   但整块透明盒子不再吃 pointer-events —— 它放大后约 366×345，空白区域
-   正压在跑马带左边几张卡上，手指点在那片空白上等于点了个寂寞。
-   只有触屏（hover:none）收紧：桌面是悬停展开，鼠标在行间移动的空隙本来
-   也算「还在滚轮里」，收紧反而容易把滚轮弄丢。
-   touch-action 不继承，文字行上要补一份，否则按住拖动会带动页面滚动。 */
+/* 触屏展开滚轮期间保持整块容器可命中 + touch-action:none：
+   之前把 .psrc.is-open 设为 pointer-events:none 只留 .ow__item，导致手指按在行间
+   缝隙或短词旁边直接穿透到跑马带并触发外部关闭，横屏完全拖不动滚轮。
+   现在触屏选完/拖完/点外部都会可靠收起（收起后 .psrc 本身就是 pointer-events:none），
+   既不挡跑马带，又保证展开时整块滚轮区域都跟手可拖。 */
 @media (hover: none) {
-  .psrc.is-open { pointer-events: none; }
+  .pstrip__src,
+  .pstrip__crumb-seg.is-src,
+  .pstrip__name.is-src { touch-action: none; }
+  .psrc.is-open { pointer-events: auto; cursor: grab; touch-action: none; }
   .psrc.is-open .ow__item { pointer-events: auto; cursor: grab; touch-action: none; }
-  /* 按住时 option-wheel 会立刻挂 is-dragging：这一段恢复整块命中，拖拽 / 指针
-     捕获和改版前的行为一致（手指移出文字行也还能继续拖）；松手立刻收回文字行。 */
   .psrc.is-open.is-dragging { pointer-events: auto; cursor: grabbing; }
   .psrc.is-open.is-dragging .ow__item { cursor: grabbing; }
 }

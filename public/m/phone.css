@@ -1738,63 +1738,12 @@ body.phone-stage #view-stage .stagebar.is-idle .sbar-right { pointer-events: non
   display: none;
 }
 
-/* ==========================================================================
-   大厅来源选择器：两种形态，各管一段
-   --------------------------------------------------------------------------
-   · 竖屏（≤560）：Glide 下拉（/m/glide-select.js），已经足够醒目，不动它。
-   · 横屏 / 平板（>560）：用桌面那套面包屑根段 .pstrip__crumb-seg.is-src，
-     点开是 app.js 的 #hall-src-menu 滚轮。横屏没有下拉，用户看不出这里能切，
-     所以在根段字上方补一个 ▲、下方补一个 ▼。
-   三角用 border 画的，不占布局、不吃点击（pointer-events:none）。
-   只作用于 /m（phone.css 只由 /m/index.html 加载）。
-   ========================================================================== */
-@media (min-width: 561px) {
-  #view-hall .pstrip__crumb-seg.is-src,
-  #view-hall .pstrip__name.is-src { position: relative; }
-
-  #view-hall .pstrip__crumb-seg.is-src::before,
-  #view-hall .pstrip__name.is-src::before,
-  #view-hall .pstrip__crumb-seg.is-src::after,
-  #view-hall .pstrip__name.is-src::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    width: 0;
-    height: 0;
-    margin-left: -5px;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    opacity: .62;
-    pointer-events: none;
-    transition: opacity 160ms var(--ease-out);
-  }
-  /* ▲：贴在字上方 */
-  #view-hall .pstrip__crumb-seg.is-src::before,
-  #view-hall .pstrip__name.is-src::before {
-    top: -6px;
-    border-bottom: 7px solid currentColor;
-  }
-  /* ▼：贴在字下方 */
-  #view-hall .pstrip__crumb-seg.is-src::after,
-  #view-hall .pstrip__name.is-src::after {
-    bottom: -6px;
-    border-top: 7px solid currentColor;
-  }
-  /* 滚轮开着的时候两个三角淡下去，别跟选中的那一行抢注意力 */
-  #view-hall .hall-plat__bar.is-src-open .pstrip__crumb-seg.is-src::before,
-  #view-hall .hall-plat__bar.is-src-open .pstrip__crumb-seg.is-src::after,
-  #view-hall .hall-plat__bar.is-src-open .pstrip__name.is-src::before,
-  #view-hall .hall-plat__bar.is-src-open .pstrip__name.is-src::after,
-  #view-hall .hall-plat__bar.is-src-fading .pstrip__crumb-seg.is-src::before,
-  #view-hall .hall-plat__bar.is-src-fading .pstrip__crumb-seg.is-src::after,
-  #view-hall .hall-plat__bar.is-src-fading .pstrip__name.is-src::before,
-  #view-hall .hall-plat__bar.is-src-fading .pstrip__name.is-src::after { opacity: .16; }
-}
-
 /* 横屏（安卓壳固定 1280 视口）平台 dock 放大：
    --plat-scale 在横屏只有 0.615，图标被算成 19.7px，手指根本点不准。
    这里按 38px 定死（dock.js 的放大动画在触屏上没有意义），长条同步长到 48px；
-   跑马带还剩约 218px，154px 的卡片（192 高 + 上下 10px）刚好放得下。 */
+   跑马带还剩约 218px，154px 的卡片（192 高 + 上下 10px）刚好放得下。
+   来源标签加上 touch-action:none，横屏手指按住即可直接上下拖动来源滚轮，
+   同时不再在 .is-src 上画容易被 overflow:hidden 裁成两条横杠的伪元素三角。 */
 @media (orientation: landscape) and (pointer: coarse) {
   #view-hall .hall-plat__bar { height: 48px; padding: 0 16px; gap: 10px; }
   #view-hall .pstrip__icons { gap: 8px; }
@@ -1806,6 +1755,9 @@ body.phone-stage #view-stage .stagebar.is-idle .sbar-right { pointer-events: non
   #view-hall .srail__i svg { width: 20px; height: 20px; }
   #view-hall .pstrip__name,
   #view-hall .pstrip__crumb { font-size: 15px; }
+  #view-hall .pstrip__src,
+  #view-hall .pstrip__crumb-seg.is-src,
+  #view-hall .pstrip__name.is-src { touch-action: none; }
 }
 
 /* ==========================================================================

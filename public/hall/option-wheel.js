@@ -61,6 +61,7 @@
       ? !!options.reduceMotion()
       : !!options.reduceMotion;
     var onChange = typeof options.onChange === 'function' ? options.onChange : null;
+    var onDragEnd = typeof options.onDragEnd === 'function' ? options.onDragEnd : null;
 
     var pos = 0;
     var target = 0;
@@ -186,9 +187,24 @@
       }, 140);
     }
 
-    /* ---- 拖拽：超过 4px 才 setPointerCapture，轻点仍然能点选 ---- */
+    /* ---- 拖拽：超过 4px 才 setPointerCapture，轻点仍然能点选 ----
+       拖拽期把 move / up / cancel 同步挂到 window 上，避免触屏从外部触发钮
+       直接按下拖动、或老内核 setPointerCapture 失败时跟丢手势。 */
+    function bindWinDrag() {
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
+    }
+
+    function unbindWinDrag() {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+    }
+
     function onPointerDown(e) {
-      if (!count || e.button !== 0) return;
+      if (!count || drag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       /* 2026-11-20：铺色态用 transform: scale(--src-size / 13) 放大滚轮（默认 28，
          约 2.15 倍），但 rowH 还是按 13px 算的。按 1:1 映射，指针拖 18px 视觉上
          会滚 39px，滑得发飘。按下时量一次缩放比，拖拽 / rowH 都乘上它，指针和
@@ -204,10 +220,12 @@
       };
       dragMoved = false;
       root.classList.add('is-dragging');
+      bindWinDrag();
     }
 
     function onPointerMove(e) {
       if (!drag) return;
+      if (drag.id != null && e.pointerId != null && e.pointerId !== drag.id) return;
       var dy = e.clientY - drag.y;
       if (!drag.captured && Math.abs(dy) > 4) {
         drag.captured = true;
@@ -223,18 +241,27 @@
         try {
           root.setPointerCapture(drag.id);
         } catch (err) {
-          /* 拿不到捕获也能继续用 */
+          /* 拿不到捕获也能靠 window 监听继续拖 */
         }
       }
       if (drag.captured) applyTarget(drag.start - dy / (rowH * drag.ratio), false);
     }
 
-    function onPointerEnd() {
+    function onPointerEnd(e) {
       if (!drag) return;
+      if (e && drag.id != null && e.pointerId != null && e.pointerId !== drag.id) return;
       var wasDrag = drag.captured;
+      var pid = drag.id;
       drag = null;
+      unbindWinDrag();
+      try {
+        if (pid != null && root.hasPointerCapture && root.hasPointerCapture(pid)) {
+          root.releasePointerCapture(pid);
+        }
+      } catch (err) { /* 忽略 */ }
       root.classList.remove('is-dragging', 'is-grow');
       if (wasDrag) applyTarget(target, true);
+      if (onDragEnd) onDragEnd(wasDrag);
     }
 
     function onClick(e) {
@@ -262,11 +289,10 @@
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       clearTimeout(wheelT);
+      drag = null;
+      unbindWinDrag();
       root.removeEventListener('wheel', onWheel);
       root.removeEventListener('pointerdown', onPointerDown);
-      root.removeEventListener('pointermove', onPointerMove);
-      root.removeEventListener('pointerup', onPointerEnd);
-      root.removeEventListener('pointercancel', onPointerEnd);
       root.removeEventListener('click', onClick);
       root.removeEventListener('keydown', onKeyDown);
       root.innerHTML = '';
@@ -275,9 +301,6 @@
 
     root.addEventListener('wheel', onWheel, { passive: false });
     root.addEventListener('pointerdown', onPointerDown);
-    root.addEventListener('pointermove', onPointerMove);
-    root.addEventListener('pointerup', onPointerEnd);
-    root.addEventListener('pointercancel', onPointerEnd);
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKeyDown);
 
@@ -286,6 +309,7 @@
     return {
       select: select,
       step: step,
+      beginDrag: onPointerDown,
       destroy: destroy,
       element: root,
       get index() { return selected; }

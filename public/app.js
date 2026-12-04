@@ -17557,7 +17557,7 @@
       { id: 'coll', name: '我收藏的歌单' },
       { id: 'radio', name: '电台' },
     ];
-    let srcOpen = false, srcHi = -1, srcCloseT = 0, srcHideT = 0, srcFadeT = 0;
+    let srcOpen = false, srcHi = -1, srcCloseT = 0, srcHideT = 0, srcFadeT = 0, srcWheelCloseT = 0, srcLastDragEndAt = 0;
     /* 最近一次指针的 pointerType：触屏的 :hover 会粘在最后点到的元素上，
        不能拿它判断「指针还在滚轮里」（清单第 5 条）。 */
     let srcLastPointer = '';
@@ -17588,6 +17588,17 @@
         selected: 0,
         reduceMotion: () => reduceMotion,
         onChange: (i) => { srcPick(i); },
+        onDragEnd: (moved) => {
+          /* 触屏拖选松手（无论是直接按住根段拖，还是展开后在滚轮里拖）：
+             等 220ms 让吸附落定再收起；仅轻点展开（moved=false）保持开启。 */
+          if (moved) {
+            srcLastDragEndAt = performance.now();
+            if (srcOpen && srcTouchLike()) {
+              clearTimeout(srcWheelCloseT);
+              srcWheelCloseT = setTimeout(srcCloseMenu, 220);
+            }
+          }
+        },
       });
       return srcWheel;
     }
@@ -17646,6 +17657,7 @@
     function srcOpenMenu() {
       if (!platMode || !H.srcMenu) return;
       clearTimeout(srcCloseT);
+      clearTimeout(srcWheelCloseT);
       clearTimeout(srcFadeT);
       H.platBar.classList.remove('is-src-fading');
       if (!srcOpen) {
@@ -17680,6 +17692,7 @@
     function srcCloseMenu() {
       srcWantOpen = false;
       clearTimeout(srcCloseT);
+      clearTimeout(srcWheelCloseT);
       if (!srcOpen) {
         if (H.srcMenu) H.srcMenu.hidden = true;
         return;
@@ -17707,28 +17720,14 @@
       catch (_) { return false; }
     }
 
-    /* 触屏上代替 :hover 的判断：手指最后的位置是不是真的压在可见文字行上。
-       容器空白区现在是 pointer-events:none，elementFromPoint 会穿过去返回下面的卡，
-       所以这里只对「文字行」返回 true，不会因为滚轮开着的整块空白而误留。 */
-    function srcPointInWheel(x, y) {
-      if (!H.srcMenu || !isFinite(x) || !isFinite(y)) return false;
-      try {
-        const hit = document.elementFromPoint(x, y);
-        return !!hit && H.srcMenu.contains(hit);
-      } catch (_) { return false; }
-    }
-
-    function srcCloseSoon(e) {
-      /* 指针还在滚轮里（或正按住拖）就别收：换来源会重画标签，可能误触发 pointerout。
-         触屏上 :hover 是粘住的，pointerleave 也不像鼠标那样按预期来 —— 不排掉它，
-         选完层级滚轮会一直停在 is-open，命中盒压在跑马带左边几张卡上（清单第 5 条）。
-         所以触屏改用「最后触点是否在文字行上」，而不是 :hover。 */
-      if (H.srcMenu && srcOpen) {
-        if (H.srcMenu.classList.contains('is-dragging')) return;   // 真按着拖动：任何设备都不收
-        if (srcTouchLike()) {
-          if (e && srcPointInWheel(e.clientX, e.clientY)) return;
-        } else if (H.srcMenu.matches(':hover')) return;
-      }
+    function srcCloseSoon() {
+      /* 触屏没有 hover：松手时浏览器会立刻合成 pointerout / pointerleave，
+         绝不能靠它们在 120ms 后关掉滚轮（否则刚点开还没拖就被关掉了）。
+         触屏收起统一走：点选某项、拖动松手（onDragEnd）、点滚轮外部（document capture pointerdown）。 */
+      if (srcTouchLike()) return;
+      /* 桌面鼠标：指针还在滚轮里（或正按住拖）就别收 */
+      if (H.srcMenu && srcOpen
+        && (H.srcMenu.matches(':hover') || H.srcMenu.classList.contains('is-dragging'))) return;
       clearTimeout(srcCloseT);
       srcCloseT = setTimeout(srcCloseMenu, 120);
     }
@@ -20027,10 +20026,16 @@
          窗口失焦（Alt-Tab）时收不到 pointerup，补 window blur 兜底，避免类永久粘住。 */
       const titlePressEnd = () => H.platBar.classList.remove('is-title-press');
       H.platBar.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         const t = e.target;
         if (!t || !t.closest || !t.closest('.pstrip__name, .pstrip__src, .pstrip__crumb')) return;
         H.platBar.classList.add('is-title-press');
+        /* 触屏横屏：手指直接按在来源根段上并上下拖时，立刻展开滚轮并把本次手势
+           无缝交给 option-wheel（支持「按住即拖」和「轻点展开再拖」两种习惯）。 */
+        if (t.closest('[data-src-root]') && (e.pointerType === 'touch' || e.pointerType === 'pen' || srcTouchLike())) {
+          srcOpenMenu();
+          if (srcOpen && srcWheel && srcWheel.beginDrag) srcWheel.beginDrag(e);
+        }
       });
       document.addEventListener('pointerup', titlePressEnd);
       document.addEventListener('pointercancel', titlePressEnd);
@@ -20082,12 +20087,13 @@
            所以拖动 / 滚轮这两条触屏路径单独在「操作结束」时收
            （桌面有 hover，鼠标移开本来就会收，不用管，免得滚动后菜单自己消失）。 */
         let srcPress = null;
-        let srcWheelCloseT = 0;
         const srcWheelCloseSoon = () => {
           clearTimeout(srcWheelCloseT);
           srcWheelCloseT = setTimeout(srcCloseMenu, 450);
         };
         H.srcMenu.addEventListener('pointerdown', (e) => {
+          clearTimeout(srcCloseT);
+          clearTimeout(srcWheelCloseT);
           srcPress = { x: e.clientX, y: e.clientY, moved: false };
         });
         H.srcMenu.addEventListener('pointermove', (e) => {
@@ -20097,9 +20103,9 @@
           }
         });
         H.srcMenu.addEventListener('click', () => {
-          const moved = !!(srcPress && srcPress.moved);
+          const moved = !!(srcPress && srcPress.moved) || (performance.now() - srcLastDragEndAt < 400);
           srcPress = null;
-          /* 拖动松手：pointerup 已经排好 120ms 后的收起，这里别提前取消 */
+          /* 拖动松手：onDragEnd 已经排好 220ms 后的收起，这里别提前取消 */
           if (moved) return;
           clearTimeout(srcWheelCloseT);
           srcCloseMenu();
@@ -20109,13 +20115,6 @@
         H.srcMenu.addEventListener('wheel', () => {
           if (srcOpen && srcTouchLike()) srcWheelCloseSoon();
         }, { passive: true });
-        /* 触屏：拖选松手后收；click 在这之后还会来一次，但 moved=true 不会再收 */
-        H.srcMenu.addEventListener('pointerup', () => {
-          if (srcOpen && srcTouchLike() && srcPress && srcPress.moved) {
-            clearTimeout(srcWheelCloseT);
-            srcWheelCloseT = setTimeout(srcCloseMenu, 120);
-          }
-        });
       }
       /* 触屏没有可靠的 pointerleave：点到滚轮外（跑马带 / 空白）时在捕获阶段收起，
          这一下 pointerdown 不 preventDefault，click 照常落到下面的卡片上。
