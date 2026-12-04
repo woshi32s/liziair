@@ -47,7 +47,8 @@ body.studio-open { overflow: hidden; }
   transform: translateY(8px);
   transition: opacity 180ms ease-out, transform 220ms var(--st-ease);
 }
-.studio[hidden] { display: none; }
+.studio[hidden],
+.studio [hidden] { display: none !important; }
 .studio.is-in { opacity: 1; transform: none; }
 .studio.is-closing { pointer-events: none; }
 .studio *, .studio *::before, .studio *::after { box-sizing: border-box; }
@@ -597,7 +598,7 @@ body.is-desktop.studio-open .win-controls .win-close:hover { background: #e81123
 /* ---------------------------------------------------------------- STEP 3 & 形态库 */
 .studio__work {
   height: 100%;
-  min-height: 500px;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
   gap: 20px;
@@ -998,6 +999,15 @@ body.is-desktop.studio-open .win-controls .win-close:hover { background: #e81123
   .studio__stepbtn { height: 28px; padding: 0 11px; font-size: 12px; }
   .studio__stepsep { display: none; }
   .studio__row .mg-btn { flex: 1 1 auto; }
+}
+@media (max-height: 620px) {
+  .studio__head { padding: 8px 14px; gap: 8px; }
+  .studio__body { padding: 12px 16px 16px; }
+  .studio__work { gap: 12px; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+  .mg-box { padding: 12px 14px; gap: 8px; }
+  .studio__code { min-height: 96px; padding: 10px 12px; }
+  .studio__pbar { padding: 7px 12px; }
+  .studio__screen { min-height: 180px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio, .studio__toast, .mg-orbit__lane {

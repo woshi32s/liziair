@@ -1026,8 +1026,10 @@ window.LIZI_STUDIO = (() => {
     el.count.textContent = String(rowsCache.length);
     el.libempty.hidden = rowsCache.length > 0;
     el.libgrid.hidden = rowsCache.length === 0;
-    el.libsearch.hidden = rowsCache.length < 6;
-    if (el.libsearch.hidden) el.libsearch.value = '';
+    const hideSearch = rowsCache.length < 6;
+    el.libsearch.hidden = hideSearch;
+    if (el.libsearch.parentElement) el.libsearch.parentElement.hidden = hideSearch;
+    if (hideSearch) el.libsearch.value = '';
     if (o.clearSearch) el.libsearch.value = '';
     if (!rowsCache.length) {
       el.libgrid.innerHTML = '';
