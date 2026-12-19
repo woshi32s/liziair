@@ -297,21 +297,10 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: oklch(21% 0
   background: oklch(21% 0.022 270 / 0.085);
   color: var(--ink);
 }
-/* ==========================================================================
-   设置（整页视图 #view-settings）
-   --------------------------------------------------------------------------
-   以前这里是顶栏下面的 268px 液态玻璃下拉面板（.settings / .settings__*），
-   用户要求改成独立页面 —— 面板那套规则连同玻璃挂载一起删了。
-   现在的语言：纯白纸面 + 1px 细线 + 小字大写字距的分区标题 + 右对齐的值。
-   没有卡片盒子、没有阴影、没有圆角块；宽 880px 居中，两侧留 gutter。
-   视图约定同 hall / browse / audio：top:0 + 自己留出顶栏高度 + 纯白底，
-   内容往上滚时从玻璃顶栏下面经过（app.js 里已接 bindTopbarScroll）。
-   ⚠️ 容器那条 .view--settings 必须写在 .view 基类**之后**（和 .view--lab 挨着，
-      见下面「音乐实验室」上面那块），否则被 .view 的 top/overflow 覆盖。
-   ========================================================================== */
-/* 2026-11-08：用户要求设置页的玫红 UI 全部改成黑色。
-   tokens.css 的 --accent 是网易云玫红，不能动全局；只在设置视图里重定义，
-   开关 / 分段按钮 / 滑杆 / focus ring / 外观编辑器选中态就都跟着变黑。 */
+
+
+
+
 #view-settings {
   --accent: #17171a;
   --accent-ink: #17171a;
@@ -5464,16 +5453,8 @@ body.is-hero-flying .view--now .now__transport { opacity: 0; }
   background: #f7f6f4;
 }
 
-/* ==========================================================================
-   工具箱（整页视图 #view-tools）
-   --------------------------------------------------------------------------
-   以前是大厅入口行下面的白底下拉浮层 —— 用户要求改成独立整页，浮层规则已删。
-   视图约定和设置页完全一样：top:0 + 自己留出顶栏高度 + 纯白底 + 可滚动，
-   内容往上滚时从玻璃顶栏下面经过（app.js 里已接 bindTopbarScroll）。
-   版式：880px 居中，eyebrow + 标题 + 一句说明，下面两列卡片（窄屏一列）。
-   瑞士黑白排版双栏工作台（左 60% 已安装 · 右 40% 未安装货架）：
-   零彩虹方盒、零手绘线框 SVG；只用黑白纸面层级、Geist Mono 编号、1px 建筑分割线与真实画面。
-   ========================================================================== */
+
+
 .view--tools {
   top: 0;
   bottom: var(--player-h);
@@ -7342,12 +7323,8 @@ body.is-hero-flying .view--now .now__transport { opacity: 0; }
   --me-pin: calc(var(--player-h) + var(--sp-4));
   --me-gap: calc(var(--me-pin) - var(--player-h));
   --me-cover-h: 150px;
-  /* 跑道 = 0。那 180px 是上一版「顶吸」的滚动行程；换成底吸之后，行程由封面
-     生长本身提供（滚 1px 长 1px，底边正好不动）。实测留 180 会让页面一进来就把
-     卡片拉到吸底线上（top 607 → 510），并且前 ~120px 滚动画封面一直停在 150
-     —— 卡片吸住了、封面不出来，正好是用户说的那种「卡住不动」。所以压到 0，
-     节点留在 .me 前面当行程锚点。真调大时负 margin 负责把这段行程藏回上一节，
-     静止时卡片上方不留白。 */
+  
+
   --me-runway: 0px;
   --me-p: 0;
   margin-top: calc(-1 * var(--me-runway));
@@ -7569,13 +7546,8 @@ body.is-hero-flying .view--now .now__transport { opacity: 0; }
 }
 
 
-/* ==========================================================================
-   右侧抽屉（歌词动画 / 工具 / DIY·显示）：改成暗色玻璃
-   --------------------------------------------------------------------------
-   里面的「形态长廊」列表和 DIY 滑杆本来就是按暗场写的 —— 字是 oklch(100% 0 0 / .62)
-   这种白半透明，放在浅色玻璃上等于白字贴白底，几乎看不见（用户说的"看不清"）。
-   所以不是给字调颜色，而是把抽屉底翻成深色：玻璃色 + token 一起换。
-   ========================================================================== */
+
+
 .drawer {
   --lg-tint: oklch(19% 0.018 272 / 0.66);
   --lg-edge: oklch(100% 0 0 / 0.16);
@@ -7887,9 +7859,8 @@ body.is-hero-flying .view--now .now__transport { opacity: 0; }
 .spnl__galcard.is-on img { box-shadow: 0 0 0 2px oklch(80% 0.13 250 / 0.9); }
 .spnl__galcard.is-on span { color: oklch(100% 0 0 / 0.95); }
 
-/* 自定义背景（图片 / 视频）— 2026-11-16
-   缩略图按用户要求整体去掉：页面里不再留预览框，看效果点「调整」进裁剪器。
-   布局改成「按钮行 + 状态文字」，按钮可以换行，窄面板里不会挤成一条。 */
+
+
 .spnl__media { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
 .spnl__mediabtns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .spnl__mediabtn,
@@ -9488,8 +9459,8 @@ span.pstrip__crumb-seg { cursor: default; }
 /* 印刷索引式网格：只靠 1px 细线分隔，方块本身没有边框 / 圆角 / 阴影 */
 .hall-stage__grid {
   display: grid;
-  /* 2026-11-08：用户要求一屏看更多。192px → 144px，格子缩回去但仍是
-     索引式排版（1px 细线 / 无圆角），靠缩小封面和留白换密度，不靠裁字。 */
+  
+
   grid-template-columns: repeat(auto-fill, minmax(calc(144px * var(--plat-scale, 1)), 1fr));
   gap: 0;
   margin-top: 12px;
@@ -10901,14 +10872,8 @@ body.pbn-off #player { display: none !important; }
    桌面是 pointer: fine，也不进。APK 的 /index.html 另有 sync.js 注入的
    480:520，在 head 末尾，优先级与顺序都压过这条，桌面入口保持原样。 */
 @media (max-width: 1280px) and (pointer: coarse) and (orientation: landscape) {
-  /* 2026-11-14：290 : 540 把海报压得太矮（1216×158，7.7:1），用户反馈「海报变矮了、
-     比例不对」。可面板高度反过来又决定卡宽（app.js 的 (panelH-28)*0.578），
-     海报一加高卡就缩 —— 两头抢空间。
-     现在卡宽在横屏钉死 156（卡高 195），再把面板自己的垂直开销收干净：
-     面内边距 10→4、长条与带子的间距 8→6、带子内边距 16→2、
-     海报与面板之间那道缝 20→8、大厅底部留白 16→8。
-     面板最低 = 4 + 48 + 6 + (195 + 4) + 4 = 261，
-     434 : 566 → 海报 ≈202（1216×202，6:1），面板 ≈263，156 的卡完整可见。 */
+  
+
   #view-hall.is-plat-mode .hall-hero { flex: 434 1 0; }
   #view-hall.is-plat-mode .hall-rail,
   #view-hall.is-plat-mode .hall-plat { flex: 566 1 0; }

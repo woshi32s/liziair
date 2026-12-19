@@ -49,9 +49,9 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 
 const PORT_FILE = path.join(ROOT, IS_LITE ? '.port.lite' : '.port');
 const IS_PACKAGED = app.isPackaged;
-// 仅 01 工位试用，正式包与其他工位不加载模型。
-const s6Dir = process.env.LIZI_S6_DIR || 'D:/Project codex/2026-12-19/work/mimia';
-const s6Enabled = !IS_PACKAGED && !IS_LITE && process.env.PORT === '24519' &&
+ 
+const s6Dir = process.env.LIZI_S6_DIR || path.join(ROOT, 'models', 's6');
+const s6Enabled = !IS_PACKAGED && !IS_LITE && !!process.env.LIZI_S6_DIR &&
   process.argv.includes('--edition=dev') &&
   ['student-s6-r4fix.int8.onnx','tokens.txt'].every(file => fs.existsSync(path.join(s6Dir,file)));
 

@@ -2813,25 +2813,8 @@ async function handleNetease(req, res, url) {
   }
 }
 
-/* ---------------- 酷狗登录态 / 版本选择 ----------------
-   普通版和概念版是两个边车进程（包在 require 时就把 process.env.platform 固定了），
-   各自一份 cookie jar：
-     normal → .auth-cookies.json       → kugou（3211）
-     lite   → .auth-cookies-lite.json  → kugouLite（3217）
-   同一台设备：.auth-state/device.json 两边共用。
 
-   版本规则（2026-11-23 用户要求，**不再按 VIP 自动选路**）：
-     · 用户最后成功登录哪一版，就一直用哪一版；
-     · active 没 token 时才退到另一个有 token 的版本；都没有就用 normal 匿名；
-     · VIP 只用于界面显示 / 试听提示，不参与选路。
-   同一酷狗账号在两版的歌单 /「我喜欢」本来同步，所以换版本不会丢内容。
 
-   登录态落盘（server.mjs 是普通 Node 进程，不依赖 Electron app）：
-     · 优先用户可写目录：%APPDATA%\LIZI\kugou（非 Windows：~/.lizi/kugou）；
-     · 开发环境且用户目录不可写时回退到 services/kugou-api；
-     · packaged 模式**绝不写安装目录**；
-     · 旧路径的 jar / active-profile.json 只读兼容，读到后迁移到新目录。
-   线上结果缓存 10 分钟；登录 / 退出立即失效。 */
 const KG_JAR_FILES = { normal: '.auth-cookies.json', lite: '.auth-cookies-lite.json' };
 const KG_ACTIVE_FILE = 'active-profile.json';
 

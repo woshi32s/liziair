@@ -867,13 +867,8 @@
      手机从导航「本地」进来。 -->
 <main class="view view--local" id="view-local"></main>
 
-<!-- ============================ 工具箱（整页） ============================
-     以前是大厅入口行第四张卡片下面的白底下拉浮层 —— 用户要求改成独立整页。
-     静态空壳的理由和 #view-myalbums 一样：入口按它是否存在决定可点/置灰。
-     视图约定同设置页：top:0 + 自己留出顶栏高度 + 纯白底，内容往上滚时
-     从玻璃顶栏下面经过（app.js 的 bindTopbarScroll() 已接这个视图）。
-     卡片不是写死的：由 app.js 的 TOOLBOX 数组 render 进 #tools-grid，
-     以后加一项只改数组，这里和绑定都不用动。 -->
+
+
 <main class="view view--tools" id="view-tools">
   <div class="toolpage">
     <header class="toolpage__head">
@@ -905,22 +900,8 @@
   </div>
 </main>
 
-<!-- ============================ 设置（整页） ============================
-     以前是顶栏下面那个 268px 的液态玻璃下拉面板（#settings-panel），
-     用户要求改成独立页面 —— 现在齿轮 #btn-settings 只是 show('settings')，
-     进了这个视图左键自动变返回箭头（.topbar__left.is-back）。
-     视图约定和 hall / browse / audio 完全一样：top:0 + 自己留出顶栏高度 +
-     纸底（A 方案铺满窗口后，白卡才立得起来），
-     内容往上滚时从玻璃顶栏下面经过 —— 所以 app.js 的 bindTopbarScroll() 也接了这个视图。
 
-     2026-11 视觉改版（A 方案「全宽控制台」，用户从 settings-lab 选定）——
-       全宽：去掉 1120px 上限，左右只留 clamp 边距；
-       顶部 hero（中性墨色 Aurora + 标题 ShinyText 光泽，无装饰小字）、
-       左侧 272px 粘性导航（无序号，选中项白底细边，窄屏变横向吸顶 chips）、
-       右侧两列卡片网格：平台账号 / 关于通栏，音效 + 播放页排版、外观各半宽；
-       卡片 17px 圆角 + 1px hairline + 极轻阴影 + 指针光斑，页底极淡细点阵。
-     行、面板、id 原样沿用，事件接线仍在 app.js（登录 / 音源 / 背景 / 音效 /
-     排版）。导航和光斑只改外观，不碰任何既有逻辑。 -->
+
 <main class="view view--settings" id="view-settings">
   <div class="setconsole">
     <span class="setconsole__aurora" aria-hidden="true"></span>

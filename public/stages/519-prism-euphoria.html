@@ -2108,10 +2108,8 @@ function renderGL(dt, time) {
 
   updateCamera(dt, time);
 
-  /* 2026-11-16 「只保留字」+ 本机壁纸：用户原话是「只保留字的，不用保留其他元素」，
-     所以棱镜、泛光、拷贝/最终合成全部跳过，只把壁纸 shader 直接输出到屏幕。
-     自定义图片档 #cv3d 已隐藏，主循环不会进 renderGL，不冲突。
-     如果以后想保留棱镜，删掉这个分支即可（body.lyrics-only 仍会隐藏界面元素）。 */
+  
+
   if (LZ.bg && LZ.bg.only) {
     quadPass(LZ.bgMat, null);
     return;

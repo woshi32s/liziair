@@ -22,9 +22,8 @@
   const APPEAR = 0.26;
   const EXIT = 0.22;
 
-  /* 每块方块的粒子配色（2026-11-07 用户指定）：
-     QQ 绿 · 网易云 / 波点 白 · 酷我橙（#FD6000）· 汽水用它音符符号的绿黄。
-     没列到的平台（酷狗 / Spotify）继续按底色走 VARIANTS.default。 */
+  
+
   const PLATFORM_COLORS = {
     netease: ['#ffffff', '#f2f2f2', '#d6d6dc'],
     qq: ['#31c27c', '#22a464', '#9be8c4'],
@@ -258,8 +257,8 @@
 
       const spotRadius = Math.min(width, height) * 0.38 + 30;
       const spotStrength = opts.spotlight * state.spotPower;
-      /* 粒子只长在指针周围一圈，不再铺满整张卡（2026-11-07 用户要求改回来）。
-         near 以内全亮，到 far 渐隐为 0。 */
+      
+
       const localNear = Math.min(width, height) * 0.24;
       const localFar = Math.min(width, height) * 0.46 + 14;
       const pulses = state.pulses;

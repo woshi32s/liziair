@@ -613,9 +613,8 @@ const Glide = (() => {
       <span class="drawer__desc">交叉淡入淡出</span>
       <span class="drawer__val" id="xfade-badge">关</span>
       <svg class="ico drawer__caret" aria-hidden="true"><use href="#i-chevron"/></svg>`;
-    /* 2026-11-14：用户要求「歌曲过渡」挪到最下面。以前它挂在 .drawer__tiles 里
-       当第 4 块磁贴（横跨三列），现在直接挂到抽屉内容区的末尾（DIY 那组之后），
-       展开的面板跟着它走。 */
+    
+
     body.appendChild(btn);
 
     const panel = document.createElement('div');

@@ -1066,20 +1066,8 @@
   }
 })();
 
-/* ------------------------------------------------------------------ *
-   手机播放页 3D 悬浮 / 陀螺仪视差（2026-11-21 用户要求）
-   --------------------------------------------------------------------------
-   只改合成层，不动布局：
-     · 封面 .disc 在 CSS 里带 translateZ(46px) + 陀螺仪旋转，看起来是浮在
-       页面上的一张卡；歌名 / 控制键 / 进度线按不同深度轻微错动；
-     · 背景 .now-bg 反向平移，形成"在一个空间里"的视差；
-     · 读数归一化成 -1..1 写进 --gyro-x / --gyro-y，CSS 自己算角度。
-   默认关（设置里「播放页悬浮」打开才生效，body 带 .now-float）：
-   关着时一次事件都不处理，主播放页和原来完全一样。
-   只在手机宽度 + 播放页 + 没有 prefers-reduced-motion 时启用。
-   第一次事件当作基准姿态（用户怎么拿手机，哪里就是中位），
-   离开播放页 / 切后台 / 开关切换都归零并重新标定。
-   -------------------------------------------------------------------------- */
+
+
 (function initNowParallax() {
   var mq = window.matchMedia ? window.matchMedia('(max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px)') : null;
   var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;

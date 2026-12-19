@@ -3385,12 +3385,8 @@
     '664', /* 2026-11-12 21:40 完工（深渊标本） */
     '665', /* 2026-11-14 03:31 完工（彩色刊报） */
     '666', /* 2026-11-14 04:07 完工（拼豆工坊） */
-    /* 2026-11-16：用户点名上架用户版，11 个一起追加。
-       按编号升序写在末尾 —— stageDisplayOrder 会把 rest 整体倒序，
-       所以实际展示是 681、680、679…668（越新越靠前）。
-       670 / 673 / 677 文件都在，用户这次有意不加。
-       STAGE_CATS 这次一个字没动：用户说「分类都错了，我到时候重新分类一遍」，
-       所以这 11 个会落在选择器的「未分类」页签里，等他自己重排。 */
+    
+
     /* 2026-11-21：676 轨道舷窗 · 晨昏线 用户点名从用户版去掉，只在开发者版可见。
        文件与 STAGES 条目都保留，StageHost 仍可按 id 加载。 */
     '668', '669', '671', '672', '674', '675', '678', '679', '680', '681',
@@ -3491,9 +3487,8 @@
     const r = STAGE_RELEASE_RANK.get(s.id);
     return r === undefined ? 10000 + (STAGE_ORIGINAL_RANK.get(s.id) || 0) : r;
   };
-  /** 2026-11-09 用户要求：504、519 固定最前（504 在前），其余整体倒序（越新的越靠前）。
-      只重排“展示列表”，不改 STAGES 本身 —— StageHost 默认下标和深链 find 都依赖原数组。
-      classic 不是形态（传统播放器），原来就固定排第一，倒序时不能把它卷到末尾。 */
+  
+
   function stageDisplayOrder(list) {
     const head = [];
     const classic = list.find((s) => s.id === 'classic');
@@ -3549,20 +3544,8 @@
     return stageEdition;
   };
 
-  /* ================= 形态分类目录（2026-11-16 重做） =================
-     旧的六个预设分类（粒子 / 空间 / 自然 / 复古 / 排版 / 卡点）连同「未分类」
-     页签一起删掉：用户说「分类都错了，我到时候重新分类一遍」，旧归属一律作废。
-     新模型只有两类来源：
-       · 计算型页签（4 个，固定顺序）：全部 / 我用过的 / 推荐 / 收藏
-         —— 由代码和本地记录实时算出来，不写进「归属」表
-       · 自建分类：用户点页签行末尾的 ＋ 新建，长按形态拖到页签上归类
-     一个形态最多属于一个自建分类；不属于任何自建分类的形态只出现在「全部」，
-     不再有「未分类」页签 —— 用户不用再去清一个系统兜底类。
-     存储一律 localStorage + lizi. 前缀，读写全部 try/catch：隐私模式下不能抛错。
-       lizi.stage.cats.v1    [{ id, name }]          自建分类
-       lizi.stage.catmap.v1  { [stageId]: catId }    形态 → 自建分类（单一归属）
-       lizi.stage.favs.v1    ['681', ...]            收藏，最新在前
-       lizi.stage.history.v1 ['681', ...]            用过的，最近在前，有上限 */
+  
+
   const STAGE_CATS_KEY = 'lizi.stage.cats.v1';
   const STAGE_CATMAP_KEY = 'lizi.stage.catmap.v1';
   const STAGE_FAVS_KEY = 'lizi.stage.favs.v1';
@@ -6514,12 +6497,8 @@
     } catch { /* 老环境没有 CustomEvent，忽略 */ }
   }
 
-  /* ======================= 形态设置面板的自绘下拉 =======================
-     2026-11-21：手机上面板里的 <select> 走的是安卓系统选择器，一股系统控件味，
-     和深色玻璃面板完全不搭，用户要求换掉。这里改成「按钮 + 就地展开一列选项」：
-     不弹系统层、不用浮层（面板本身可滚动，浮层会被 overflow 裁掉）。
-     options: [{ v, t }]；onPick 收到原始 v（字符串 / 数字都原样传）。
-     返回 { el, set(v), get value() }。 */
+  
+
   function buildStagePicker(options, current, onPick) {
     const wrap = document.createElement('div');
     wrap.className = 'spnl__pick';
@@ -7459,11 +7438,8 @@
           row.appendChild(gal);
 
         } else if (it.type === 'media' || it.type === 'image') {
-          /* 2026-11-16 自定义背景升级：图片 / 视频 + 四角取景。
-             type:'image' 继续当 type:'media' 的别名（等价 accept:'image'，走老的
-             dataURL 路径）—— 形态侧代理和宿主并行落地，两个字符串都认，否则老
-             形态的设置项会被下面的 else 当成未知类型整项跳过。
-             预览缩略图按用户要求整体去掉：要看效果就点「调整」进取景编辑器。 */
+          
+
           const legacyImg = it.type === 'image';
           const accept = legacyImg ? 'image'
             : it.accept === 'image' ? 'image'
@@ -9197,10 +9173,8 @@
         failed = true;
       }
       paint();
-      /* 手机去 QQ 音乐 App 里扫完码再切回来时，803 可能从来没在本 WebView 的
-         轮询里出现过（后台定时器被挂起）。refresh 第一次读到「已登录」必须
-         当场通知大厅，否则大厅「我的」/铺色长条会一直停在未登录的旧值，
-         只有重启重新查询才自愈（用户说的「假登录」）。首次读取只记基线，不通知。 */
+      
+
       if (!failed) {
         if (authKnown && logged !== was) notifyAuthChanged(logged ? 'login' : 'logout', 'qq');
         authKnown = true;
@@ -11663,20 +11637,8 @@
     if (v && v.scrollTo) v.scrollTo({ top: 0 });
   }
 
-  /* ==================================================================
-     离开设置页的静默软刷新（2026-11-16）
-     ------------------------------------------------------------------
-     用户要求：从设置回来时静默刷新整个程序，音乐不能断、画面不能闪。
-     为什么用「快照对比」而不是给每个控件挂脏标记：设置页的控件分散在
-     本文件各处（还有 eq-engine / player-layouts / studio 这些外部模块），
-     逐个挂钩子既容易漏，也会和并行改动打架。进页面时把设置页会写到的
-     localStorage 键拍一份快照，离开时再读一遍，值没变就什么都不做 ——
-     没过设置这一趟的退出绝不会白跑重绘。
-     登录态（cookie）和本地曲库（IndexedDB）不落 localStorage，快照看不见，
-     所以额外听两个既有事件补脏：lizi:platforms 的 authChanged、lizi-local-change。
-     所有重绘合并到一次 requestAnimationFrame：不 reload、不碰音频、
-     不切当前视图、不弹提示；调用也都是既有函数 / 既有 lizi:* 事件。
-     ================================================================== */
+  
+
   const SETTINGS_SNAPSHOT_KEYS = [
     'lizi.platforms.v1',          // 平台可见性白名单（PlatVis）
     'lizi.hall.platAvatar',       // 平台头像
@@ -15751,9 +15713,8 @@
       const shown = paletteCrossOn() ? crossAlbum(pal, id) : pal;
       themeAlbum = shown;
       const bg = shown.stops[2];
-      /* 2026-11-08：中亮底（0.30–0.62）按用户要求走白字，真正很亮的底（>0.62）仍用深色。
-         pal.field === 'dark' 时 ink 本来就是浅色，保持原样。
-         撞色色板已按对比度重算过 ink（inkFixed），不再套这条经验规则。 */
+      
+
       const ink = shown.inkFixed ? shown.ink
         : (shown.field === 'light' && typeof shown.fieldLum === 'number' && shown.fieldLum < 0.62) ? '#F7F7FA' : shown.ink;
       H.plat.style.setProperty('--plat-bg', bg);
@@ -15920,15 +15881,8 @@
        合并成停手后的一次。实测 24 次连点 25 个 longtask（最长 127ms）→ 1 个。 */
     let platSwitchAt = 0, platCommitT = 0, platCommitSeq = 0;
 
-    /* 2026-11-13：已登录平台点击保护（桌面/手机共用）。
-       背景：铺色态顶部 dock 上的平台图标，点「当前平台」原本会 applyHallTheme('')。
-       但登录后「我的」里不再画平台方块（meHallHtml 返回空），退场动画找不到收缩目标，
-       就跳过收缩直接 hidden；普通态又只剩海报，.hall-rail 空着露出 #view-hall 的
-       白底 —— 单击已登录的当前平台图标，下方立刻全白。
-       用户要求：已登录平台不再触发重新登录/重拉/重进铺色态。因此：
-         · 当前平台（已经铺开、已经登录）的点击直接无副作用，不再退出铺色；
-         · 同一平台 600ms 内的第二次点击一律吞掉，防止「切过去再点一下」被当成退出。
-       注意按平台 id 记时间戳：快速切不同平台仍然放行，只拦同一张卡。 */
+    
+
     const PLAT_CLICK_GAP = 600;
     const platClickAt = new Map();
     function platClickAllowed(pid) {
@@ -16599,8 +16553,8 @@
       prismBox.style.transform = boxTransform();
       document.addEventListener('lizi:hall-release-albums', releaseAlbumsFace);
       document.addEventListener('lizi:stage-edition', onStageEditionChange);
-      /* AI 工坊存/删形态：这一面是一次性 build 的，不重画就永远看不到新形态
-         （用户反馈「保存完在形态里找不到」就是这里） */
+      
+
       document.addEventListener('lizi:stages-refresh', onStageEditionChange);
       syncFaceState();
     }
@@ -19619,8 +19573,8 @@
       if (meRaf) { cancelAnimationFrame(meRaf); meRaf = 0; }
     }
 
-    /* 下滑的「推荐歌单」那一屏 2026-11-06 按用户要求删掉，
-       onScroll 现在只负责「海报离开视口 → 收起悬停态」。 */
+    
+
     function onScroll() {
       const r = el.viewHall;
       if (!r || !r.classList.contains('is-active')) return;
@@ -19889,17 +19843,8 @@
         srcCloseSoon();
       });
       H.platBar.addEventListener('pointerleave', srcCloseSoon);
-      /* 标题 / 来源这一行本身按住时放大到 26px，松手 / 取消才恢复。
-         只认这一行，右侧平台图标和跑马带都不参与；来源滚轮的悬停/点击逻辑不动。
+      
 
-         2026-11-08 用户反馈「按住标题拖动时字变小了」。headless Chrome（CDP）复现：
-         pointerdown 时 is-title-press 已加上（font-size 正在从 13px 过渡到 26px），
-         一开始拖动，指针离开 .hall-plat__bar 进入 .hall-marq，bar 的 pointerleave
-         立刻触发 → 原来挂在这里的 titlePressEnd 把类摘掉 → 字号缩回 13px。
-         不是 srcOpenMenu / paintPlatBar 重画 DOM 的锅（事件日志里没有重画）。
-         所以拖动期间**只认 pointerup / pointercancel**：指针移出标题或长条都不摘类；
-         松手时指针在外面也没关系，document 上的 pointerup 照样收得到。
-         窗口失焦（Alt-Tab）时收不到 pointerup，补 window blur 兜底，避免类永久粘住。 */
       const titlePressEnd = () => H.platBar.classList.remove('is-title-press');
       H.platBar.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -21233,7 +21178,7 @@
     else if (!resumeSavedStage()) show('now');
   });
 
-  // 歌词面板常开（"收起歌词"功能已按用户要求删除）
+ 
   el.peekWrap.addEventListener('click', (e) => {
     if (e.target.closest('#pull')) return;
     setLyricsOpen(true);
@@ -22347,7 +22292,7 @@
     else if (document.body && document.body.dataset.view === 'now') startNowLoop();
   });
 
-  /* 播放页的音量滑杆已按用户要求删除（音量仍可在播放条上调） */
+   
 
   /* dock 左侧那个正方形封面：点一下 = 播放 / 暂停（dock 里没有别的按钮） */
   if (el.dockArt) el.dockArt.addEventListener('click', () => Player.toggle());
@@ -23422,7 +23367,7 @@
     } catch { /* 匿名可用 */ }
 
     if (!profile) {
-      // 主面板默认展示卡力老虎的歌（用户指定），拿不到再退回搜索热歌
+ 
       try {
         const d = await API.search('卡力老虎', 50);
         el.plName.textContent = '卡力老虎';
@@ -27961,15 +27906,8 @@
     });
   })();
 
-  /* ================================================================== *
-   * 手机主播放页 3D 悬浮开关（2026-11-21 用户要求）
-   *
-   *   默认关：关着时主播放页和原来完全一样（没有透视、没有层深）。
-   *   设置里打开后 body 带 .now-float，phone.css 的透视 / 层深和
-   *   phone.js 的陀螺仪视差才生效（只有 ≤560px 竖屏有）。
-   *   存 localStorage['lizi.now.float']，'1' 开；行只在触屏窄屏显示，
-   *   桌面设置页看不到这一行（和「陀螺仪转视角」同一套显隐规则）。
-   * ================================================================== */
+  
+
   const NowFloat = (() => {
     const KEY = 'lizi.now.float';
     const narrowMq = typeof window.matchMedia === 'function'

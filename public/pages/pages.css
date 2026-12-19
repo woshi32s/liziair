@@ -656,10 +656,8 @@ body[data-view="myalbums"] .view--myalbums { bottom: 0; }
   text-orientation: mixed;
   white-space: nowrap;
   overflow: hidden;
-  /* ⚠️ 这里必须是「长度 × 数字」。原来写的是 calc(var(--ma-size)/420 * 8.5px)，
-     CSS 的 calc 不允许长度除以长度（`450px/420` 非法），整条声明被丢弃 →
-     字号一直回退成继承的 14px，从来没跟着封面缩过（用户说"字太大"就是这个）。
-     0.0179 ≈ 7.5px / 420px 的参考比例。 */
+  
+
   font-size: clamp(7px, calc(var(--ma-size, 300px) * 0.0179), 13px);
   line-height: 1.15;
   letter-spacing: 0.06em;

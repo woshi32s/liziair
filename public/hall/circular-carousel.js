@@ -1,72 +1,5 @@
-/**
- * 大厅「每日推荐」· 捏住卡片 → 整组展开成大环（2026-11-07）
- * 运动手感照 ReactBits CircularCarousel（cylinder 预设）：
- *   https://www.reactbits.dev/components/circular-carousel
- *
- * 原组件的关键数学（源码 src/content/Components/CircularCarousel/CircularCarousel.jsx）：
- *   step      = 360 / count
- *   radius    = 圆柱面弦长/弧长插值，cylinder 预设下 ≈ count*(cardW+gap)/(2π)
- *   perspective = 2500（cylinder）
- *   camera    = translateZ(-R) rotateX(tilt) rotateY(yaw)
- *   ring      = rotateY(angle)
- *   card      = rotateY(i*step) translateZ(R)
- *   拖动      = 每像素 180/(π*R) × 1.45 度；采样最近 110ms 求角速度，松手限幅 ±1400°/s
- *   2026-11-09：开环不再同步补满跑马带（hover / 按下时逐帧预填），入场动画
- *              开环即完成（不在手指底下外扩），松手加方向滞后，HOLD 拉到 1s
- *   惯性      = τ = 0.18 + momentum*1.5（默认 momentum .6 → 1.08s）
- *   吸附      = target = 离 (angle + v*τ*0.55) 最近的真实槽位居中角
- *   弹簧      = SPRING 118，阻尼 2*sqrt(118)
- *   点击命中  = 拖过阈值后置 suppressClick，下一次 click 只吞掉不选歌
- *
- * 松手只认 s.angle（也就是 render 每帧读的那个变量）：
- *   惯性目标 = 从「松手瞬间的 s.angle」加 v*τ*0.55 的行程，再取真实 slot 里
- *   离它最近的那张卡的居中角；绝不使用 p.startAngle / 固定的 0° / 初始 anchor。
- *   收起时把当时正前方的卡片 key（i/coll/malb）记到 lastFrontKey，下次重建/重开从这张卡开始排，
- *   所以不会又回到最初按下的 A。
- *
- * 本文件把它接到跑马带上，并按用户要求只保留「正前方一段」：
- *   卡片尺寸固定（宽屏 236、窄屏 156），不随屏幕宽度或圈上张数变化。
- *   宽屏按「两侧卡不越视口边缘」反解满圈半径：world≈±90° 时投影到屏幕
- *   中心约 0.762R（P≈3.2R），所以 Rview = (vw/2 - 18 - CARD_W/2) / 0.762。
- *   窄屏沿用 0.82vw。
- *   环容量 cap = clamp(round(2πRview/pitch), 7, 64)，槽数 n = min(卡数, cap)。
- *   半径：不管卡多卡少一律用视口反解的 RView（下限 CARD_W*0.8 兜住极窄
- *   视口 / 1–2 张卡时 3D 里互相穿插）。用户要的是「不管卡多卡少，环的
- *   视觉大小一致」：精选 / 电台只有约 6 张，以前未满容量时换成弦长反推
- *   的 R = pitch/(2·sin(step/2)) ≈ 435，比满圈的 RView（1460 宽约 780）
- *   小一半，所以那两个来源的环明显偏小。perPixel / 透视 P / tiltDrop
- *   都跟着 R 走，R 统一后拖动灵敏度和透视自然一致，不需要另外调。
- *   步长：按 R 上的弦长反推 step = 2·asin(pitch/(2R))，让相邻卡在屏幕上
- *   仍保持约 pitch 的间距（1460 宽下约 19.9°）。卡少于容量时卡片只占
- *   正前方一段弧，不会排到背面；旧写法「n<8 封顶 36°」在 3 张时仍是
- *   120° 一步、静止只看得到正前方一张，而新步长本身就远小于 36°，
- *   这个意图由公式自然满足，不再需要单独封顶。卡多到 360/n 小于该角
- *   时仍按 360/n 均分整圈。asin 入参 clamp 到 [-1,1]，极窄视口下
- *   不会算出 NaN / 0。
- *   透视 P ≈ 3.2R，夹在 [1500, 3600]；R 变小时 P 相对变大，侧卡不会被拉糊。
- *   只露前面的卡：facing≤0.06 完全藏掉，0.06–0.30 用 smoothstep 淡出，
- *   ≥0.30 完全不透明；不会再露出后面的半张卡。
- *   克隆卡面的 loading="lazy" 会改 eager，避免 3D 远端图永不加载。
- *
- * 槽位虚拟化（2026-11 修复「大歌单拖不到最后一张」）：
- *   环上永远只有 n 个槽，每个槽显示哪张卡不是固定的：内容 = 正前方那张卡
- *   在 unique 里的下标 + 该槽相对正前方的偏移。可见的那一段在歌单里始终
- *   连续；槽位转到环背面（|world|≈180°、肉眼不可见）时才换上新滚入的那张。
- *   所以 200 首的歌单也能一路拖到最后，而 DOM 槽位数仍然只有 n 个。
- *   换卡时必须重新补 .hcc__card、dataset.key 并调用 prepareCloneImages()，
- *   点击命中 / frontKey / 收起对齐都靠这些读取。
- *
- * 交互边界：
- *   · 只有按在 .marq__card 上、移动超过 8px 才接管；小于阈值原样放行 click。
- *   · 接管后 pointer 监听在 capture 阶段 stopImmediatePropagation + preventDefault，
- *     跑马带自己的拖动完全收不到 move（按下时也已经拦掉它的 pointerdown）。
- *   · 覆盖层是 position:fixed，脱离跑马带的 overflow:hidden；卡片只克隆一次。
- *   · 收起动画一起步就调用 app.js 的 window.__liziMarqueeSeek，把环最后正前方
- *     那张卡对齐到跑马带的同一屏幕 x；入口在跑马带自己的 rAF 里用 easeOutCubic
- *     缓动 marqX（无缝复制份取最近、再取模），和覆盖层淡出重叠，结束后按原速度
- *     继续自动滚动。用户重新移入/拖动跑马带或再次展开环时调用
- *     window.__liziMarqueeSeekCancel 立刻交还交互。
- */
+
+
 (() => {
   'use strict';
 
@@ -88,8 +21,8 @@
   const IMM_SEL = '#imm-strip';
   const DRAG_THRESHOLD = 8;        // 跑马带上：超过 8px 才展开
   const OVERLAY_THRESHOLD = 5;     // 环里再拖：5px（和原组件一致）
-  /* 2026-11-09：600 → 1000。用户反馈「刚松手环就收回，像被拽回去」；
-     留久一点，看清楚停在哪张，再自己决定点选还是等它收。 */
+  
+
   const HOLD_MS = 1000;            // 松手后环保持多久再收回
   const ENTER_MS = 560;            // 半径从 0.42R 展开到 R（只在非拖动路径使用）
   /* 拖动灵敏度：物理弧长 180/(πR) 是 1:1 跟手的，但 R≈780 时一张卡要拖

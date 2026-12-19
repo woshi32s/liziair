@@ -107,11 +107,8 @@ body.is-rotating .hall-plat__blur {
     pointer-events: auto;
   }
 
-  /* 控制面板（播放页右上角「控制」打开的那块）：竖屏把工具磁贴从「一行三等分」
-     改成单列整行（2026-11-14，用户要求「一整条竖下来排列」）。
-     354 宽的屏幕减去 8+8 边距、18+18 内边距只剩约 302，三等分每个约 97，
-     40 的图标座 + 12.5 的字根本放不下，「音效 / 均衡器」被省略号截成「音效 / …」。
-     改成整行后图标、主标签、副文案、队列计数 / 展开箭头都放得下。 */
+  
+
   #drawer .drawer__tiles {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -696,9 +693,8 @@ body.is-rotating .hall-plat__blur {
   #view-hall .hall-hero.is-hover .hall-hero__text {
     opacity: 1; transform: none; pointer-events: auto;
   }
-  /* 铺色态海报顶部那根拖动横条（app.js 动态插的 .hall-hero-grip）：
-     用户要求去掉。它不是海报里的内容，是唯一的拖拽热区，隐藏后海报不再可拖叠，
-     靠列表自然滚动。 */
+  
+
   #view-hall .hall-hero-grip { display: none !important; }
   #view-hall.is-plat-mode .hall-rail,
   #view-hall.is-plat-mode .hall-plat {

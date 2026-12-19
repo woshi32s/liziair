@@ -22,30 +22,8 @@
 import { ensureCss, esc, imgSrc } from './util.js';
 import * as collection from './collection.js';
 
-/* ------------------------------------------------------------------ *
- * 可调参数（都是实测值，改这里就行）
- *
- * FLOW —— 正面 Cover Flow（原来那版，一个数没动）
- *   gap   相邻封面中心的水平间距     fan   两侧张角上限
- *   pitch 整架俯仰（rotateX）        z0    中间那张朝观众推近多少（≠0：它要比两侧"近"）
- *   dz    每远离一格往后退多少       persp 舞台 perspective（数值小=透视更凶）
- *
- * REF —— 侧立 3D 架，照参考文件 3d_cd_cover_flow.html 抄下来的四个参数。
- *   参考里的基准是 **420px 封面**（--album-size:420px）。本轮用户要求"跟着窗口变化、
- *   占窗口一大半"，所以封面改成 **视口自适应**：clamp(360, min(vw*0.62, vh*0.78), 1400)
- *   （1440×900 → 702；1920×1080 → 842），间距 / 透视 / 立脊半厚继续按 size/420 等比换算
- *   （q = size/420），观感才和参考一致：
- *     size    420   换算基准（只用来做换算基准，不直接用）
- *     spacing 156   相邻「立脊」的水平间距（参考 customSpacing）
- *     fan     22    扇开角（参考 fanSpreadAngle，tanh 饱和到 ±22°）
- *     damp    0.85  tanh 的阻尼（参考里的 *0.85）
- *     pitch   0     整架俯仰（参考 shelfPitchAngle 默认值；滑杆范围 ±20 没搬）
- *     perspStage 2200 / perspBox 1800  舞台透视 + 每张卡自带的透视（参考原值）
- *   角度基线另外写死在 layoutSpine() 里：参考 defaultViewAngle=90 → rotateY 基线 -90°
- *   （-90° 正是「立脊正对镜头」那一面；中卡的立脊角因此归一后是 0°）。
- *   立脊上的小图：参考 .spine-badge（11px / 420 封面），本项目 = 脊宽的 ~72%，
- *   夹在 20~26px（见 pages.css .ma-item__sbadge）。
- * ------------------------------------------------------------------ */
+
+
 const MAX = 40;
 const FORM_KEY = 'lizi.myAlbums.form';
 const BG_KEY = 'lizi.myAlbums.bg';          /* 'ambient'（默认，跟当前专辑封面色）| 'plain'（纯纸白） */
@@ -1472,9 +1450,8 @@ function openItem(i) {
   }, 260);
 }
 
-/* 一句临时提示（只在"这个音源打不开专辑页"这种场景用）。
-   底部那行常驻提示语第二轮已整段删除（用户要求）；这里是一颗 3.2s 自动消失的小气泡，
-   绝对定位、不占布局，所以删掉常驻行之后舞台下面不会留空。 */
+
+
 function note(msg) {
   const h = S.el && S.el.querySelector('[data-note]');
   if (!h) return;

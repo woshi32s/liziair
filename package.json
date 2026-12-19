@@ -15,8 +15,7 @@
     "start": "electron .",
     "fetch:node24": "node scripts/ensure-node24.mjs",
     "predist": "node scripts/ensure-node24.mjs",
-    "dist": "electron-builder --win nsis --x64 --publish never",
-    "release": "node release.mjs"
+    "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "app.lizi.player",

@@ -253,9 +253,8 @@
     simple({ id: 'kugou', name: '酷狗', accent: '#2ca2f9', src: 'kugou' }),
     simple({ id: 'qishui', name: '汽水', accent: '#111111', src: 'qishui', uidLabel: '用户 ID' }),
     simple({ id: 'bodian', name: '波点', accent: '#7b61ff', src: 'bodian' }),
-    /* 酷我 / Spotify 已从产品里去掉（2026-11-09 用户要求，桌面和安卓都不再露出）：
-       一个只有粘贴 Cookie 的登录方式，一个要 OAuth 回调，两边都不适合这个版本。
-       边车服务还在，只是大厅和设置页不再挂它们的行。 */
+    
+
   ];
 
   /* 大厅读这个；验收脚本也直接改这里的 check/detail 造假数据（不改产品代码） */
