@@ -17,9 +17,25 @@ const { Worker } = require('node:worker_threads');
 
 const MODEL_FILENAME = 'UVR-MDX-NET-Inst_HQ_3.onnx';
 const MODEL_MIN_BYTES = 50 * 1024 * 1024; // ~63.6 MB
+const MODEL_RELEASE_BASE = (
+  process.env.LIZI_VOICE_MODEL_BASE
+  || 'https://github.com/woshi32s/liziair-models/releases/download/voiceswap-models'
+).replace(/\/+$/, '');
 const MODEL_SOURCES = [
   {
-    label: '国内镜像主线',
+    label: '国内加速 1',
+    url: `https://gh-proxy.com/${MODEL_RELEASE_BASE}/${MODEL_FILENAME}`,
+  },
+  {
+    label: '国内加速 2',
+    url: `https://gh-proxy.org/${MODEL_RELEASE_BASE}/${MODEL_FILENAME}`,
+  },
+  {
+    label: 'GitHub 直连',
+    url: `${MODEL_RELEASE_BASE}/${MODEL_FILENAME}`,
+  },
+  {
+    label: 'HF 镜像兜底',
     url: 'https://hf-mirror.com/seanghay/uvr_models/resolve/main/UVR-MDX-NET-Inst_HQ_3.onnx',
   },
   {
@@ -30,8 +46,8 @@ const MODEL_SOURCES = [
 
 const CHUNK_SAMPLES = 261120; // 1024 * (256 - 1), 44100Hz 下约 5.921 秒
 const IDLE_UNLOAD_MS = 5 * 60 * 1000;
-const DOWNLOAD_TIMEOUT_MS = 30000;
-const MAX_REDIRECTS = 6;
+const DOWNLOAD_TIMEOUT_MS = 45000;
+const MAX_REDIRECTS = 8;
 
 function downloadFileWithProgress(url, destTmp, onProgress, redirects = 0) {
   return new Promise((resolve, reject) => {

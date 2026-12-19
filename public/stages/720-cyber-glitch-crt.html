@@ -1,0 +1,2213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>720 · 信号撕裂 — Cyber Glitch CRT</title>
+<style>
+  @font-face{font-family:'SigHan';src:url('assets/508-han-black.woff2') format('woff2');font-weight:100 900;font-display:swap}
+  @font-face{font-family:'SigUB';src:url('assets/508-unbounded.woff2') format('woff2');font-weight:200 900;font-display:swap}
+  @font-face{font-family:'SigMono';src:url('assets/508-mono.woff2') format('woff2');font-weight:100 800;font-display:swap}
+
+  :root{
+    --sig-a:#FF00A8;
+    --sig-b:#00FFC6;
+    --sig-bg:#060109;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}
+  body{user-select:none;-webkit-user-select:none}
+
+  #gl,#fb{
+    position:fixed;inset:0;width:100%;height:100%;display:block;
+    background:var(--sig-bg);touch-action:none;outline:none;
+  }
+  #fb{display:none;z-index:1}
+
+  #hud{
+    position:fixed;inset:0;z-index:3;pointer-events:none;
+    font-family:'SigMono','JetBrains Mono',ui-monospace,Menlo,monospace;
+    color:var(--sig-a);opacity:.82;
+  }
+  .hud-tl{
+    position:absolute;left:max(16px,env(safe-area-inset-left));
+    top:max(14px,env(safe-area-inset-top));
+    font-size:11px;letter-spacing:.18em;white-space:nowrap;
+    text-shadow:0 0 10px var(--sig-a);
+  }
+  .hud-tr{
+    position:absolute;right:max(16px,env(safe-area-inset-right));
+    top:max(14px,env(safe-area-inset-top));
+    font-size:10px;letter-spacing:.16em;white-space:nowrap;
+    color:var(--sig-b);opacity:.72;text-shadow:0 0 10px var(--sig-b);
+  }
+  .hud-bl{
+    position:absolute;left:max(16px,env(safe-area-inset-left));
+    bottom:max(14px,env(safe-area-inset-bottom));
+    font-size:10px;letter-spacing:.14em;white-space:nowrap;
+    color:var(--sig-b);opacity:.48;
+  }
+  .hud-dot{color:var(--sig-b);animation:sigblink 1.5s steps(1,end) infinite}
+  @keyframes sigblink{
+    0%,52%{opacity:1}
+    53%,100%{opacity:.12}
+  }
+  @media (max-width:520px){
+    .hud-tl{font-size:9px;letter-spacing:.14em}
+    .hud-tr{font-size:8px}
+    .hud-bl{font-size:8px}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fb"></canvas>
+<div id="hud" aria-hidden="true">
+  <div class="hud-tl">CH·720 <span class="hud-dot">●</span> SIGNAL TEAR</div>
+  <div class="hud-tr" id="hud-line">SIG -- / --</div>
+  <div class="hud-bl" id="hud-time">00:00.00 · CYBER GLITCH CRT</div>
+</div>
+
+<script src="assets/508-three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+     0. 常量、工具与面板
+     ========================================================================= */
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function fin(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+  function lerp(a, b, p) { return a + (b - a) * p; }
+  function hash01(v) {
+    var s = Math.sin(v * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+  function easeInCubic(p) { p = clamp(p, 0, 1); return p * p * p; }
+  function easeOutCubic(p) { p = clamp(p, 0, 1); var q = 1 - p; return 1 - q * q * q; }
+  function switchOn(v) {
+    return !(v === false || v === 0 || v === '0' || v === 'false' || v === 'off' || v === null || v === void 0);
+  }
+
+  var DEFAULTS = {
+    glitch: 1.0,
+    palette: 'magenta',
+    scanlines: 58,
+    quality: 'auto',
+    shake: true
+  };
+
+  var CFG = {
+    glitch: DEFAULTS.glitch,
+    palette: DEFAULTS.palette,
+    scanlines: DEFAULTS.scanlines,
+    quality: DEFAULTS.quality,
+    shake: DEFAULTS.shake
+  };
+
+  /* 面板必须先于 ready 声明：宿主在 ready 回调里直接读 window.__stagePanel */
+  window.__stagePanel = {
+    title: '信号撕裂',
+    hint: '暗黑赛博故障歌词 PV：高对比霓虹品红与酸青绿，歌词像破碎显示屏悬浮在三维 Z 轴空间；节拍切点触发水平位移置换、RGB 通道错位、块状 Datamosh 拖拽与 CRT 扫描线闪烁，换句时摄像机高速穿过字面并爆发一次强故障。',
+    items: [
+      { key: 'glitch', label: '故障强度', type: 'range', min: 0, max: 2, step: 0.05, def: DEFAULTS.glitch },
+      { key: 'palette', label: '配色', type: 'select', def: DEFAULTS.palette, options: [
+        { v: 'magenta', t: '品红 × 酸绿（默认）' },
+        { v: 'amber', t: '琥珀单色' },
+        { v: 'cover', t: '封面取色' }
+      ] },
+      { key: 'scanlines', label: '扫描线', type: 'range', min: 0, max: 100, step: 1, def: DEFAULTS.scanlines },
+      { key: 'quality', label: '画质', type: 'segment', def: DEFAULTS.quality, options: [
+        { v: 'auto', t: '自动' },
+        { v: 'low', t: '低' },
+        { v: 'mid', t: '中' },
+        { v: 'high', t: '高' }
+      ] },
+      { key: 'shake', label: '抽搐微震', type: 'switch', def: DEFAULTS.shake }
+    ]
+  };
+
+  var TIERS = {
+    low:  { dpr: 2.0,  screenCap: 1.8e6, post: 0.5,  postCap: 0.50e6, block: 48, moshMax: 0.55, debris: 28, glow: 0.55 },
+    mid:  { dpr: 2.0,  screenCap: 3.0e6, post: 0.75, postCap: 1.50e6, block: 36, moshMax: 0.75, debris: 42, glow: 0.8 },
+    high: { dpr: 2.25, screenCap: 3.4e6, post: 1.0,  postCap: 3.40e6, block: 24, moshMax: 0.9,  debris: 56, glow: 1.0 }
+  };
+
+  var AUTO_Q = 'mid';
+
+  function computeAutoQuality() {
+    try {
+      var w = Math.max(2, window.innerWidth || 1280);
+      var h = Math.max(2, window.innerHeight || 720);
+      var minSide = Math.min(w, h);
+      var coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
+      if (coarse || minSide < 760) return 'low';
+      if (minSide < 1000) return 'mid';
+      return 'high';
+    } catch (_) { return 'mid'; }
+  }
+  function effectiveQuality() {
+    var q = CFG.quality;
+    if (!TIERS[q]) q = AUTO_Q;
+    return TIERS[q] ? q : 'high';
+  }
+  function tierCfg() { return TIERS[effectiveQuality()]; }
+
+  /* 字板纹理倍率：高画质横向给 1.5×，纵向画布本身已经够密，保持 1× 省显存 */
+  function texScale() {
+    var q = effectiveQuality();
+    if (q !== 'high') return 1;
+    return ORIENT.portrait ? 1 : 1.5;
+  }
+
+  /* 后处理缓冲相对绘制缓冲的比例与实际绘制 DPR，用于把方块尺寸换算成屏幕像素 */
+  var POST_SCALE = 0.75;
+  var PR_RENDER = 1;
+  var BW = 0, BH = 0;
+
+  /* =========================================================================
+     1. 宿主协议状态
+     ========================================================================= */
+
+  var S = { lines: [], idx: -1, t: 0, playing: true, duration: 0, frames: 0, js: 0, err: '' };
+  var HOST = { hasInit: false, demo: true };
+  var SONG = { id: '', name: '', album: '', artists: '', cover: '' };
+  var ACCENT = [255, 0, 168];
+  var COVER_RGB = null;
+  var COVER_TRIED = '';
+  var LIVE = { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0, playing: true };
+  var LIVE_T = { level: 0, bass: 0, mid: 0, treble: 0 };
+  var LIVE_S = { level: 0, bass: 0, mid: 0, treble: 0 };
+
+  var RM = false;
+  try { RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+
+  var readySent = false;
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+  }
+
+  var lastErrPost = -1;
+  function errOnce(e) {
+    var msg = String((e && e.message) || e || 'unknown error');
+    S.err = msg;
+    try { console.error(e); } catch (_) {}
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (now - lastErrPost > 1000) {
+      lastErrPost = now;
+      try { parent.postMessage({ __c100: 1, type: 'error', payload: { message: msg } }, '*'); } catch (_) {}
+    }
+  }
+
+  /* 逐字时间：与宿主规范一致 */
+  function charTimes(text, t, dur, cs){
+    var arr = Array.from(text || ""), n = arr.length, out = [];
+    var d = dur > 0 ? dur : 3.4;
+    var rel = false;
+    if (Array.isArray(cs) && cs.length){
+      var first = cs[0];
+      if (first && isFinite(Number(first.t))) rel = Number(first.t) < t - 0.08;
+    }
+    for (var i = 0; i < n; i++){
+      var ct = null;
+      if (Array.isArray(cs) && cs.length){
+        var j = (cs.length === n) ? i : Math.min(cs.length - 1, Math.floor(i * cs.length / Math.max(1, n)));
+        var rec = cs[j];
+        if (rec && isFinite(Number(rec.t))) ct = rel ? t + Number(rec.t) : Number(rec.t);
+      }
+      if (ct == null || !isFinite(ct)) ct = t + d * 0.9 * i / Math.max(1, n);
+      out.push(ct);
+    }
+    return out;
+  }
+
+  function normLines(arr) {
+    var out = [];
+    if (!Array.isArray(arr)) return out;
+    for (var i = 0; i < arr.length; i++) {
+      var l = arr[i];
+      if (!l || typeof l !== 'object') continue;
+      var txt = (l.text == null) ? '' : String(l.text);
+      if (!txt.length) continue;
+      var t = fin(l.t, 0);
+      var dur = Math.max(0, fin(l.dur, 0));
+      var cs = Array.isArray(l.chars) ? l.chars : null;
+      out.push({
+        t: t,
+        dur: dur,
+        text: txt,
+        chars: Array.from(txt),
+        times: charTimes(txt, t, dur, cs)
+      });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    if (out.length > 1200) out.length = 1200;
+    return out;
+  }
+
+  function idxAt(t) {
+    var a = S.lines;
+    if (!a.length) return -1;
+    var lo = 0, hi = a.length - 1, best = 0;
+    while (lo <= hi) {
+      var m = (lo + hi) >> 1;
+      if (a[m].t <= t + 0.02) { best = m; lo = m + 1; }
+      else hi = m - 1;
+    }
+    return best;
+  }
+
+  function charIndexFor(line, t) {
+    if (!line || !line.times || !line.times.length) return -1;
+    var idx = -1;
+    for (var i = 0; i < line.times.length; i++) {
+      if (line.times[i] <= t + 0.02) idx = i;
+      else break;
+    }
+    return idx;
+  }
+
+  /* 演示句：无 init 或 init 没有歌词时使用 */
+  var DEMO_TEXT = [
+    '信号正在被劫持',
+    '霓虹在扫描线里呼吸',
+    '你的声音穿过故障噪点',
+    '频率被撕开一道裂缝',
+    '我在失真的另一端等你',
+    '画面停在这一秒',
+    'CYBER GLITCH CRT · 720'
+  ];
+  var DEMO = { time: 0, clock: 0, beat: 0 };
+
+  function buildDemoLines() {
+    var out = [];
+    var cursor = 0;
+    for (var i = 0; i < DEMO_TEXT.length; i++) {
+      var dur = 3.4;
+      out.push({
+        t: cursor,
+        dur: dur,
+        text: DEMO_TEXT[i],
+        times: charTimes(DEMO_TEXT[i], cursor, dur, null)
+      });
+      cursor += dur + 0.38;
+    }
+    return out;
+  }
+  function demoEnd() {
+    var last = S.lines[S.lines.length - 1];
+    return last ? (last.t + last.dur + 2.0) : 8;
+  }
+  function isPlaying() {
+    if (HOST.demo) return HOST.hasInit ? S.playing : true;
+    return S.playing;
+  }
+  function lyricTime() { return HOST.demo ? DEMO.time : S.t; }
+
+  /* =========================================================================
+     2. 配色
+     ========================================================================= */
+
+  var PALVER = 0;
+  var PAL = {
+    main: '#FF00A8', alt: '#00FFC6', bg: '#060109',
+    gridA: '#2E0624', gridB: '#04312C',
+    rimA: '#FF00A8', rimB: '#00FFC6',
+    ver: 0
+  };
+
+  function hexToRgb(hex) {
+    var h = String(hex || '#000000').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (!isFinite(n)) return [0, 0, 0];
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgba(hex, a) {
+    var c = hexToRgb(hex);
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    var h = 0, s = 0, l = (mx + mn) / 2;
+    if (mx !== mn) {
+      var d = mx - mn;
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+  function hue2rgb(p, q, t) {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  }
+  function hslToHex(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    s = clamp(s, 0, 1);
+    l = clamp(l, 0, 1);
+    var r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      var p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1 / 3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1 / 3);
+    }
+    function to2(v) { var x = Math.round(clamp(v, 0, 1) * 255).toString(16); return x.length < 2 ? '0' + x : x; }
+    return '#' + to2(r) + to2(g) + to2(b);
+  }
+
+  function buildPalette() {
+    var main, alt, bg, gridA, gridB;
+    if (CFG.palette === 'amber') {
+      main = '#FFA71E';
+      alt = '#FFE3A8';
+      bg = '#0A0602';
+      gridA = '#3A1E03';
+      gridB = '#5A3406';
+    } else if (CFG.palette === 'cover') {
+      var base = COVER_RGB || ACCENT || [255, 0, 168];
+      var hsl = rgbToHsl(base[0], base[1], base[2]);
+      var h = hsl[0];
+      var s = hsl[1];
+      if (s < 0.12) h = 0.90;
+      s = clamp(s * 0.9 + 0.28, 0.46, 1);
+      main = hslToHex(h, s, 0.60);
+      alt = hslToHex(h + 0.46, clamp(s * 0.82 + 0.18, 0.42, 1), 0.66);
+      bg = hslToHex(h, 0.52, 0.028);
+      gridA = hslToHex(h, 0.68, 0.12);
+      gridB = hslToHex(h + 0.46, 0.68, 0.12);
+    } else {
+      main = '#FF00A8';
+      alt = '#00FFC6';
+      bg = '#060109';
+      gridA = '#2E0624';
+      gridB = '#04312C';
+    }
+    PALVER++;
+    PAL = {
+      main: main, alt: alt, bg: bg,
+      gridA: gridA, gridB: gridB,
+      rimA: main, rimB: alt,
+      ver: PALVER
+    };
+    try {
+      var root = document.documentElement.style;
+      root.setProperty('--sig-a', main);
+      root.setProperty('--sig-b', alt);
+      root.setProperty('--sig-bg', bg);
+      document.body.style.background = bg;
+    } catch (_) {}
+    if (renderer && scene && scene.background) {
+      try {
+        scene.background.set(bg);
+        scene.fog.color.set(bg);
+        renderer.setClearColor(bg, 1);
+        if (gridLineA) gridLineA.material.color.set(gridA);
+        if (gridLineB) gridLineB.material.color.set(gridB);
+        if (haloA) haloA.material.color.set(main);
+        if (haloB) haloB.material.color.set(alt);
+        if (debrisA) debrisA.pts.material.color.set(main);
+        if (debrisB) debrisB.pts.material.color.set(alt);
+      } catch (_) {}
+    }
+  }
+
+  function applyPalette() { buildPalette(); }
+
+  function sampleCover(url) {
+    if (!url || typeof url !== 'string') return;
+    if (url === COVER_TRIED) return;
+    COVER_TRIED = url;
+    try {
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        try {
+          var c = document.createElement('canvas');
+          c.width = 28; c.height = 28;
+          var g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0, 28, 28);
+          var d = g.getImageData(0, 0, 28, 28).data;
+          var best = null, bestScore = -1;
+          for (var i = 0; i < d.length; i += 16) {
+            var r = d[i], gg = d[i + 1], b = d[i + 2], a = d[i + 3];
+            if (a < 40) continue;
+            var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+            if (mx < 26) continue;
+            var sat = (mx - mn) / mx;
+            var score = sat * 1.8 + mx / 255;
+            if (score > bestScore) { bestScore = score; best = [r, gg, b]; }
+          }
+          if (best) {
+            COVER_RGB = best;
+            if (CFG.palette === 'cover') applyPalette();
+          }
+        } catch (_) {}
+      };
+      img.onerror = function () {};
+      img.src = url;
+    } catch (_) {}
+  }
+
+  /* =========================================================================
+     3. 画质与朝向
+     ========================================================================= */
+
+  var ORIENT = {
+    kind: 'land',
+    portrait: false,
+    cw: 1024, ch: 256,
+    bw: 8.6, bh: 2.15,
+    spacing: 9.6,
+    fov: 46,
+    maxRows: 2,
+    aspect: 16 / 9
+  };
+
+  function updateOrient() {
+    var w = Math.max(2, window.innerWidth || 1280);
+    var h = Math.max(2, window.innerHeight || 720);
+    var portrait = h > w * 1.05;
+    var kind = portrait ? 'port' : 'land';
+    var changed = kind !== ORIENT.kind;
+    ORIENT.kind = kind;
+    ORIENT.portrait = portrait;
+    ORIENT.aspect = w / h;
+    if (portrait) {
+      ORIENT.cw = 768; ORIENT.ch = 1024;
+      ORIENT.bw = 5.6; ORIENT.bh = 5.6 * 1024 / 768;
+      ORIENT.fov = 58;
+      ORIENT.maxRows = 3;
+    } else {
+      ORIENT.cw = 1024; ORIENT.ch = 256;
+      ORIENT.bw = 8.6; ORIENT.bh = 2.15;
+      ORIENT.fov = 46;
+      ORIENT.maxRows = 2;
+    }
+    /* 层间距必须略大于「相机到当前字板」的距离：
+       换句时相机沿 Z 冲过新旧两块字面，才叫真的穿字；已唱过的字板自动落到镜头背后。
+       1.18 的余量保证冲刺末段一定会越过字面而不是停在它前面。 */
+    var tanH = Math.tan(ORIENT.fov * Math.PI / 360);
+    var baseEst = (ORIENT.bw / 0.86) / (2 * tanH * Math.max(0.32, ORIENT.aspect));
+    ORIENT.spacing = Math.max(4.2, Math.max(baseEst, 3.8) * 1.18);
+    try { AUTO_Q = computeAutoQuality(); } catch (_) {}
+    if (changed && boards.length) {
+      for (var i = 0; i < boards.length; i++) {
+        boards[i].drawKey = '';
+        boards[i].layoutKey = '';
+      }
+    }
+  }
+
+  function fitDistance() {
+    var aspect = Math.max(0.32, camera ? camera.aspect : ORIENT.aspect);
+    var d = (ORIENT.bw / 0.86) / (2 * Math.tan(ORIENT.fov * Math.PI / 360) * aspect);
+    return clamp(d, 3.8, 24);
+  }
+
+  /* =========================================================================
+     4. 字板画布排版
+     ========================================================================= */
+
+  var FONTVER = 0;
+
+  function isLatinChar(ch) {
+    return /[0-9A-Za-z]/.test(ch) || /[À-ɏ]/.test(ch);
+  }
+  function fontFor(ch, size) {
+    if (isLatinChar(ch)) return '800 ' + size + 'px SigUB, "Arial Black", sans-serif';
+    return '900 ' + size + 'px SigHan, "Microsoft YaHei", "PingFang SC", sans-serif';
+  }
+  function charWidth(ctx, ch, size) {
+    if (ch === ' ' || ch === '　') return size * 0.32;
+    ctx.font = fontFor(ch, size);
+    return ctx.measureText(ch).width;
+  }
+  function groupWidth(ctx, chars, size) {
+    var w = 0;
+    for (var i = 0; i < chars.length; i++) w += charWidth(ctx, chars[i], size);
+    if (chars.length > 1) w += size * 0.055 * (chars.length - 1);
+    return w;
+  }
+
+  function buildLayout(text, ctx, o) {
+    var chars = Array.from(text || ' ');
+    if (!chars.length) chars = [' '];
+    var n = chars.length;
+    var maxW = o.cw - (o.portrait ? 104 : 124);
+    var maxH = o.ch - (o.portrait ? 134 : 112);
+    var best = null;
+
+    for (var rows = 1; rows <= o.maxRows; rows++) {
+      var groups = [];
+      var per = Math.ceil(n / rows);
+      for (var r = 0; r < rows; r++) {
+        var g = chars.slice(r * per, (r + 1) * per);
+        if (g.length) groups.push(g);
+      }
+      if (!groups.length) continue;
+      var maxRW = 0;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var gw = groupWidth(ctx, groups[gi], 100);
+        if (gw > maxRW) maxRW = gw;
+      }
+      var fs = 170;
+      if (maxRW > 0) fs = Math.min(fs, 100 * maxW / maxRW);
+      var hLim = maxH / (1 + 1.30 * (groups.length - 1));
+      if (hLim < fs) fs = hLim;
+      fs = Math.max(12, fs);
+      if (!best || fs > best.fs) {
+        best = { rows: groups.length, groups: groups, fs: fs };
+      }
+    }
+    if (!best) best = { rows: 1, groups: [chars], fs: 20 };
+
+    var fs2 = best.fs;
+    var track = fs2 * 0.055;
+    var totalH = fs2 + (best.rows - 1) * fs2 * 1.30;
+    var cy = o.ch / 2 + (o.portrait ? 8 : 12);
+    var outRows = [];
+    var cellIndex = 0;
+
+    for (var rr = 0; rr < best.rows; rr++) {
+      var grp = best.groups[rr];
+      var widths = [];
+      var sum = 0;
+      for (var ci = 0; ci < grp.length; ci++) {
+        var cw = charWidth(ctx, grp[ci], fs2);
+        widths.push(cw);
+        sum += cw;
+      }
+      sum += track * Math.max(0, grp.length - 1);
+      var x = (o.cw - sum) / 2;
+      var y = cy - totalH / 2 + fs2 / 2 + rr * fs2 * 1.30;
+      var cells = [];
+      for (var cj = 0; cj < grp.length; cj++) {
+        cells.push({ ch: grp[cj], x: x, y: y, w: widths[cj], i: cellIndex++ });
+        x += widths[cj] + track;
+      }
+      outRows.push(cells);
+    }
+    return { fs: fs2, rows: outRows, maxW: maxW, maxH: maxH };
+  }
+
+  function paintCorners(ctx, x, y, w, h, len, lw) {
+    function seg(x1, y1, x2, y2) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = rgba(PAL.rimA, 0.9);
+    seg(x, y + len, x, y); seg(x, y, x + len, y);
+    seg(x, y + h - len, x, y + h); seg(x, y + h, x + len, y + h);
+    ctx.strokeStyle = rgba(PAL.rimB, 0.9);
+    seg(x + w - len, y, x + w, y); seg(x + w, y, x + w, y + len);
+    seg(x + w - len, y + h, x + w, y + h); seg(x + w, y + h - len, x + w, y + h);
+  }
+
+  function paintBoard(ctx, cw, ch, layout, line, lineIdx, active, charIdx) {
+    ctx.clearRect(0, 0, cw, ch);
+
+    var pad = Math.max(8, cw * 0.011);
+    var radius = Math.min(22, cw * 0.02);
+
+    /* 碎屏面板：半透明底 + 品红/青绿渐变描边 */
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(pad, pad, cw - pad * 2, ch - pad * 2, radius);
+    } else {
+      ctx.rect(pad, pad, cw - pad * 2, ch - pad * 2);
+    }
+    ctx.fillStyle = active ? 'rgba(4,0,9,0.46)' : 'rgba(4,0,9,0.38)';
+    ctx.fill();
+    var grad = ctx.createLinearGradient(0, 0, cw, 0);
+    grad.addColorStop(0, PAL.rimA);
+    grad.addColorStop(0.52, 'rgba(255,255,255,0.22)');
+    grad.addColorStop(1, PAL.rimB);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(1.2, cw * 0.0016);
+    ctx.stroke();
+
+    paintCorners(ctx, pad + 3, pad + 3, cw - pad * 2 - 6, ch - pad * 2 - 6,
+      Math.max(12, cw * 0.022), Math.max(1.6, cw * 0.0026));
+
+    /* 面板内低频扫描线 */
+    ctx.save();
+    ctx.globalAlpha = active ? 0.07 : 0.05;
+    ctx.fillStyle = PAL.rimB;
+    var scanStep = Math.max(5, Math.round(ch / 46));
+    for (var sy = pad + 6; sy < ch - pad; sy += scanStep) {
+      ctx.fillRect(pad + 6, sy, cw - pad * 2 - 12, 1);
+    }
+    ctx.restore();
+
+    /* 角标文字 */
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '500 ' + Math.round(ch * 0.055) + 'px SigMono, monospace';
+    ctx.fillStyle = rgba(PAL.rimA, active ? 0.62 : 0.34);
+    ctx.fillText('SIG·720', pad + 14, pad + ch * 0.062 + 10);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = rgba(PAL.rimB, active ? 0.55 : 0.3);
+    var num = String(lineIdx + 1);
+    while (num.length < 2) num = '0' + num;
+    var tot = String(S.lines.length);
+    while (tot.length < 2) tot = '0' + tot;
+    ctx.fillText(num + '/' + tot, cw - pad - 14, pad + ch * 0.062 + 10);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    var fs = layout.fs;
+    var edge = Math.max(0.8, fs * 0.012);
+
+    for (var ri = 0; ri < layout.rows.length; ri++) {
+      var cells = layout.rows[ri];
+      for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        var ch2 = cell.ch;
+        if (ch2 === ' ') continue;
+        ctx.font = fontFor(ch2, fs);
+
+        var color, glow, alpha;
+        if (!active) {
+          color = PAL.main; glow = PAL.main; alpha = 0.92;
+        } else if (cell.i < charIdx) {
+          color = PAL.alt; glow = PAL.alt; alpha = 1;
+        } else if (cell.i === charIdx) {
+          color = '#FFFFFF'; glow = PAL.alt; alpha = 1;
+        } else {
+          color = PAL.main; glow = PAL.main; alpha = 0.58;
+        }
+
+        /* 品红/青绿双色边缘光：笔画两侧各偏半格 */
+        ctx.globalAlpha = (active ? 0.34 : 0.16) * (cell.i === charIdx && active ? 1.5 : 1);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = PAL.rimA;
+        ctx.fillText(ch2, cell.x + edge * 0.5, cell.y);
+        ctx.fillStyle = PAL.rimB;
+        ctx.fillText(ch2, cell.x - edge * 0.5, cell.y);
+
+        ctx.globalAlpha = alpha;
+        /* 非当前句不做 shadowBlur：远景字板本来就暗，省掉移动端最贵的一项 */
+        if (active) {
+          ctx.shadowColor = glow;
+          ctx.shadowBlur = fs * (cell.i === charIdx ? 0.34 : 0.20);
+        } else {
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+        }
+        ctx.fillStyle = color;
+        ctx.fillText(ch2, cell.x, cell.y);
+      }
+    }
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = 'transparent';
+  }
+
+  /* =========================================================================
+     5. Three.js 场景
+     ========================================================================= */
+
+  var renderer = null, scene = null, camera = null;
+  var boards = [];
+  var unitPlane = null;
+  var gridLineA = null, gridLineB = null;
+  var debrisA = null, debrisB = null;
+  var haloGroup = null, haloA = null, haloB = null;
+  var glowTex = null, shardTex = null;
+  var fsScene = null, fsMesh = null, fsCam = null;
+  var postMat = null, copyMat = null;
+  var sceneRT = null, postA = null, postB = null;
+  var prevRT = null, curRT = null;
+  var RTW = 2, RTH = 2;
+  var glLost = false;
+  var fallbackMode = false;
+  var fb = null, fbctx = null, FDPR = 1;
+
+  var cur = -1;
+  var trans = null;
+  var TRANS_CUT = 0.30;
+  var TRANS_DUR = 0.62;
+  var PRE_ROLL = 0.30;
+
+  var fx = {
+    mosh: 0, rgb: 0, disp: 0, cutFlash: 0, beatGlow: 0,
+    invertFrames: 0, twitchFrames: 0, twitchAmp: 0,
+    prevWarm: 0
+  };
+  var lastInvertAt = -100;
+  var visTime = 0;
+  var uScroll = 0;
+  var lastCamZ = 0;
+  var peekX = 0, peekY = 0;   /* 单位：屏幕 CSS 像素，post uniform 里再换算 */
+
+  var FS_VS = [
+    'varying vec2 vUv;',
+    'void main(){',
+    '  vUv = uv;',
+    '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
+  var POST_FS = [
+    'precision highp float;',
+    'varying vec2 vUv;',
+    'uniform sampler2D uScene;',
+    'uniform sampler2D uPrev;',
+    'uniform vec2 uRes;',
+    'uniform vec2 uPeek;',
+    'uniform float uTime;',
+    'uniform float uBlock;',
+    'uniform float uMosh;',
+    'uniform float uMoshShift;',
+    'uniform float uShift;',
+    'uniform float uSplit;',
+    'uniform float uScan;',
+    'uniform float uScanPitch;',
+    'uniform float uScroll;',
+    'uniform float uBarrel;',
+    'uniform float uVig;',
+    'uniform float uFlicker;',
+    'uniform float uInvert;',
+    'uniform float uNoise;',
+    'uniform float uRows;',
+    '',
+    'float hash21(vec2 p){',
+    '  p = fract(p * vec2(123.34, 345.45));',
+    '  p += dot(p, p + 34.345);',
+    '  return fract(p.x * p.y);',
+    '}',
+    '',
+    'void main(){',
+    '  vec2 uv = vUv;',
+    '  vec2 cc = uv * 2.0 - 1.0;',
+    '  float r2 = dot(cc, cc);',
+    '  float px = 1.0 / max(1.0, uRes.x);',
+    '',
+    '  // (5a) 桶形畸变：先弯 UV，后面所有效果都贴在弯过的显像管表面上',
+    '  vec2 uvb = uv - cc * r2 * uBarrel;',
+    '  uvb = clamp(uvb, vec2(0.002), vec2(0.998));',
+    '',
+    '  // ① 块状 datamosh：按方块从 RT_Prev 取偏移内容（模拟 P 帧损坏的拖拽）',
+    '  vec2 cell = floor(gl_FragCoord.xy / max(2.0, uBlock));',
+    '  float h = hash21(cell + floor(uTime * 18.0));',
+    '  float sel = step(1.0 - uMosh, h);',
+    '  vec2 boff = (vec2(hash21(cell + 5.3), hash21(cell + 9.1)) - 0.5) * uMoshShift * px + uPeek * px;',
+    '  vec3 prev = texture2D(uPrev, clamp(uvb + boff, vec2(0.002), vec2(0.998))).rgb;',
+    '',
+    '  // ② 水平位移置换：按扫描行噪声整体错位，偶发整行撕开',
+    '  float row = floor(uvb.y * uRows);',
+    '  float n1 = hash21(vec2(row, floor(uTime * 24.0)));',
+    '  float n2 = hash21(vec2(row + 17.0, floor(uTime * 24.0) + 3.0));',
+    '  float dl = (n1 - 0.5) * 2.0 * uShift * px;',
+    '  dl += step(0.88, n2) * (hash21(vec2(row, floor(uTime * 7.0))) - 0.5) * uShift * 7.0 * px;',
+    '  vec2 uvh = vec2(clamp(uvb.x + dl, 0.002, 0.998), uvb.y);',
+    '',
+    '  // ③ RGB 三通道横向错位',
+    '  float sp = uSplit * px;',
+    '  vec3 col;',
+    '  col.r = texture2D(uScene, uvh + vec2(sp, 0.0)).r;',
+    '  col.g = texture2D(uScene, uvh).g;',
+    '  col.b = texture2D(uScene, uvh - vec2(sp, 0.0)).b;',
+    '',
+    '  // ① 合流：被选中的方块用上一帧内容覆盖（增益 < 1，不会逐帧累积到全白）',
+    '  float bj = 0.74 + 0.20 * hash21(cell + 3.7);',
+    '  col = mix(col, prev * bj, sel * uMosh * (0.72 + 0.28 * h));',
+    '',
+    '  // 信号噪点',
+    '  float gn = hash21(gl_FragCoord.xy + vec2(uTime * 37.0, uTime * 11.0));',
+    '  col += (gn - 0.5) * uNoise;',
+    '',
+    '  // ④ 扫描线：暗线周期 3 CSS px；滚动量以相位传入，循环无跳变',
+    '  float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 6.2831853 / max(1.0, uScanPitch) + uScroll);',
+    '  scan = 0.35 + 0.65 * scan;',
+    '  col *= mix(vec3(1.0), vec3(scan), uScan);',
+    '',
+    '  // ⑤ 显像管圆角遮罩 + 暗角',
+    '  float boxD = max(abs(cc.x) * 0.94, abs(cc.y));',
+    '  float edge = 1.0 - smoothstep(0.972, 0.998, boxD);',
+    '  float vig = 1.0 - smoothstep(0.52, 1.62, length(cc)) * 0.72;',
+    '  col *= edge * mix(1.0, vig, uVig);',
+    '',
+    '  // ⑥ 磷光微闪 + 重拍时的 1–2 帧反色',
+    '  col *= 1.0 + uFlicker * (hash21(vec2(floor(uTime * 60.0), 5.0)) - 0.5) * 2.0;',
+    '  col = mix(col, vec3(1.0) - col, uInvert);',
+    '',
+    '  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);',
+    '}'
+  ].join('\n');
+
+  var COPY_FS = [
+    'precision highp float;',
+    'varying vec2 vUv;',
+    'uniform sampler2D uTex;',
+    'void main(){',
+    '  vec3 c = texture2D(uTex, vUv).rgb;',
+    '  /* 只做 0.25% 的逐帧衰减：datamosh 拖尾会自然褪掉，但不会把画面推白或压黑 */',
+    '  gl_FragColor = vec4(c * 0.9975, 1.0);',
+    '}'
+  ].join('\n');
+
+  function makeGlowTexture() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(64, 64, 2, 64, 64, 63);
+    grd.addColorStop(0, 'rgba(255,255,255,0.92)');
+    grd.addColorStop(0.34, 'rgba(255,255,255,0.34)');
+    grd.addColorStop(0.72, 'rgba(255,255,255,0.08)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(c);
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    return t;
+  }
+
+  function makeShardTexture() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 64;
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, 64, 64);
+    g.fillStyle = 'rgba(255,255,255,0.95)';
+    g.beginPath();
+    g.moveTo(10, 26);
+    g.lineTo(27, 7);
+    g.lineTo(50, 12);
+    g.lineTo(57, 35);
+    g.lineTo(40, 58);
+    g.lineTo(18, 48);
+    g.closePath();
+    g.fill();
+    var t = new THREE.CanvasTexture(c);
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    return t;
+  }
+
+  function makeRT(w, h, withDepth) {
+    var rt = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      depthBuffer: !!withDepth,
+      stencilBuffer: false
+    });
+    rt.texture.generateMipmaps = false;
+    rt.texture.colorSpace = THREE.NoColorSpace;
+    return rt;
+  }
+  function disposeRT(rt) { if (rt) { try { rt.dispose(); } catch (_) {} } }
+
+  function rebuildRT(sceneW, sceneH, postW, postH) {
+    disposeRT(sceneRT); disposeRT(postA); disposeRT(postB);
+    /* 三维场景（即字面）按全绘制分辨率离屏；只有故障后处理链降分辨率 */
+    sceneRT = makeRT(sceneW, sceneH, true);
+    postA = makeRT(postW, postH, false);
+    postB = makeRT(postW, postH, false);
+    prevRT = postA;
+    curRT = postB;
+    fx.prevWarm = 0;
+    RTW = postW; RTH = postH;
+    if (postMat) postMat.uniforms.uRes.value.set(postW, postH);
+  }
+
+  function initThree() {
+    if (THREE && THREE.ColorManagement) THREE.ColorManagement.enabled = false;
+
+    var canvas = document.getElementById('gl');
+    renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: false,
+      alpha: false,
+      stencil: false,
+      depth: true,
+      powerPreference: 'high-performance'
+    });
+    if (THREE.LinearSRGBColorSpace) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x060109, 1);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060109);
+    scene.fog = new THREE.FogExp2(0x060109, 0.024);
+
+    camera = new THREE.PerspectiveCamera(ORIENT.fov, 16 / 9, 0.08, 240);
+    camera.rotation.order = 'YXZ';
+
+    unitPlane = new THREE.PlaneGeometry(1, 1);
+
+    /* 背景网格：地面（青绿）与顶棚（品红） */
+    var posA = [], posB = [];
+    var X = 22, Z0 = -98, Z1 = 12, STEP = 8, Y0 = -4.6, Y1 = 5.4;
+    for (var x = -X; x <= X; x += STEP) {
+      posA.push(x, Y0, Z0, x, Y0, Z1);
+      posB.push(x, Y1, Z0, x, Y1, Z1);
+    }
+    for (var z = Z0; z <= Z1; z += STEP) {
+      posA.push(-X, Y0, z, X, Y0, z);
+      posB.push(-X, Y1, z, X, Y1, z);
+      if (z % 16 === 0) {
+        posB.push(-X, Y1, z, -X, Y0, z);
+        posB.push(X, Y1, z, X, Y0, z);
+      }
+    }
+    function makeLines(pos, color, opacity, order) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      var mat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(color),
+        transparent: true,
+        opacity: opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: true
+      });
+      var l = new THREE.LineSegments(geo, mat);
+      l.frustumCulled = false;
+      l.renderOrder = order;
+      scene.add(l);
+      return l;
+    }
+    gridLineA = makeLines(posA, PAL.gridB, 0.5, 0);
+    gridLineB = makeLines(posB, PAL.gridA, 0.42, 0);
+
+    /* 碎屏碎片：两簇发光点，跟随相机 z，缓慢迎面漂移 */
+    shardTex = makeShardTexture();
+    function makeDebris(color, size) {
+      var cnt = 28;
+      var pos = new Float32Array(cnt * 3);
+      var spd = new Float32Array(cnt);
+      for (var i = 0; i < cnt; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 30;
+        pos[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        pos[i * 3 + 2] = -64 + Math.random() * 50;
+        spd[i] = 0.35 + Math.random() * 2.0;
+      }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      var mat = new THREE.PointsMaterial({
+        map: shardTex,
+        color: new THREE.Color(color),
+        size: size,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true,
+        alphaTest: 0.02,
+        fog: true
+      });
+      var pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      pts.renderOrder = 1;
+      scene.add(pts);
+      return { pts: pts, geo: geo, pos: pos, spd: spd };
+    }
+    debrisA = makeDebris(PAL.rimA, 0.55);
+    debrisB = makeDebris(PAL.rimB, 0.85);
+
+    /* 当前句的双色背光 */
+    glowTex = makeGlowTexture();
+    haloGroup = new THREE.Group();
+    haloGroup.renderOrder = 2;
+    scene.add(haloGroup);
+    var haloGeo = new THREE.PlaneGeometry(1, 1);
+    haloA = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({
+      map: glowTex, color: new THREE.Color(PAL.rimA), transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
+    }));
+    haloB = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({
+      map: glowTex, color: new THREE.Color(PAL.rimB), transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
+    }));
+    haloA.frustumCulled = false; haloB.frustumCulled = false;
+    haloA.renderOrder = 2; haloB.renderOrder = 2;
+    haloGroup.add(haloA); haloGroup.add(haloB);
+
+    /* 字板池：7 块沿 Z 排开，实际启用数量由 syncBoards 按档位决定 */
+    var boardCount = 7;
+    for (var bi = 0; bi < boardCount; bi++) {
+      var mat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: true
+      });
+      var mesh = new THREE.Mesh(unitPlane, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      boards.push({
+        mesh: mesh, mat: mat, idx: -1,
+        canvas: null, ctx: null, tex: null, ts: 1,
+        layout: null, layoutKey: '', drawKey: '', charIdx: -9,
+        px: 0, py: 0, pz: 0, pry: 0, prz: 0, psc: 1, lastOff: 99
+      });
+    }
+
+    /* 全屏后处理 */
+    postMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uScene: { value: null },
+        uPrev: { value: null },
+        uRes: { value: new THREE.Vector2(2, 2) },
+        uPeek: { value: new THREE.Vector2(0, 0) },
+        uTime: { value: 0 },
+        uBlock: { value: 36 },
+        uMosh: { value: 0 },
+        uMoshShift: { value: 0.006 },
+        uShift: { value: 0.002 },
+        uSplit: { value: 1 },
+        uScan: { value: 0.5 },
+        uScanPitch: { value: 3 },
+        uScroll: { value: 0 },
+        uBarrel: { value: 0.03 },
+        uVig: { value: 0.5 },
+        uFlicker: { value: 0.02 },
+        uInvert: { value: 0 },
+        uNoise: { value: 0.01 },
+        uRows: { value: 160 }
+      },
+      vertexShader: FS_VS,
+      fragmentShader: POST_FS,
+      depthTest: false,
+      depthWrite: false
+    });
+    copyMat = new THREE.ShaderMaterial({
+      uniforms: { uTex: { value: null } },
+      vertexShader: FS_VS,
+      fragmentShader: COPY_FS,
+      depthTest: false,
+      depthWrite: false
+    });
+    fsScene = new THREE.Scene();
+    fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    fsMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
+    fsMesh.frustumCulled = false;
+    fsScene.add(fsMesh);
+
+    var canvasEl = renderer.domElement;
+    canvasEl.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      glLost = true;
+      /* 上下文丢了就别让画面定死在最后一帧：切 2D 兜底，歌词继续走 */
+      try { initFallback(); } catch (_) {}
+    }, false);
+    canvasEl.addEventListener('webglcontextrestored', function () {
+      glLost = false;
+    }, false);
+    window.addEventListener('resize', onResize);
+  }
+
+  function applyRenderSize() {
+    if (!renderer || !camera) return;
+    var w = Math.max(2, window.innerWidth || 1280);
+    var h = Math.max(2, window.innerHeight || 720);
+    var q = tierCfg();
+    var pr = Math.min(window.devicePixelRatio || 1, q.dpr);
+    if (w * h * pr * pr > q.screenCap) pr = Math.sqrt(q.screenCap / (w * h));
+    pr = Math.max(0.55, pr);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(w, h, false);
+    PR_RENDER = pr;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+
+    var db = new THREE.Vector2();
+    renderer.getDrawingBufferSize(db);
+    var sw = Math.max(128, Math.round(db.x));
+    var sh = Math.max(128, Math.round(db.y));
+    var pw = Math.max(80, Math.round(db.x * q.post));
+    var ph = Math.max(80, Math.round(db.y * q.post));
+    if (pw * ph > q.postCap) {
+      var s = Math.sqrt(q.postCap / (pw * ph));
+      pw = Math.max(80, Math.round(pw * s));
+      ph = Math.max(80, Math.round(ph * s));
+    }
+    POST_SCALE = pw / Math.max(1, db.x);
+    BW = pw; BH = ph;
+    rebuildRT(sw, sh, pw, ph);
+    applyDebrisCount(q.debris);
+    /* 方块按 CSS 像素计（24~48px），换算到后处理缓冲像素 */
+    if (postMat) {
+      postMat.uniforms.uBlock.value = Math.max(4, q.block * PR_RENDER * POST_SCALE);
+    }
+    /* 字板纹理倍率随档位变：清掉绘制缓存，下一帧按新倍率重建画布 */
+    for (var i = 0; i < boards.length; i++) boards[i].drawKey = '';
+  }
+
+  function applyDebrisCount(n) {
+    var k = Math.max(1, Math.floor(n / 2));
+    if (debrisA) debrisA.geo.setDrawRange(0, Math.min(28, k));
+    if (debrisB) debrisB.geo.setDrawRange(0, Math.min(28, k));
+  }
+
+  function onResize() {
+    try {
+      updateOrient();
+      if (!fallbackMode && renderer) applyRenderSize();
+      if (fallbackMode) resizeFallback();
+    } catch (e) { errOnce(e); }
+  }
+
+  /* =========================================================================
+     6. 字板纹理与位置
+     ========================================================================= */
+
+  function ensureBoardCanvas(b) {
+    var o = ORIENT;
+    var ts = texScale();
+    var tw = Math.max(64, Math.round(o.cw * ts));
+    var th = Math.max(64, Math.round(o.ch * ts));
+    if (b.canvas && b.canvas.width === tw && b.canvas.height === th && b.tex) return;
+    if (b.tex) { try { b.tex.dispose(); } catch (_) {} }
+    var c = document.createElement('canvas');
+    c.width = tw;
+    c.height = th;
+    var ctx = c.getContext('2d');
+    var tex = new THREE.CanvasTexture(c);
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.NoColorSpace;
+    try {
+      if (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy) {
+        tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      }
+    } catch (_) {}
+    b.canvas = c;
+    b.ctx = ctx;
+    b.tex = tex;
+    b.ts = ts;
+    b.mat.map = tex;
+    b.mat.needsUpdate = true;
+    b.layoutKey = '';
+  }
+
+  function drawBoardNow(b, idx, active, charIdx) {
+    ensureBoardCanvas(b);
+    var line = S.lines[idx];
+    if (!line) return;
+    var o = ORIENT;
+    var key = line.text + '|' + ORIENT.kind + '|' + FONTVER;
+    if (b.layoutKey !== key) {
+      b.layout = buildLayout(line.text, b.ctx, o);
+      b.layoutKey = key;
+    }
+    /* 逻辑坐标仍是 cw×ch，纹理按 ts 放大后重设变换，字形在高 DPR 下保持锐利 */
+    b.ctx.setTransform(b.ts, 0, 0, b.ts, 0, 0);
+    paintBoard(b.ctx, o.cw, o.ch, b.layout, line, idx, active, charIdx);
+    b.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    b.tex.needsUpdate = true;
+    b.charIdx = charIdx;
+  }
+
+  function boardPose(idx) {
+    var off = idx - cur;
+    var h1 = hash01(idx * 3.13 + 1.7);
+    var h2 = hash01(idx * 7.77 + 4.1);
+    var h3 = hash01(idx * 2.31 + 9.4);
+    var baseZ = -cur * ORIENT.spacing;
+    var x = 0, y = 0, z = -idx * ORIENT.spacing, ry = 0, rz = 0, sc = 1;
+    if (off > 0) {
+      var k = Math.min(3, off);
+      x = (h1 - 0.5) * 0.62 * k;
+      y = (h2 - 0.5) * 0.34 * k;
+      ry = (h3 - 0.5) * 0.14;
+      rz = (h1 - 0.5) * 0.04;
+    } else if (off === -1) {
+      /* 刚唱过的一句：缩小后退到当前字板之后的一侧，作为带透视的暗残影 */
+      var side = (idx % 2 === 0) ? -1 : 1;
+      x = side * ORIENT.bw * 0.66;
+      y = -0.12;
+      z = baseZ - ORIENT.spacing * 0.55;
+      ry = side * 0.58;
+      rz = side * 0.09;
+      sc = 0.72;
+    } else if (off < -1) {
+      /* 更早的句子：沉到远处，不再绘制（opacity 归零） */
+      z = baseZ - 40 - (-off) * 4;
+    }
+    return { x: x, y: y, z: z, ry: ry, rz: rz, sc: sc };
+  }
+
+  function syncBoards() {
+    if (!boards.length) return;
+    var n = S.lines.length;
+    var base = cur < 0 ? 0 : cur;
+    var desired = [];
+    /* 当前句 + 前一句残影 + 后若干句：低档留 5 块，中高档 7 块，沿 Z 排开 */
+    var ahead = (effectiveQuality() === 'low') ? 3 : 5;
+    for (var k = -1; k <= ahead; k++) {
+      var idx = base + k;
+      if (idx >= 0 && idx < n) desired.push(idx);
+    }
+    var desiredSet = {};
+    for (var d = 0; d < desired.length; d++) desiredSet[desired[d]] = true;
+
+    var i;
+    for (i = 0; i < boards.length; i++) {
+      var b = boards[i];
+      if (b.idx >= 0 && !desiredSet[b.idx]) b.idx = -1;
+    }
+    for (var di = 0; di < desired.length; di++) {
+      var want = desired[di];
+      var has = false;
+      for (i = 0; i < boards.length; i++) {
+        if (boards[i].idx === want) { has = true; break; }
+      }
+      if (has) continue;
+      var free = null;
+      for (i = 0; i < boards.length; i++) {
+        if (boards[i].idx < 0) { free = boards[i]; break; }
+      }
+      if (!free) break;
+      free.idx = want;
+      free.drawKey = '';
+      free.layoutKey = '';
+      var pose = boardPose(want);
+      free.px = pose.x;
+      free.py = pose.y;
+      free.pz = pose.z;
+      free.pry = pose.ry;
+      free.prz = pose.rz;
+      free.psc = pose.sc;
+    }
+  }
+
+  function updateBoards(dt) {
+    var k = 1 - Math.exp(-dt * 6.5);
+    for (var i = 0; i < boards.length; i++) {
+      var b = boards[i];
+      if (b.idx < 0) {
+        b.mesh.visible = false;
+        b.mat.opacity = 0;
+        continue;
+      }
+      var off = b.idx - cur;
+      var pose = boardPose(b.idx);
+      if (b.lastOff !== off) {
+        /* 换句瞬间类别跳变（当前句 → 残影、未来句 → 当前句）：
+           直接吸附，避免字板横穿画面糊在当前句上。这一刻正被故障爆发盖住。 */
+        b.px = pose.x; b.py = pose.y; b.pz = pose.z;
+        b.pry = pose.ry; b.prz = pose.rz; b.psc = pose.sc || 1;
+        b.lastOff = off;
+      } else {
+        b.px += (pose.x - b.px) * k;
+        b.py += (pose.y - b.py) * k;
+        b.pz += (pose.z - b.pz) * k;
+        b.pry += (pose.ry - b.pry) * k;
+        b.prz += (pose.rz - b.prz) * k;
+        b.psc += ((pose.sc || 1) - b.psc) * k;
+      }
+
+      b.mesh.position.set(b.px, b.py, b.pz);
+      b.mesh.rotation.set(0,
+        b.pry + Math.sin(visTime * 0.33 + b.idx * 1.7) * 0.009,
+        b.prz);
+
+      var op;
+      if (off === 0) op = 1;
+      else if (off > 0) op = Math.max(0.11, 0.56 * Math.pow(0.68, off - 1));
+      else if (off === -1) op = 0.34;
+      else op = 0;
+
+      b.mat.opacity = op;
+      b.mesh.visible = op > 0.035;
+      var sc = b.psc || 1;
+      b.mesh.scale.set(ORIENT.bw * sc, ORIENT.bh * sc, 1);
+    }
+  }
+
+  function updateBoardTextures() {
+    var t = lyricTime();
+    for (var i = 0; i < boards.length; i++) {
+      var b = boards[i];
+      if (b.idx < 0 || !b.mesh.visible) continue;
+      var active = (b.idx === cur);
+      var ci = active ? charIndexFor(S.lines[b.idx], t) : -1;
+      var key = b.idx + '|' + (active ? 1 : 0) + '|' + (active ? ci : -1) + '|' + PAL.ver + '|' + FONTVER + '|' + ORIENT.kind;
+      if (b.drawKey !== key) {
+        drawBoardNow(b, b.idx, active, ci);
+        b.drawKey = key;
+      }
+    }
+  }
+
+  function updateHalos() {
+    if (!haloGroup) return;
+    var b = null;
+    for (var i = 0; i < boards.length; i++) {
+      if (boards[i].idx === cur) { b = boards[i]; break; }
+    }
+    if (!b || !b.mesh.visible) {
+      haloGroup.visible = false;
+      return;
+    }
+    haloGroup.visible = true;
+    haloGroup.position.copy(b.mesh.position);
+    haloGroup.quaternion.copy(b.mesh.quaternion);
+
+    var g = 0.16 + LIVE_S.level * 0.30 + fx.beatGlow * 0.32;
+    var a = Math.min(0.72, g);
+    haloA.material.opacity = a;
+    haloB.material.opacity = a * 0.9;
+    haloA.scale.set(ORIENT.bw * 1.12, ORIENT.bh * 2.35, 1);
+    haloB.scale.set(ORIENT.bw * 0.94, ORIENT.bh * 1.95, 1);
+    haloA.position.set(-ORIENT.bw * 0.10, ORIENT.bh * 0.06, -0.05);
+    haloB.position.set(ORIENT.bw * 0.10, -ORIENT.bh * 0.05, -0.06);
+  }
+
+  function updateDebris(dt) {
+    if (!debrisA || !camera) return;
+    var clouds = [debrisA, debrisB];
+    for (var c = 0; c < clouds.length; c++) {
+      var cl = clouds[c];
+      for (var i = 0; i < 28; i++) {
+        var zi = i * 3 + 2;
+        cl.pos[zi] += cl.spd[i] * dt;
+        if (cl.pos[zi] > -5) {
+          cl.pos[zi] -= 64;
+          cl.pos[i * 3] = (Math.random() - 0.5) * 30;
+          cl.pos[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        }
+      }
+      cl.geo.attributes.position.needsUpdate = true;
+      cl.pts.position.set(0, 0, camera.position.z);
+    }
+    /* 网格跟随相机但按 8 的倍数吸附，避免格线随微漂「滑」而产生廉价感 */
+    var snapZ = Math.round((camera.position.z - 10) / 8) * 8;
+    if (gridLineA) gridLineA.position.set(Math.sin(visTime * 0.09) * 0.5, 0, snapZ);
+    if (gridLineB) gridLineB.position.set(Math.cos(visTime * 0.07) * 0.4, 0, snapZ);
+  }
+
+  /* =========================================================================
+     7. 时间线 / 换句冲刺 / 相机
+     ========================================================================= */
+
+  function startDash(target, pre) {
+    if (trans) return;
+    if (!S.lines.length) return;
+    target = clamp(target, 0, S.lines.length - 1);
+    if (target === cur) return;
+    trans = {
+      age: 0,
+      target: target,
+      pre: !!pre,
+      cut: false,
+      from: cur,
+      /* 未切点前锚点仍是旧句（相机冲的是旧句字面），切点后才换成新句 */
+      startZ: -cur * ORIENT.spacing
+    };
+    fx.cutFlash = Math.max(fx.cutFlash, 0.45);
+    if (CFG.shake && !RM) {
+      fx.twitchFrames = Math.max(fx.twitchFrames, 3);
+      fx.twitchAmp = Math.max(fx.twitchAmp, 0.022);
+    }
+  }
+
+  function snapBoards() {
+    for (var i = 0; i < boards.length; i++) {
+      var b = boards[i];
+      if (b.idx < 0) continue;
+      var pose = boardPose(b.idx);
+      b.px = pose.x; b.py = pose.y; b.pz = pose.z;
+      b.pry = pose.ry; b.prz = pose.rz; b.psc = pose.sc || 1;
+    }
+  }
+
+  function directSwitch(desired) {
+    cur = clamp(desired, 0, S.lines.length - 1);
+    syncBoards();
+    snapBoards();
+    fx.cutFlash = Math.max(fx.cutFlash, 0.7);
+    fx.mosh = Math.max(fx.mosh, 0.5);
+    fx.rgb = Math.max(fx.rgb, 0.55);
+  }
+
+  function updateTimeline(dt) {
+    if (!S.lines.length) return;
+    var t = lyricTime();
+    var desired = idxAt(t);
+
+    if (cur < 0) {
+      cur = Math.max(0, desired);
+      syncBoards();
+      fx.cutFlash = 0.85;
+      fx.rgb = Math.max(fx.rgb, 0.7);
+      fx.mosh = Math.max(fx.mosh, 0.5);
+      return;
+    }
+
+    if (trans) {
+      trans.age += dt;
+      if (!trans.cut && trans.age >= TRANS_CUT) {
+        trans.cut = true;
+        cur = clamp(trans.target, 0, S.lines.length - 1);
+        syncBoards();
+        fx.cutFlash = 1;
+        fx.mosh = Math.max(fx.mosh, 0.82);
+        fx.rgb = Math.max(fx.rgb, 0.85);
+        fx.disp = Math.max(fx.disp, 0.8);
+        if (CFG.shake && !RM) {
+          fx.twitchFrames = 3 + ((Math.random() * 2) | 0);
+          fx.twitchAmp = Math.max(fx.twitchAmp, 0.03);
+        }
+      }
+      if (trans.age >= TRANS_DUR) trans = null;
+      return;
+    }
+
+    if (desired !== cur) {
+      if (desired === cur + 1) {
+        /* 正常推进 / 预滚：走穿字冲刺 */
+        startDash(desired, false);
+      } else {
+        /* 跳转：直接切句，不播冲刺（否则会连穿多块字板） */
+        directSwitch(desired);
+      }
+      return;
+    }
+
+    /* 提前 0.3s 开始逼近，让切点落在下一句的 t 附近 */
+    var nxt = cur + 1;
+    if (nxt < S.lines.length && isPlaying()) {
+      var until = S.lines[nxt].t - t;
+      if (until > 0 && until <= PRE_ROLL) startDash(nxt, true);
+    }
+  }
+
+  function updateCamera(dt) {
+    if (!camera) return;
+    var base = fitDistance();
+    var anchor = (cur < 0) ? 0 : cur;
+    var camZ;
+
+    if (trans) {
+      /* 世界坐标连续：先用 easeIn 冲过旧句字板平面（多给 0.7 个单位，
+         保证真的穿过去而不是贴脸停住），切点后再 easeOut 退到新句的观看距离。 */
+      var planeZ = trans.startZ;
+      var overZ = planeZ - 0.7;
+      var endZ = -trans.target * ORIENT.spacing + base;
+      var a = trans.age;
+      if (a < TRANS_CUT) {
+        camZ = lerp(planeZ + base, overZ, easeInCubic(a / TRANS_CUT));
+      } else {
+        camZ = lerp(overZ, endZ, easeOutCubic((a - TRANS_CUT) / Math.max(0.001, TRANS_DUR - TRANS_CUT)));
+      }
+    } else {
+      camZ = -anchor * ORIENT.spacing + base + Math.sin(visTime * 0.17) * 0.10;
+    }
+
+    var t = visTime;
+    var bx = Math.sin(t * 0.21) * 0.20 + Math.sin(t * 0.09 + 1.7) * 0.08;
+    var by = Math.sin(t * 0.27 + 0.4) * 0.12;
+    var yaw = Math.sin(t * 0.13) * 0.026;
+    var pitch = Math.sin(t * 0.19 + 2.0) * 0.018;
+    var roll = Math.sin(t * 0.11) * 0.012;
+
+    if (trans) {
+      var q = clamp(trans.age / TRANS_DUR, 0, 1);
+      roll += Math.sin(q * 22) * 0.022;
+      bx += Math.sin(q * 31) * 0.03;
+      by += Math.cos(q * 27) * 0.02;
+    }
+
+    if (CFG.shake && !RM && fx.twitchFrames > 0) {
+      var amp = fx.twitchAmp;
+      bx += (Math.random() * 2 - 1) * amp;
+      by += (Math.random() * 2 - 1) * amp;
+      roll += (Math.random() * 2 - 1) * amp * 0.38;
+      yaw += (Math.random() * 2 - 1) * amp * 0.08;
+      fx.twitchFrames--;
+    }
+
+    camera.position.set(bx, by, camZ);
+    camera.rotation.set(pitch, yaw, roll);
+
+    var fov = ORIENT.fov;
+    if (trans) {
+      if (trans.age < TRANS_CUT) fov += 11 * easeInCubic(trans.age / TRANS_CUT);
+      else fov += 11 * (1 - easeOutCubic((trans.age - TRANS_CUT) / 0.26));
+    }
+    fov -= LIVE_S.level * 1.2;
+    fov += LIVE_S.bass * 0.8;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+
+    var dz = camZ - lastCamZ;
+    lastCamZ = camZ;
+    /* 相机快速前冲时，上一帧内容整体向外拖 —— 这是 datamosh 的推进感来源。
+       CSS 像素单位，钳到 ±6px，避免普通漂移时也在抖。 */
+    peekX += (clamp(-dz * 900, -6, 6) - peekX) * (1 - Math.exp(-dt * 14));
+    peekY += (clamp(Math.sin(visTime * 13.0) * 1.4, -4, 4) - peekY) * (1 - Math.exp(-dt * 8));  }
+
+  /* =========================================================================
+     8. 故障脉冲与后处理参数
+     ========================================================================= */
+
+  function nowSec() {
+    return (window.performance && performance.now) ? performance.now() / 1000 : Date.now() / 1000;
+  }
+
+  function pulse(level, kick) {
+    var lv = clamp(fin(level, 0.4), 0, 1);
+    fx.mosh = Math.max(fx.mosh, (kick ? 0.52 : 0.30) + lv * (kick ? 0.46 : 0.55));
+    fx.rgb = Math.max(fx.rgb, (kick ? 0.58 : 0.28) + lv * 0.72);
+    fx.disp = Math.max(fx.disp, (kick ? 0.50 : 0.24) + lv * 0.62);
+    fx.beatGlow = Math.max(fx.beatGlow, lv);
+
+    if (CFG.shake && !RM) {
+      var frames = 2 + ((Math.random() * 3) | 0);
+      fx.twitchFrames = Math.max(fx.twitchFrames, Math.min(4, frames));
+      fx.twitchAmp = Math.max(fx.twitchAmp, (0.010 + lv * 0.052) * (0.5 + CFG.glitch * 0.5) * (kick ? 1.35 : 1));
+    }
+
+    if (kick && lv > 0.82) {
+      var now = nowSec();
+      if (now - lastInvertAt > 7.5) {
+        lastInvertAt = now;
+        /* 没开「抽搐微震」说明用户要稳，反色也只留 1 帧 */
+        fx.invertFrames = CFG.shake ? (1 + ((Math.random() * 2) | 0)) : 1;
+      }
+    }
+  }
+
+  function decayFx(dt) {
+    fx.mosh *= Math.exp(-dt * 6.0);
+    fx.rgb *= Math.exp(-dt * 8.5);
+    fx.disp *= Math.exp(-dt * 9.0);
+    fx.cutFlash *= Math.exp(-dt * 9.0);
+    fx.beatGlow *= Math.exp(-dt * 5.5);
+    if (fx.mosh < 0.001) fx.mosh = 0;
+    if (fx.rgb < 0.001) fx.rgb = 0;
+    if (fx.disp < 0.001) fx.disp = 0;
+    if (fx.cutFlash < 0.001) fx.cutFlash = 0;
+    if (fx.beatGlow < 0.001) fx.beatGlow = 0;
+  }
+
+  function updateUniforms(dt) {
+    if (!postMat) return;
+    var u = postMat.uniforms;
+    var q = tierCfg();
+    var gl = CFG.glitch;
+    var dash = trans ? 1 : 0;
+
+    var mosh = (0.006 + 0.058 * gl) * (0.45 + LIVE_S.bass * 0.85)
+      + fx.mosh * 0.55 * gl
+      + dash * 0.18 * gl
+      + fx.cutFlash * 0.50 * gl;
+    mosh = clamp(mosh, 0, q.moshMax);
+
+    /* 以下位移量先按「屏幕 CSS 像素」设计，再乘 PR×POST_SCALE 换成后处理缓冲像素；
+       post shader 内部用 1/uRes.x 换算成 UV，half-res 与全分辨率观感一致 */
+    var pxs = Math.max(0.2, PR_RENDER * POST_SCALE);
+    var shift = ((0.20 + 2.8 * gl)
+      + fx.disp * 15 * gl
+      + dash * 4.5 * gl
+      + fx.cutFlash * 10 * gl) * pxs;
+    var split = ((0.25 + 1.9 * gl + LIVE_S.treble * 1.6 * gl)
+      + fx.rgb * 12 * gl
+      + fx.cutFlash * 10 * gl) * pxs;
+    shift = Math.min(shift, 26 * pxs);
+    split = Math.min(split, 30 * pxs);
+
+    u.uTime.value = visTime;
+    /* uBlock 由 applyRenderSize 按档位与缓冲比例换算，这里不再覆盖 */
+    u.uMosh.value = mosh;
+    u.uMoshShift.value = (3 + 13 * gl + fx.mosh * 8 * gl + fx.cutFlash * 11 * gl) * pxs;
+    u.uShift.value = shift;
+    u.uSplit.value = split;
+    u.uScan.value = (CFG.scanlines / 100) * 0.58 * (0.82 + LIVE_S.level * 0.35);
+    u.uScanPitch.value = Math.max(2, 3 * PR_RENDER * POST_SCALE);
+    u.uScroll.value = uScroll;
+    u.uBarrel.value = 0.030 + 0.012 * gl;
+    u.uVig.value = 0.52;
+    u.uFlicker.value = 0.010 + 0.010 * gl + fx.rgb * 0.02 * gl;
+    u.uInvert.value = fx.invertFrames > 0 ? 1 : 0;
+    u.uNoise.value = 0.006 + 0.010 * gl + LIVE_S.level * 0.012 * gl;
+    u.uRows.value = Math.max(32, Math.round(RTH / 3));
+    /* uPeek 与其它位移量同单位（后处理缓冲像素） */
+    u.uPeek.value.set(peekX * pxs, peekY * pxs);
+
+    /* 滚动相位：2π 一循环，窗口结束自然回绕，视觉无跳变 */
+    uScroll += dt * (3.2 + LIVE_S.level * 16 + gl * 2);
+    if (uScroll > 6.2831853) uScroll -= 6.2831853;
+  }
+
+  /* =========================================================================
+     9. 渲染
+     ========================================================================= */
+
+  function drawThree() {
+    if (!renderer || !sceneRT || glLost) return;
+    renderer.setRenderTarget(sceneRT);
+    renderer.render(scene, camera);
+
+    postMat.uniforms.uScene.value = sceneRT.texture;
+    postMat.uniforms.uPrev.value = (fx.prevWarm > 0 && prevRT) ? prevRT.texture : sceneRT.texture;
+
+    fsMesh.material = postMat;
+    renderer.setRenderTarget(curRT);
+    renderer.render(fsScene, fsCam);
+
+    copyMat.uniforms.uTex.value = curRT.texture;
+    fsMesh.material = copyMat;
+    renderer.setRenderTarget(null);
+    renderer.render(fsScene, fsCam);
+
+    var tmp = prevRT;
+    prevRT = curRT;
+    curRT = tmp;
+    fx.prevWarm++;
+  }
+
+  function step(dt) {
+    if (HOST.demo) {
+      var playing = isPlaying();
+      if (playing) {
+        DEMO.time += dt;
+        demoBeats(dt);
+      }
+      if (DEMO.time > demoEnd()) {
+        DEMO.time = 0;
+        DEMO.clock = 0;
+        DEMO.beat = 0;
+        cur = -1;
+        trans = null;
+        fx.cutFlash = 1;
+        syncBoards();
+      }
+      var tt = DEMO.time;
+      LIVE_T.bass = 0.30 + 0.28 * (0.5 + 0.5 * Math.sin(tt * 1.9));
+      LIVE_T.mid = 0.36 + 0.18 * (0.5 + 0.5 * Math.sin(tt * 1.23 + 1.2));
+      LIVE_T.treble = 0.24 + 0.20 * (0.5 + 0.5 * Math.sin(tt * 4.1 + 0.7));
+      LIVE_T.level = 0.40 + 0.22 * (0.5 + 0.5 * Math.sin(tt * 2.4));
+    } else {
+      LIVE_T.level = clamp(fin(LIVE.level, 0), 0, 1);
+      LIVE_T.bass = clamp(fin(LIVE.bass, 0), 0, 1);
+      LIVE_T.mid = clamp(fin(LIVE.mid, 0), 0, 1);
+      LIVE_T.treble = clamp(fin(LIVE.treble, 0), 0, 1);
+    }
+
+    var k = 1 - Math.exp(-dt * 9);
+    LIVE_S.level += (LIVE_T.level - LIVE_S.level) * k;
+    LIVE_S.bass += (LIVE_T.bass - LIVE_S.bass) * k;
+    LIVE_S.mid += (LIVE_T.mid - LIVE_S.mid) * k;
+    LIVE_S.treble += (LIVE_T.treble - LIVE_S.treble) * k;
+
+    updateTimeline(dt);
+    syncBoards();
+    updateBoards(dt);
+    updateBoardTextures();
+    updateCamera(dt);
+    updateHalos();
+    updateDebris(dt);
+    decayFx(dt);
+    updateUniforms(dt);
+  }
+
+  var lastNow = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = lastNow ? Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000)) : 0.016;
+    lastNow = now;
+    try {
+      if (fallbackMode) {
+        fallbackStep(dt);
+        drawFallback();
+        updateHud();
+        S.frames++;
+        return;
+      }
+      if (!renderer) return;
+      /* 上下文丢失（或渲染抛错）时直接切 2D 兜底：不能停在最后一帧 */
+      if (glLost) { initFallback(); return; }
+      visTime += dt;
+      step(dt);
+      drawThree();
+      if (fx.invertFrames > 0) fx.invertFrames--;
+      updateHud();
+      S.frames++;
+    } catch (e) {
+      errOnce(e);
+      /* 连续抛错就让兜底接管，避免定格 */
+      failCount++;
+      if (failCount > 90) { try { initFallback(); } catch (_) {} failCount = 0; }
+    }
+  }
+  var failCount = 0;
+
+  var lastHud = 0;
+  function updateHud() {
+    var now = nowSec();
+    if (now - lastHud < 0.22) return;
+    lastHud = now;
+    try {
+      var el = document.getElementById('hud-line');
+      if (el) {
+        var n = S.lines.length;
+        var idx = cur < 0 ? 0 : cur;
+        var a = String(Math.min(n, idx + 1));
+        while (a.length < 2) a = '0' + a;
+        var b = String(n);
+        while (b.length < 2) b = '0' + b;
+        el.textContent = (HOST.demo ? 'DEMO ' : 'SIG ') + a + ' / ' + b;
+      }
+      var el2 = document.getElementById('hud-time');
+      if (el2) {
+        var t = Math.max(0, lyricTime());
+        var mm = Math.floor(t / 60);
+        var ss = Math.floor(t % 60);
+        var cc = Math.floor((t % 1) * 100);
+        el2.textContent = (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss + '.' + (cc < 10 ? '0' : '') + cc + ' · ' + effectiveQuality().toUpperCase();
+      }
+    } catch (_) {}
+  }
+
+  function demoBeats(dt) {
+    DEMO.clock += dt;
+    var interval = 0.4615;
+    var guard = 0;
+    while (DEMO.clock >= interval && guard < 4) {
+      DEMO.clock -= interval;
+      DEMO.beat++;
+      guard++;
+      var lv = 0.34 + 0.50 * hash01(DEMO.beat * 1.71);
+      if (DEMO.beat % 4 === 0) lv = Math.min(1, lv + 0.28);
+      pulse(lv, false);
+      if (DEMO.beat % 2 === 0) pulse(Math.min(1, lv + 0.22), true);
+      if (DEMO.beat % 16 === 0) pulse(0.96, true);
+    }
+  }
+
+  /* =========================================================================
+     10. 2D 兜底（无 WebGL / 初始化失败时也不黑屏）
+     ========================================================================= */
+
+  function initFallback() {
+    if (fallbackMode) return;
+    fallbackMode = true;
+    var glc = document.getElementById('gl');
+    if (glc) glc.style.display = 'none';
+    fb = document.getElementById('fb');
+    if (!fb) { sendReady(); return; }
+    fb.style.display = 'block';
+    resizeFallback();
+    if (!S.lines.length) {
+      S.lines = buildDemoLines();
+      HOST.demo = true;
+      DEMO.time = 0;
+      DEMO.clock = 0;
+      DEMO.beat = 0;
+    }
+    cur = Math.max(0, idxAt(lyricTime()));
+    try { applyPalette(); } catch (_) {}
+  }
+
+  function resizeFallback() {
+    if (!fb) return;
+    FDPR = Math.min(2, window.devicePixelRatio || 1);
+    fb.width = Math.max(2, Math.round((window.innerWidth || 1280) * FDPR));
+    fb.height = Math.max(2, Math.round((window.innerHeight || 720) * FDPR));
+    fbctx = fb.getContext('2d');
+  }
+
+  function fallbackStep(dt) {
+    if (HOST.demo) {
+      if (isPlaying()) {
+        DEMO.time += dt;
+        demoBeats(dt);
+      }
+      if (DEMO.time > demoEnd()) { DEMO.time = 0; DEMO.clock = 0; DEMO.beat = 0; }
+      var tt = DEMO.time;
+      LIVE_T.bass = 0.30 + 0.28 * (0.5 + 0.5 * Math.sin(tt * 1.9));
+      LIVE_T.mid = 0.36 + 0.18 * (0.5 + 0.5 * Math.sin(tt * 1.23 + 1.2));
+      LIVE_T.treble = 0.24 + 0.20 * (0.5 + 0.5 * Math.sin(tt * 4.1 + 0.7));
+      LIVE_T.level = 0.40 + 0.22 * (0.5 + 0.5 * Math.sin(tt * 2.4));
+    } else {
+      LIVE_T.level = clamp(fin(LIVE.level, 0), 0, 1);
+      LIVE_T.bass = clamp(fin(LIVE.bass, 0), 0, 1);
+      LIVE_T.mid = clamp(fin(LIVE.mid, 0), 0, 1);
+      LIVE_T.treble = clamp(fin(LIVE.treble, 0), 0, 1);
+    }
+    var k = 1 - Math.exp(-dt * 9);
+    LIVE_S.level += (LIVE_T.level - LIVE_S.level) * k;
+    LIVE_S.bass += (LIVE_T.bass - LIVE_S.bass) * k;
+    LIVE_S.mid += (LIVE_T.mid - LIVE_S.mid) * k;
+    LIVE_S.treble += (LIVE_T.treble - LIVE_S.treble) * k;
+    decayFx(dt);
+    visTime += dt;
+  }
+
+  function drawFallback() {
+    if (!fb || !fbctx) return;
+    var w = fb.width / FDPR;
+    var h = fb.height / FDPR;
+    var g = fbctx;
+    g.setTransform(FDPR, 0, 0, FDPR, 0, 0);
+
+    g.fillStyle = PAL.bg;
+    g.fillRect(0, 0, w, h);
+
+    g.strokeStyle = rgba(PAL.gridB, 0.4);
+    g.lineWidth = 1;
+    var off = (visTime * 10) % 48;
+    for (var y = -48 + off; y < h + 48; y += 48) {
+      g.beginPath(); g.moveTo(0, y + 40); g.lineTo(w, y + 40); g.stroke();
+    }
+    for (var x = 0; x < w + 48; x += 64) {
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 30, h); g.stroke();
+    }
+
+    var t = lyricTime();
+    var idx = idxAt(t);
+    var line = S.lines[idx] || S.lines[0];
+    if (line) {
+      var chars = Array.from(line.text);
+      var fs = Math.min(h * 0.13, (w * 0.88) / Math.max(1, chars.length) * 1.55);
+      fs = Math.max(12, fs);
+      g.font = '900 ' + Math.round(fs) + 'px SigHan, "Microsoft YaHei", sans-serif';
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      var widths = [];
+      var total = 0;
+      for (var i = 0; i < chars.length; i++) {
+        var ww = g.measureText(chars[i]).width;
+        widths.push(ww);
+        total += ww;
+      }
+      /* 两行折行：兜底也尽量保留「碎屏」的横向构图 */
+      var rows = total > w * 0.92 ? 2 : 1;
+      var per = Math.ceil(chars.length / rows);
+      var lineH = fs * 1.32;
+      var ci = charIndexFor(line, t);
+      var k2 = 0;
+      for (var r2 = 0; r2 < rows; r2++) {
+        var grp = chars.slice(r2 * per, (r2 + 1) * per);
+        var rw = 0;
+        var rwArr = [];
+        for (var q2 = 0; q2 < grp.length; q2++) {
+          var mw = g.measureText(grp[q2]).width;
+          rwArr.push(mw);
+          rw += mw;
+        }
+        var sx = (w - rw) / 2;
+        var by = h * 0.5 - (rows - 1) * lineH * 0.5 + r2 * lineH;
+        for (var j = 0; j < grp.length; j++) {
+          var col = (!HOST.demo && idx >= 0) ? (k2 <= ci ? PAL.alt : PAL.main) : PAL.main;
+          g.shadowColor = col;
+          g.shadowBlur = fs * 0.26;
+          g.fillStyle = col;
+          g.fillText(grp[j], sx, by);
+          sx += rwArr[j];
+          k2++;
+        }
+      }
+      g.shadowBlur = 0;
+      g.font = '500 ' + Math.round(Math.max(9, h * 0.022)) + 'px SigMono, monospace';
+      g.fillStyle = rgba(PAL.rimB, 0.55);
+      g.fillText('SIGNAL FALLBACK · 720', 24, 30);
+    }
+
+    g.globalAlpha = 0.22;
+    g.fillStyle = '#000';
+    for (var sy = 0; sy < h; sy += 3) g.fillRect(0, sy, w, 1);
+    g.globalAlpha = 1;
+
+    if (fx.rgb > 0.15) {
+      var sliceH = Math.max(4, Math.round(h * 0.04));
+      var sy2 = (hash01(visTime * 7.3) * (h - sliceH)) | 0;
+      var dx = (fx.rgb * 34) * (hash01(visTime * 11.1) > 0.5 ? 1 : -1);
+      try {
+        g.drawImage(fb, 0, sy2 * FDPR, fb.width, sliceH * FDPR, dx, sy2, w, sliceH);
+      } catch (_) {}
+    }
+
+    g.fillStyle = 'rgba(0,0,0,0.36)';
+    for (var bx = 0; bx < w; bx += 4) g.fillRect(bx, 0, 1, h);
+  }
+
+  /* =========================================================================
+     11. 宿主消息
+     ========================================================================= */
+
+  function applySetting(key, value) {
+    if (key === 'glitch') {
+      CFG.glitch = clamp(fin(value, DEFAULTS.glitch), 0, 2);
+    } else if (key === 'palette') {
+      var pv = (value === 'amber' || value === 'cover' || value === 'magenta') ? value : 'magenta';
+      if (pv !== CFG.palette) {
+        CFG.palette = pv;
+        applyPalette();
+      }
+    } else if (key === 'scanlines') {
+      CFG.scanlines = clamp(fin(value, DEFAULTS.scanlines), 0, 100);
+    } else if (key === 'quality') {
+      var qv = (value === 'low' || value === 'mid' || value === 'high' || value === 'auto') ? value : 'auto';
+      if (qv !== CFG.quality) {
+        CFG.quality = qv;
+        if (!fallbackMode) applyRenderSize();
+      }
+    } else if (key === 'shake') {
+      CFG.shake = switchOn(value);
+      if (!CFG.shake) fx.twitchFrames = 0;
+    }
+  }
+
+  function onInit(p) {
+    p = p || {};
+    HOST.hasInit = true;
+
+    if (p.song && typeof p.song === 'object') {
+      SONG = {
+        id: p.song.id == null ? '' : p.song.id,
+        name: p.song.name == null ? '' : String(p.song.name),
+        album: p.song.album == null ? '' : String(p.song.album)
+      };
+      var ar = p.song.artists;
+      if (Array.isArray(ar)) {
+        var names = [];
+        for (var i = 0; i < ar.length; i++) {
+          var a = ar[i];
+          names.push((a && typeof a === 'object') ? String(a.name || '') : String(a || ''));
+        }
+        SONG.artists = names.filter(Boolean).join(' / ');
+      } else {
+        SONG.artists = ar == null ? '' : String(ar);
+      }
+      SONG.cover = p.song.cover == null ? '' : String(p.song.cover);
+    }
+
+    if (Array.isArray(p.accent) && p.accent.length >= 3) {
+      var r = fin(p.accent[0], -1), gg = fin(p.accent[1], -1), b = fin(p.accent[2], -1);
+      if (r >= 0 && gg >= 0 && b >= 0 && (r + gg + b) > 12) {
+        ACCENT = [clamp(r, 0, 255), clamp(gg, 0, 255), clamp(b, 0, 255)];
+      }
+    }
+
+    var lines = normLines(p.lines);
+    if (lines.length) {
+      S.lines = lines;
+      HOST.demo = false;
+    } else {
+      S.lines = buildDemoLines();
+      HOST.demo = true;
+      DEMO.time = 0;
+      DEMO.clock = 0;
+      DEMO.beat = 0;
+    }
+
+    S.duration = Math.max(0, fin(p.duration, 0));
+    S.t = isFinite(Number(p.time)) ? Number(p.time) : 0;
+    S.playing = (typeof p.playing === 'boolean') ? p.playing : true;
+    LIVE.playing = S.playing;
+
+    cur = -1;
+    trans = null;
+    lastInvertAt = -100;
+    fx.twitchFrames = 0;
+
+    applyPalette();
+
+    if (SONG.cover) sampleCover(SONG.cover);
+
+    if (!fallbackMode) {
+      for (var bi = 0; bi < boards.length; bi++) {
+        boards[bi].drawKey = '';
+        boards[bi].layoutKey = '';
+      }
+      cur = Math.max(0, idxAt(S.t));
+      syncBoards();
+      fx.cutFlash = 0.9;
+      fx.rgb = Math.max(fx.rgb, 0.72);
+      fx.mosh = Math.max(fx.mosh, 0.5);
+    }
+  }
+
+  function onTick(p) {
+    if (!p) return;
+    if (HOST.demo && !HOST.hasInit) return;
+    var t = Number(p.time);
+    if (isFinite(t)) S.t = t;
+    if (typeof p.playing === 'boolean') {
+      S.playing = p.playing;
+      LIVE.playing = p.playing;
+    }
+  }
+
+  function onBeat(p) {
+    p = p || {};
+    pulse(clamp(fin(p.level, 0), 0, 1), false);
+  }
+  function onKick(p) {
+    p = p || {};
+    var lv = clamp(fin(p.level, 0), 0, 1);
+    LIVE.bpm = fin(p.bpm, LIVE.bpm);
+    pulse(lv, true);
+  }
+  function onLive(p) {
+    p = p || {};
+    LIVE.bpm = fin(p.bpm, LIVE.bpm);
+    LIVE.level = clamp(fin(p.level, 0), 0, 1);
+    LIVE.bass = clamp(fin(p.bass, 0), 0, 1);
+    LIVE.mid = clamp(fin(p.mid, 0), 0, 1);
+    LIVE.treble = clamp(fin(p.treble, 0), 0, 1);
+    if (typeof p.playing === 'boolean') {
+      LIVE.playing = p.playing;
+      S.playing = p.playing;
+    }
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') onInit(p);
+      else if (d.type === 'tick') onTick(p);
+      else if (d.type === 'beat') onBeat(p);
+      else if (d.type === 'kick') onKick(p);
+      else if (d.type === 'live') onLive(p);
+      else if (d.type === 'setting') applySetting(p.key, p.value);
+    } catch (e) {
+      errOnce(e);
+    }
+  });
+
+  /* 轻量交互透传：让宿主浮层在触屏上也能被叫醒 */
+  var lastAct = 0;
+  function fwdActivity() {
+    var n = nowSec() * 1000;
+    if (n - lastAct < 150) return;
+    lastAct = n;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+  }
+  window.addEventListener('pointerdown', fwdActivity, { passive: true });
+  window.addEventListener('pointermove', fwdActivity, { passive: true });
+
+  window.addEventListener('keydown', function (e) {
+    if (!e) return;
+    if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+      if (window.parent === window) S.playing = !S.playing;
+      try { e.preventDefault(); } catch (_) {}
+    }
+  });
+
+  window.__stage = function () {
+    return {
+      lines: S.lines.length,
+      idx: cur,
+      t: lyricTime(),
+      playing: isPlaying(),
+      frames: S.frames | 0,
+      js: 0,
+      err: S.err || '',
+      quality: effectiveQuality(),
+      fallback: !!fallbackMode
+    };
+  };
+
+  /* =========================================================================
+     12. 启动
+     ========================================================================= */
+
+  function setupFontHooks() {
+    if (!document.fonts) return;
+    function bump() {
+      FONTVER++;
+    }
+    try {
+      if (document.fonts.load) {
+        document.fonts.load('900 100px SigHan');
+        document.fonts.load('800 100px SigUB');
+        document.fonts.load('500 100px SigMono');
+      }
+    } catch (_) {}
+    try {
+      if (document.fonts.ready && document.fonts.ready.then) document.fonts.ready.then(bump);
+    } catch (_) {}
+    try {
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', bump);
+    } catch (_) {}
+  }
+
+  function boot() {
+    setupFontHooks();
+    updateOrient();
+
+    if (!window.THREE) {
+      initFallback();
+      drawFallback();
+      sendReady();
+      requestAnimationFrame(frame);
+      return;
+    }
+
+    try {
+      initThree();
+      applyPalette();
+
+      if (!S.lines.length) {
+        S.lines = buildDemoLines();
+        HOST.demo = true;
+        DEMO.time = 0;
+      }
+
+      applyRenderSize();
+      cur = -1;
+      visTime = 0.016;
+      step(0.016);
+      drawThree();
+      if (fx.invertFrames > 0) fx.invertFrames--;
+      updateHud();
+
+      /* 首帧已同步画完，立即 ready，不等 rAF */
+      sendReady();
+      lastNow = 0;
+      requestAnimationFrame(frame);
+      setTimeout(sendReady, 900);
+    } catch (e) {
+      errOnce(e);
+      try { initFallback(); } catch (_) {}
+      try { drawFallback(); } catch (_) {}
+      sendReady();
+      requestAnimationFrame(frame);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>

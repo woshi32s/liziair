@@ -1,0 +1,2626 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>715 · 手写</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Liu+Jian+Mao+Cao&family=Long+Cang&family=Ma+Shan+Zheng&family=Zhi+Mang+Xing&display=swap" rel="stylesheet" />
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#2B72B0}
+  body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  #cv{display:block;width:100vw;height:100vh;touch-action:none;outline:none}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<script id="stage-src">
+(function(){
+"use strict";
+
+/* ============================================================
+   715 · 手写 / Boiling-Line Handwriting Stage
+   夏日晴空斜向铁丝网与慢漂柔云之上（可切白纸/暗幕），
+   以流江毛草等手写书法字库与真实汉字笔顺一笔一划实时写出歌词；
+   8fps 逐帧沸腾线沿法线抖动、多遍复笔涂鸦与倾斜高低错落排版，
+   支持随句/逐字字体变换及 YRC 逐字笔尖跟随。
+   ============================================================ */
+
+/* ---------- 1) 面板配置 ---------- */
+var FONTS = [
+  "Liu Jian Mao Cao",
+  "Long Cang",
+  "Zhi Mang Xing",
+  "Ma Shan Zheng"
+];
+var LATIN_FONT = "Caveat";
+
+function isLatinChar(ch){
+  return /^[\u0021-\u024F\u2000-\u206F]$/.test(ch);
+}
+
+function fontSpec(fontFamily, weightOverride){
+  if (fontFamily === LATIN_FONT){
+    var w = weightOverride || (CFG.engine === "contour" ? "400" : "600");
+    return w + ' 128px "Caveat", cursive, sans-serif';
+  }
+  return '128px "' + fontFamily + '", sans-serif';
+}
+
+function fontCachePrefix(fontFamily, weightOverride){
+  if (fontFamily === LATIN_FONT){
+    var w = weightOverride || (CFG.engine === "contour" ? "400" : "600");
+    return fontFamily + "@" + w;
+  }
+  return fontFamily;
+}
+
+window.__stagePanel = {
+  title: "手写",
+  hint: "夏日晴空斜向铁丝网与慢漂柔云之上（可切白纸/暗幕），以流江毛草等书法字库与真实汉字笔顺逐笔实时写出歌词；8fps 逐帧沸腾线沿法线抖动、多遍复笔涂鸦，支持整句/逐字字体变换及 YRC 逐字笔尖跟随。",
+  items: [
+    { key: "scene", label: "背景场景", type: "segment", def: "sky",
+      options: [
+        { v: "sky", t: "晴空铁丝网" },
+        { v: "paper", t: "美术馆白纸" },
+        { v: "cinema", t: "暗室黑幕" }
+      ] },
+    { key: "engine", label: "书写引擎", type: "segment", def: "stroke",
+      options: [
+        { v: "stroke", t: "真实笔顺（默认）" },
+        { v: "solid", t: "实心手写" },
+        { v: "contour", t: "空心复笔" }
+      ] },
+    { key: "fontStyle", label: "手写字体", type: "select", def: "hanzi",
+      options: [
+        { v: "hanzi", t: "笔顺原体（默认）" },
+        { v: "Liu Jian Mao Cao", t: "流江毛草" },
+        { v: "Long Cang", t: "龙藏体" },
+        { v: "Zhi Mang Xing", t: "志莽行书" },
+        { v: "Ma Shan Zheng", t: "马善政毛笔" },
+        { v: "cycle", t: "每句自动换字" },
+        { v: "mix", t: "逐字混搭手写" }
+      ] },
+    { key: "colorMode", label: "笔触墨色", type: "select", def: "#FFFFFF",
+      options: [
+        { v: "#FF1477", t: "海报荧光玫红" },
+        { v: "#FFFFFF", t: "粉笔纯白" },
+        { v: "#1A1A1A", t: "深墨黑" },
+        { v: "#FF5E1A", t: "夏日橘红" },
+        { v: "#2B6BFF", t: "晴空钴蓝" },
+        { v: "#00C48C", t: "薄荷绿" },
+        { v: "accent", t: "跟随封面主色" }
+      ] },
+    { key: "writeMode", label: "书写节奏", type: "segment", def: "yrc",
+      options: [
+        { v: "yrc", t: "随词一笔一划" },
+        { v: "line", t: "整句连写" }
+      ] },
+    { key: "writeSpeed", label: "书写速度", type: "range", min: 0.4, max: 2.2, step: 0.1, def: 1.0 },
+    { key: "boilFPS", label: "沸腾帧率", type: "range", min: 0, max: 16, step: 1, def: 8 },
+    { key: "boilAmp", label: "颤动幅度", type: "range", min: 0, max: 6, step: 0.2, def: 2.4 },
+    { key: "passes", label: "复笔层数", type: "range", min: 1, max: 4, step: 1, def: 3 },
+    { key: "strokeWidth", label: "线条粗细", type: "range", min: 0.8, max: 4.5, step: 0.2, def: 2.0 },
+    { key: "fillAlpha", label: "内部填充", type: "range", min: 0, max: 100, step: 5, def: 90 },
+    { key: "tilt", label: "倾斜角度", type: "range", min: -25, max: 10, step: 1, def: -13 },
+    { key: "stretch", label: "瘦长拉伸", type: "range", min: 0.9, max: 1.5, step: 0.02, def: 1.22 },
+    { key: "bounce", label: "高低错落", type: "range", min: 0, max: 100, step: 5, def: 60 },
+    { key: "showPenTip", label: "笔尖光点", type: "switch", def: true },
+    { key: "quality", label: "画质", type: "segment", def: "auto",
+      options: [
+        { v: "auto", t: "自动" },
+        { v: "high", t: "高" },
+        { v: "mid", t: "中" },
+        { v: "low", t: "低" }
+      ] },
+    { key: "shake", label: "节拍微震", type: "switch", def: false }
+  ]
+};
+
+window.__liziShake = false;
+
+/* ---------- 2) 基础工具与画质档位 ---------- */
+var PI = Math.PI;
+function fin(v, d){ v = Number(v); return isFinite(v) ? v : d; }
+function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+
+var QCFG = {
+  high: { maxDpr: 1.5, resampleSpacing: 4.5 },
+  mid:  { maxDpr: 1.25, resampleSpacing: 5.5 },
+  low:  { maxDpr: 1.0, resampleSpacing: 7.0 }
+};
+
+function autoQuality(){ return "high"; }
+
+var CFG = {
+  scene: "sky",
+  engine: "stroke",
+  fontStyle: "hanzi",
+  colorMode: "#FFFFFF",
+  writeMode: "yrc",
+  writeSpeed: 1.0,
+  boilFPS: 8,
+  boilAmp: 2.4,
+  passes: 3,
+  strokeWidth: 2.0,
+  fillAlpha: 90,
+  tilt: -13,
+  stretch: 1.22,
+  bounce: 60,
+  showPenTip: true,
+  quality: "auto",
+  shake: false
+};
+
+function effectiveQuality(){
+  var q = (CFG.quality === "auto" || !QCFG[CFG.quality]) ? autoQuality() : CFG.quality;
+  return QCFG[q] ? q : "high";
+}
+function qCfg(){ return QCFG[effectiveQuality()]; }
+
+/* ---------- 3) 运行状态与宿主通信 ---------- */
+var S = { lines: [], idx: -1, t: 0, playing: true, duration: 0, frames: 0, js: 0, err: "" };
+var RM = false;
+try { RM = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch(_){}
+
+window.__stage = function(){
+  var i = (typeof S.idx === "number" && isFinite(S.idx)) ? S.idx : -1;
+  var ln = (i >= 0 && S.lines && S.lines[i]) ? S.lines[i] : null;
+  return {
+    lines: (S.lines && S.lines.length) ? S.lines.length : 0,
+    idx: i,
+    t: fin(S.t, 0),
+    playing: !!S.playing,
+    frames: S.frames | 0,
+    js: Math.round(fin(S.js, 0) * 100) / 100,
+    err: S.err || "",
+    text: (ln && ln.text) ? String(ln.text) : "",
+    rm: RM,
+    quality: effectiveQuality()
+  };
+};
+
+var readySent = false;
+function sendReady(){
+  if (readySent) return;
+  readySent = true;
+  try { parent.postMessage({ __c100: 1, type: "ready", payload: {} }, "*"); } catch(_){}
+}
+setTimeout(sendReady, 1400);
+
+var lastErrAt = -1;
+function errOnce(e){
+  var m = String((e && e.message) || e);
+  S.err = m;
+  var now = (window.performance && performance.now) ? performance.now() : Date.now();
+  if (now - lastErrAt > 1200){
+    lastErrAt = now;
+    try { console.error(e); } catch(_){}
+  }
+}
+
+var cvEl = document.getElementById("cv");
+var ctx = cvEl.getContext("2d");
+var W = 1280, H = 720, dpr = 1;
+var AT = 0, lastNow = 0;
+var introElapsed = 0;
+var beatPulse = 0;
+var LIVE = { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 };
+var SONG = { name: "", artists: "", cover: "" };
+var ACCENT = [255, 20, 119];
+var songSeed = 20200731;
+var SPACING = 0.94;
+var CHAR_STEP = 112 * SPACING;
+var ROW_STEP = 148;
+
+function hashSeed(str){
+  var h = 2166136261 >>> 0;
+  var s = String(str || "handwriting");
+  for (var i = 0; i < s.length; i++){
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 20200731;
+}
+
+/* ---------- 4) 数学与噪声工具 ---------- */
+function mulberry32(seed){
+  var a = seed >>> 0;
+  return function(){
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash1D(n){
+  var x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return (x - Math.floor(x)) * 2 - 1;
+}
+
+function smoothNoise1D(x){
+  var i = Math.floor(x);
+  var f = x - i;
+  var u = f * f * (3 - 2 * f);
+  return hash1D(i) * (1 - u) + hash1D(i + 1) * u;
+}
+
+function hexToRgb(hex){
+  var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return [255, 255, 255];
+  var v = parseInt(m[1], 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+function getInkStyle(){
+  if (CFG.colorMode === "accent"){
+    var r = ACCENT[0] | 0, g = ACCENT[1] | 0, b = ACCENT[2] | 0;
+    return { css: "rgb(" + r + "," + g + "," + b + ")", rgb: [r, g, b] };
+  }
+  var rgb = hexToRgb(CFG.colorMode);
+  return { css: CFG.colorMode, rgb: rgb };
+}
+
+/* ---------- 5) 几何处理：Chaikin 平滑、弧长重采样、法线计算 ---------- */
+function chaikinSmooth(pts, closed){
+  if (pts.length < 3) return pts;
+  var out = [];
+  var n = pts.length;
+  if (!closed) out.push(pts[0]);
+  var count = closed ? n : n - 1;
+  for (var i = 0; i < count; i++){
+    var p0 = pts[i];
+    var p1 = pts[(i + 1) % n];
+    out.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+    out.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
+
+function attachNormalsAndLengths(pts){
+  var total = 0;
+  var out = [];
+  for (var i = 0; i < pts.length; i++){
+    if (i > 0){
+      total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    var prev = pts[Math.max(0, i - 1)];
+    var next = pts[Math.min(pts.length - 1, i + 1)];
+    var dx = next.x - prev.x;
+    var dy = next.y - prev.y;
+    var d = Math.hypot(dx, dy) || 1;
+    out.push({
+      x: pts[i].x,
+      y: pts[i].y,
+      nx: -dy / d,
+      ny: dx / d,
+      len: total
+    });
+  }
+  return out;
+}
+
+function resamplePolyline(pts, spacing){
+  if (pts.length < 2) return [];
+  var sp = spacing || 4.5;
+  var resampled = [{ x: pts[0].x, y: pts[0].y }];
+  var accum = 0;
+
+  for (var i = 1; i < pts.length; i++){
+    var p0 = pts[i - 1];
+    var p1 = pts[i];
+    var segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    if (segLen < 1e-4) continue;
+
+    while (accum + segLen >= sp){
+      var t = (sp - accum) / segLen;
+      var nx = p0.x + (p1.x - p0.x) * t;
+      var ny = p0.y + (p1.y - p0.y) * t;
+      resampled.push({ x: nx, y: ny });
+      p0 = { x: nx, y: ny };
+      segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      accum = 0;
+    }
+    accum += segLen;
+  }
+
+  var last = pts[pts.length - 1];
+  var prev = resampled[resampled.length - 1];
+  if (Math.hypot(last.x - prev.x, last.y - prev.y) > 1.2){
+    resampled.push({ x: last.x, y: last.y });
+  }
+  return attachNormalsAndLengths(resampled);
+}
+
+/* ---------- 6) 引擎 A：Marching Squares 字库轮廓提取 + 有界缓存 ---------- */
+var offCanvas = document.createElement("canvas");
+offCanvas.width = 180;
+offCanvas.height = 180;
+var offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+
+var CONTOUR_CACHE_MAX = 500;
+var FALLBACK_CONTOUR_CACHE_MAX = 200;
+var contourCache = new Map();
+var fallbackContourCache = new Map();
+var skeletonCache = new Map();
+var fallbackSkeletonCache = new Map();
+var lastContourSpacing = qCfg().resampleSpacing;
+
+function ensureGeometryCacheSpacing(curSpacing){
+  if (curSpacing !== lastContourSpacing){
+    contourCache.clear();
+    fallbackContourCache.clear();
+    skeletonCache.clear();
+    fallbackSkeletonCache.clear();
+    lastContourSpacing = curSpacing;
+  }
+}
+
+var MS_TABLE = {
+  1: [[3, 2]],
+  2: [[2, 1]],
+  3: [[3, 1]],
+  4: [[0, 1]],
+  5: [[3, 0], [2, 1]],
+  6: [[0, 2]],
+  7: [[3, 0]],
+  8: [[0, 3]],
+  9: [[0, 2]],
+  10: [[0, 1], [3, 2]],
+  11: [[0, 1]],
+  12: [[1, 3]],
+  13: [[1, 2]],
+  14: [[2, 3]]
+};
+
+function isFontCharReady(fontFamily, char, weightOverride){
+  try {
+    if (document.fonts && typeof document.fonts.check === "function"){
+      return document.fonts.check(fontSpec(fontFamily, weightOverride), char);
+    }
+  } catch(_){}
+  return false;
+}
+
+var loadedFontAttempted = new Set();
+function requestFontLoad(fontFamily, text, weightOverride){
+  if (!document.fonts || typeof document.fonts.load !== "function") return;
+  var prefix = fontCachePrefix(fontFamily, weightOverride);
+  var missing = "";
+  for (var i = 0; i < text.length; i++){
+    var ch = text[i];
+    var k = prefix + "|" + ch;
+    if (!loadedFontAttempted.has(k)){
+      if (loadedFontAttempted.size > 2000) loadedFontAttempted.clear();
+      loadedFontAttempted.add(k);
+      missing += ch;
+    }
+  }
+  if (!missing) return;
+  document.fonts.load(fontSpec(fontFamily, weightOverride), missing).then(function(faces){
+    if (faces && faces.length > 0) onFontLoadedUpgrade();
+  }, function(){});
+}
+
+function measureCharAdvance(char, fontFamily){
+  if (!char || char.trim() === "") return 34;
+  if (fontFamily === "hanzi") return CHAR_STEP;
+  offCtx.font = fontSpec(fontFamily);
+  var mw = offCtx.measureText(char).width || 64;
+  if (isLatinChar(char)){
+    return clamp(mw * 0.96 + 8, 28, 126);
+  }
+  return Math.max(CHAR_STEP, mw * 0.92);
+}
+
+function setBoundedCache(map, maxEntries, key, val){
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= maxEntries){
+    var oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, val);
+}
+
+function extractFontContours(char, fontFamily){
+  var curSpacing = qCfg().resampleSpacing;
+  ensureGeometryCacheSpacing(curSpacing);
+
+  var ready = isFontCharReady(fontFamily, char);
+  var cacheKey = fontCachePrefix(fontFamily) + "|" + char;
+  if (contourCache.has(cacheKey)){
+    var cached = contourCache.get(cacheKey);
+    contourCache.delete(cacheKey);
+    contourCache.set(cacheKey, cached);
+    return cached;
+  }
+  if (!ready && fallbackContourCache.has(cacheKey)){
+    var fbCached = fallbackContourCache.get(cacheKey);
+    fallbackContourCache.delete(cacheKey);
+    fallbackContourCache.set(cacheKey, fbCached);
+    return fbCached;
+  }
+  if (ready && fallbackContourCache.has(cacheKey)){
+    fallbackContourCache.delete(cacheKey);
+  }
+
+  var size = 180;
+  var latin = isLatinChar(char);
+  offCtx.clearRect(0, 0, size, size);
+  offCtx.fillStyle = "#000000";
+  offCtx.textAlign = "center";
+  offCtx.textBaseline = "middle";
+  offCtx.font = fontSpec(fontFamily);
+  offCtx.fillText(char, size / 2, size / 2 + 4);
+
+  var imgData = offCtx.getImageData(0, 0, size, size).data;
+  var step = latin ? 1 : 2; // Latin 180x180, CJK 90x90
+  var cols = Math.floor(size / step);
+  var rows = Math.floor(size / step);
+  var thresh = latin ? 96 : 110;
+
+  function alphaAt(gx, gy){
+    var px = Math.min(size - 1, gx * step);
+    var py = Math.min(size - 1, gy * step);
+    return imgData[(py * size + px) * 4 + 3];
+  }
+
+  function interp(v1, v2){
+    var denom = v2 - v1;
+    if (Math.abs(denom) < 1e-4) return 0.5;
+    return Math.max(0.05, Math.min(0.95, (thresh - v1) / denom));
+  }
+
+  var segments = [];
+  for (var gy = 0; gy < rows - 1; gy++){
+    for (var gx = 0; gx < cols - 1; gx++){
+      var tl = alphaAt(gx, gy);
+      var tr = alphaAt(gx + 1, gy);
+      var br = alphaAt(gx + 1, gy + 1);
+      var bl = alphaAt(gx, gy + 1);
+
+      var code = 0;
+      if (tl >= thresh) code |= 8;
+      if (tr >= thresh) code |= 4;
+      if (br >= thresh) code |= 2;
+      if (bl >= thresh) code |= 1;
+
+      var pairs = MS_TABLE[code];
+      if (!pairs) continue;
+
+      for (var pi = 0; pi < pairs.length; pi++){
+        var e1 = pairs[pi][0], e2 = pairs[pi][1];
+        var p1 = e1 === 0 ? { x: (gx + interp(tl, tr)) * step, y: gy * step }
+               : e1 === 1 ? { x: (gx + 1) * step, y: (gy + interp(tr, br)) * step }
+               : e1 === 2 ? { x: (gx + interp(bl, br)) * step, y: (gy + 1) * step }
+               :            { x: gx * step, y: (gy + interp(tl, bl)) * step };
+        var p2 = e2 === 0 ? { x: (gx + interp(tl, tr)) * step, y: gy * step }
+               : e2 === 1 ? { x: (gx + 1) * step, y: (gy + interp(tr, br)) * step }
+               : e2 === 2 ? { x: (gx + interp(bl, br)) * step, y: (gy + 1) * step }
+               :            { x: gx * step, y: (gy + interp(tl, bl)) * step };
+        segments.push([p1, p2]);
+      }
+    }
+  }
+
+  function keyOf(p){
+    return ((Math.round(p.x * 5) + 1024) * 8192) + (Math.round(p.y * 5) + 1024);
+  }
+  var adj = new Map();
+  for (var si = 0; si < segments.length; si++){
+    var seg = segments[si];
+    var k1 = keyOf(seg[0]);
+    var k2 = keyOf(seg[1]);
+    if (!adj.has(k1)) adj.set(k1, []);
+    if (!adj.has(k2)) adj.set(k2, []);
+    adj.get(k1).push({ idx: si, pt: seg[1] });
+    adj.get(k2).push({ idx: si, pt: seg[0] });
+  }
+
+  var used = new Uint8Array(segments.length);
+  var rawPolylines = [];
+
+  for (var i = 0; i < segments.length; i++){
+    if (used[i]) continue;
+    used[i] = 1;
+    var poly = [segments[i][0], segments[i][1]];
+
+    var curr = segments[i][1];
+    while (true){
+      var list = adj.get(keyOf(curr));
+      if (!list) break;
+      var nextEdge = null;
+      for (var li = 0; li < list.length; li++){
+        if (!used[list[li].idx]){ nextEdge = list[li]; break; }
+      }
+      if (!nextEdge) break;
+      used[nextEdge.idx] = 1;
+      poly.push(nextEdge.pt);
+      curr = nextEdge.pt;
+    }
+
+    curr = segments[i][0];
+    while (true){
+      var list2 = adj.get(keyOf(curr));
+      if (!list2) break;
+      var prevEdge = null;
+      for (var l2 = 0; l2 < list2.length; l2++){
+        if (!used[list2[l2].idx]){ prevEdge = list2[l2]; break; }
+      }
+      if (!prevEdge) break;
+      used[prevEdge.idx] = 1;
+      poly.unshift(prevEdge.pt);
+      curr = prevEdge.pt;
+    }
+
+    if (poly.length >= 6){
+      rawPolylines.push(poly);
+    }
+  }
+
+  var strokes = [];
+  for (var rpi = 0; rpi < rawPolylines.length; rpi++){
+    var rPoly = rawPolylines[rpi];
+    var centered = [];
+    for (var ci = 0; ci < rPoly.length; ci++){
+      centered.push({ x: rPoly[ci].x - size / 2, y: rPoly[ci].y - size / 2 });
+    }
+    var isClosed = Math.hypot(
+      centered[0].x - centered[centered.length - 1].x,
+      centered[0].y - centered[centered.length - 1].y
+    ) < 4;
+
+    var smoothed = chaikinSmooth(centered, isClosed);
+    var resampled = resamplePolyline(smoothed, curSpacing);
+    var minPts = latin ? 3 : 4;
+    var minLen = latin ? 5 : 16;
+    if (resampled.length >= minPts && resampled[resampled.length - 1].len >= minLen){
+      strokes.push(resampled);
+    }
+  }
+
+  strokes.sort(function(a, b){
+    var scoreA = a[0].y * 0.7 + a[0].x * 0.3;
+    var scoreB = b[0].y * 0.7 + b[0].x * 0.3;
+    return scoreA - scoreB;
+  });
+
+  if (ready){
+    setBoundedCache(contourCache, CONTOUR_CACHE_MAX, cacheKey, strokes);
+  } else {
+    setBoundedCache(fallbackContourCache, FALLBACK_CONTOUR_CACHE_MAX, cacheKey, strokes);
+  }
+  return strokes;
+}
+
+function extractFontSkeleton(char, fontFamily){
+  var curSpacing = qCfg().resampleSpacing;
+  ensureGeometryCacheSpacing(curSpacing);
+
+  var ready = isFontCharReady(fontFamily, char, "600");
+  var cacheKey = fontCachePrefix(fontFamily, "600") + "|" + char;
+  if (skeletonCache.has(cacheKey)){
+    var cached = skeletonCache.get(cacheKey);
+    skeletonCache.delete(cacheKey);
+    skeletonCache.set(cacheKey, cached);
+    return cached;
+  }
+  if (!ready && fallbackSkeletonCache.has(cacheKey)){
+    var fbCached = fallbackSkeletonCache.get(cacheKey);
+    fallbackSkeletonCache.delete(cacheKey);
+    fallbackSkeletonCache.set(cacheKey, fbCached);
+    return fbCached;
+  }
+  if (ready && fallbackSkeletonCache.has(cacheKey)){
+    fallbackSkeletonCache.delete(cacheKey);
+  }
+
+  var size = 180;
+  var latin = isLatinChar(char);
+  offCtx.clearRect(0, 0, size, size);
+  offCtx.fillStyle = "#000000";
+  offCtx.textAlign = "center";
+  offCtx.textBaseline = "middle";
+  offCtx.font = fontSpec(fontFamily, "600");
+  offCtx.fillText(char, size / 2, size / 2 + 4);
+
+  var imgData = offCtx.getImageData(0, 0, size, size).data;
+  var step = 2;
+  var cols = Math.floor(size / step);
+  var rows = Math.floor(size / step);
+  var thresh = 96;
+  var grid = new Uint8Array(cols * rows);
+
+  var minX = cols, minY = rows, maxX = -1, maxY = -1;
+  for (var gy = 0; gy < rows; gy++){
+    var py = Math.min(size - 1, gy * step);
+    for (var gx = 0; gx < cols; gx++){
+      var px = Math.min(size - 1, gx * step);
+      if (imgData[(py * size + px) * 4 + 3] >= thresh){
+        grid[gy * cols + gx] = 1;
+        if (gx < minX) minX = gx;
+        if (gx > maxX) maxX = gx;
+        if (gy < minY) minY = gy;
+        if (gy > maxY) maxY = gy;
+      }
+    }
+  }
+
+  var strokes = [];
+  if (maxX >= minX && maxY >= minY){
+    minX = Math.max(1, minX - 1);
+    minY = Math.max(1, minY - 1);
+    maxX = Math.min(cols - 2, maxX + 1);
+    maxY = Math.min(rows - 2, maxY + 1);
+
+    // Zhang-Suen 2-sub-iteration centerline thinning
+    var toDelete = [];
+    for (var iter = 0; iter < 24; iter++){
+      var changed = false;
+
+      for (var sub = 0; sub < 2; sub++){
+        toDelete.length = 0;
+        for (var y = minY; y <= maxY; y++){
+          var rowOff = y * cols;
+          for (var x = minX; x <= maxX; x++){
+            var idx = rowOff + x;
+            if (!grid[idx]) continue;
+
+            var p2 = grid[idx - cols];
+            var p3 = grid[idx - cols + 1];
+            var p4 = grid[idx + 1];
+            var p5 = grid[idx + cols + 1];
+            var p6 = grid[idx + cols];
+            var p7 = grid[idx + cols - 1];
+            var p8 = grid[idx - 1];
+            var p9 = grid[idx - cols - 1];
+
+            var b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+            if (b < 2 || b > 6) continue;
+
+            var a =
+              (!p2 && p3 ? 1 : 0) +
+              (!p3 && p4 ? 1 : 0) +
+              (!p4 && p5 ? 1 : 0) +
+              (!p5 && p6 ? 1 : 0) +
+              (!p6 && p7 ? 1 : 0) +
+              (!p7 && p8 ? 1 : 0) +
+              (!p8 && p9 ? 1 : 0) +
+              (!p9 && p2 ? 1 : 0);
+            if (a !== 1) continue;
+
+            if (sub === 0){
+              if (p2 * p4 * p6 !== 0 || p4 * p6 * p8 !== 0) continue;
+            } else {
+              if (p2 * p4 * p8 !== 0 || p2 * p6 * p8 !== 0) continue;
+            }
+            toDelete.push(idx);
+          }
+        }
+        if (toDelete.length > 0){
+          changed = true;
+          for (var di = 0; di < toDelete.length; di++){
+            grid[toDelete[di]] = 0;
+          }
+        }
+      }
+
+      if (!changed) break;
+    }
+
+    // Prune 1-cell T-junction spurs (1 pass)
+    var spurs = [];
+    for (var sy = minY; sy <= maxY; sy++){
+      var sRowOff = sy * cols;
+      for (var sx = minX; sx <= maxX; sx++){
+        var sIdx = sRowOff + sx;
+        if (!grid[sIdx]) continue;
+        var nCount = 0;
+        var singleNx = -1, singleNy = -1;
+        for (var ody = -1; ody <= 1; ody++){
+          for (var odx = -1; odx <= 1; odx++){
+            if (odx === 0 && ody === 0) continue;
+            if (grid[(sy + ody) * cols + (sx + odx)]){
+              nCount++;
+              singleNx = sx + odx;
+              singleNy = sy + ody;
+            }
+          }
+        }
+        if (nCount === 1 && singleNx >= 1 && singleNx <= cols - 2 && singleNy >= 1 && singleNy <= rows - 2){
+          var qCount = 0;
+          for (var qdy = -1; qdy <= 1; qdy++){
+            for (var qdx = -1; qdx <= 1; qdx++){
+              if (qdx === 0 && qdy === 0) continue;
+              if (grid[(singleNy + qdy) * cols + (singleNx + qdx)]) qCount++;
+            }
+          }
+          if (qCount >= 3) spurs.push(sIdx);
+        }
+      }
+    }
+    for (var spi = 0; spi < spurs.length; spi++){
+      grid[spurs[spi]] = 0;
+    }
+
+    // Build planar skeleton adjacency graph
+    var fgNodes = [];
+    var adj = new Map();
+    var edgeCount = 0;
+
+    function addSkelEdge(u, v){
+      var eid = edgeCount++;
+      adj.get(u).push({ to: v, edgeId: eid });
+      adj.get(v).push({ to: u, edgeId: eid });
+    }
+
+    for (var ay = 0; ay < rows; ay++){
+      for (var ax = 0; ax < cols; ax++){
+        var u = ay * cols + ax;
+        if (!grid[u]) continue;
+        fgNodes.push(u);
+        adj.set(u, []);
+      }
+    }
+
+    for (var ni = 0; ni < fgNodes.length; ni++){
+      var uNode = fgNodes[ni];
+      var ux = uNode % cols;
+      var uy = (uNode - ux) / cols;
+
+      if (ux + 1 < cols && grid[uNode + 1]){
+        addSkelEdge(uNode, uNode + 1);
+      }
+      if (uy + 1 < rows && grid[uNode + cols]){
+        addSkelEdge(uNode, uNode + cols);
+      }
+      if (ux + 1 < cols && uy + 1 < rows && grid[uNode + cols + 1]){
+        if (!grid[uNode + 1] && !grid[uNode + cols]){
+          addSkelEdge(uNode, uNode + cols + 1);
+        }
+      }
+      if (ux - 1 >= 0 && uy + 1 < rows && grid[uNode + cols - 1]){
+        if (!grid[uNode - 1] && !grid[uNode + cols]){
+          addSkelEdge(uNode, uNode + cols - 1);
+        }
+      }
+    }
+
+    var edgeUsed = new Uint8Array(edgeCount);
+    var rawChains = [];
+
+    // Isolated 0-degree pixels -> 2-point horizontal dot stroke
+    for (var zi = 0; zi < fgNodes.length; zi++){
+      var zNode = fgNodes[zi];
+      if (adj.get(zNode).length === 0){
+        var zx = (zNode % cols) * step - size / 2;
+        var zy = ((zNode - (zNode % cols)) / cols) * step - size / 2;
+        var dotResampled = resamplePolyline(
+          [{ x: zx - 1.2, y: zy }, { x: zx + 1.2, y: zy }],
+          curSpacing
+        );
+        if (dotResampled.length >= 2) strokes.push(dotResampled);
+      }
+    }
+
+    // Trace maximal chains from degree !== 2 vertices first, then remaining degree === 2 loops
+    for (var pass = 0; pass < 2; pass++){
+      for (var fi = 0; fi < fgNodes.length; fi++){
+        var startNode = fgNodes[fi];
+        var startAdj = adj.get(startNode);
+        if (startAdj.length === 0) continue;
+        if (pass === 0 && startAdj.length === 2) continue;
+        if (pass === 1 && startAdj.length !== 2) continue;
+
+        for (var ei = 0; ei < startAdj.length; ei++){
+          var firstEdge = startAdj[ei];
+          if (edgeUsed[firstEdge.edgeId]) continue;
+          edgeUsed[firstEdge.edgeId] = 1;
+
+          var curr = firstEdge.to;
+          var chain = [startNode, curr];
+
+          while (adj.get(curr).length === 2){
+            var cAdj = adj.get(curr);
+            var nextEdge = null;
+            for (var ci2 = 0; ci2 < cAdj.length; ci2++){
+              if (!edgeUsed[cAdj[ci2].edgeId]){
+                nextEdge = cAdj[ci2];
+                break;
+              }
+            }
+            if (!nextEdge) break;
+            edgeUsed[nextEdge.edgeId] = 1;
+            curr = nextEdge.to;
+            chain.push(curr);
+            if (curr === startNode) break;
+          }
+
+          rawChains.push(chain);
+        }
+      }
+    }
+
+    for (var rci = 0; rci < rawChains.length; rci++){
+      var chIds = rawChains[rci];
+      if (chIds.length < 2) continue;
+      var centered = [];
+      for (var k = 0; k < chIds.length; k++){
+        var nid = chIds[k];
+        var nx = nid % cols;
+        var ny = (nid - nx) / cols;
+        centered.push({ x: nx * step - size / 2, y: ny * step - size / 2 });
+      }
+      var endDist = Math.hypot(
+        centered[0].x - centered[centered.length - 1].x,
+        centered[0].y - centered[centered.length - 1].y
+      );
+      var isClosed = centered.length >= 4 && endDist < 4;
+      if (isClosed && endDist < 0.01 && centered.length > 3){
+        centered.pop();
+      }
+
+      var smoothed = chaikinSmooth(centered, isClosed);
+      smoothed = chaikinSmooth(smoothed, isClosed);
+      if (isClosed && smoothed.length >= 3){
+        smoothed.push({ x: smoothed[0].x, y: smoothed[0].y });
+      }
+      var resampled = resamplePolyline(smoothed, curSpacing);
+      if (resampled.length >= 2){
+        strokes.push(resampled);
+      }
+    }
+
+    strokes.sort(function(a, b){
+      var scoreA = latin ? (a[0].x * 0.6 + a[0].y * 0.4) : (a[0].y * 0.7 + a[0].x * 0.3);
+      var scoreB = latin ? (b[0].x * 0.6 + b[0].y * 0.4) : (b[0].y * 0.7 + b[0].x * 0.3);
+      return scoreA - scoreB;
+    });
+  }
+
+  if (ready){
+    setBoundedCache(skeletonCache, CONTOUR_CACHE_MAX, cacheKey, strokes);
+  } else {
+    setBoundedCache(fallbackSkeletonCache, FALLBACK_CONTOUR_CACHE_MAX, cacheKey, strokes);
+  }
+  return strokes;
+}
+
+/* ---------- 7) 引擎 B：真实汉字笔顺（hanzi-writer-data + 3 CDN + 请求去重） ---------- */
+var hanziCache = new Map();
+var inFlightHanzi = new Map();
+
+function fetchHanziMedians(char){
+  if (!/[\u4e00-\u9fff]/.test(char)) return Promise.resolve(null);
+  if (hanziCache.has(char)) return Promise.resolve(hanziCache.get(char));
+  if (inFlightHanzi.has(char)) return inFlightHanzi.get(char);
+
+  var encoded = encodeURIComponent(char);
+  var urls = [
+    "https://fastly.jsdelivr.net/npm/hanzi-writer-data@2.0.1/" + encoded + ".json",
+    "https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0.1/" + encoded + ".json",
+    "https://unpkg.com/hanzi-writer-data@2.0.1/" + encoded + ".json"
+  ];
+
+  var task = (async function(){
+    for (var i = 0; i < urls.length; i++){
+      var url = urls[i];
+      try {
+        var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = controller ? setTimeout(function(){ controller.abort(); }, 3200) : null;
+        var res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (res && res.ok){
+          var data = await res.json();
+          if (data && Array.isArray(data.medians)){
+            setBoundedCache(hanziCache, 600, char, data.medians);
+            return data.medians;
+          }
+        }
+      } catch(_){
+        // 尝试下一个 CDN
+      }
+    }
+    setBoundedCache(hanziCache, 600, char, null);
+    return null;
+  })();
+
+  inFlightHanzi.set(char, task);
+  task.then(function(){ inFlightHanzi.delete(char); }, function(){ inFlightHanzi.delete(char); });
+  return task;
+}
+
+function catmullRomSpline(pts, segmentsPerSpan){
+  if (pts.length < 2) return pts;
+  var segs = segmentsPerSpan || 6;
+  var out = [];
+  for (var i = 0; i < pts.length - 1; i++){
+    var p0 = pts[Math.max(0, i - 1)];
+    var p1 = pts[i];
+    var p2 = pts[i + 1];
+    var p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (var s = 0; s < segs; s++){
+      var t = s / segs;
+      var t2 = t * t;
+      var t3 = t2 * t;
+      var x = 0.5 * (
+        (2 * p1.x) +
+        (-p0.x + p2.x) * t +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+      );
+      var y = 0.5 * (
+        (2 * p1.y) +
+        (-p0.y + p2.y) * t +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+      );
+      out.push({ x: x, y: y });
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+function stylizeMedians(medians, seed){
+  var rand = mulberry32(seed);
+  var spacing = qCfg().resampleSpacing;
+  var strokes = [];
+
+  for (var i = 0; i < medians.length; i++){
+    var rawStroke = medians[i];
+    if (!rawStroke || rawStroke.length < 2) continue;
+    var pts = [];
+    for (var j = 0; j < rawStroke.length; j++){
+      var rx = rawStroke[j][0];
+      var ry = rawStroke[j][1];
+      var nx = ((rx - 512) / 1024) * 124;
+      var ny = ((450 - ry) / 1024) * 124;
+      pts.push({
+        x: nx - ny * 0.08 + (rand() - 0.5) * 2.2,
+        y: ny + (rand() - 0.5) * 2.2
+      });
+    }
+
+    var last = pts[pts.length - 1];
+    var prev = pts[pts.length - 2];
+    var dx = last.x - prev.x;
+    var dy = last.y - prev.y;
+    var d = Math.hypot(dx, dy) || 1;
+    pts.push({
+      x: last.x + (dx / d) * 4.5,
+      y: last.y + (dy / d) * 4.5
+    });
+
+    var smooth = catmullRomSpline(pts, 6);
+    var resampled = resamplePolyline(smooth, spacing);
+    if (resampled.length >= 2) strokes.push(resampled);
+  }
+  return strokes;
+}
+
+var glyphBoxCache = new Map();
+var fallbackGlyphBoxCache = new Map();
+
+function getGlyphBox(char, fontFamily){
+  var ready = isFontCharReady(fontFamily, char);
+  var cacheKey = fontCachePrefix(fontFamily) + "|" + char;
+  if (glyphBoxCache.has(cacheKey)){
+    var cached = glyphBoxCache.get(cacheKey);
+    glyphBoxCache.delete(cacheKey);
+    glyphBoxCache.set(cacheKey, cached);
+    return cached;
+  }
+  if (!ready && fallbackGlyphBoxCache.has(cacheKey)){
+    var fbCached = fallbackGlyphBoxCache.get(cacheKey);
+    fallbackGlyphBoxCache.delete(cacheKey);
+    fallbackGlyphBoxCache.set(cacheKey, fbCached);
+    return fbCached;
+  }
+  if (ready && fallbackGlyphBoxCache.has(cacheKey)){
+    fallbackGlyphBoxCache.delete(cacheKey);
+  }
+
+  var size = 180;
+  var half = size / 2;
+  offCtx.clearRect(0, 0, size, size);
+  offCtx.fillStyle = "#000000";
+  offCtx.textAlign = "center";
+  offCtx.textBaseline = "middle";
+  offCtx.font = fontSpec(fontFamily);
+  offCtx.fillText(char, half, half + 4);
+
+  var imgData = offCtx.getImageData(0, 0, size, size).data;
+  var minX = size, maxX = -1, minY = size, maxY = -1;
+  var step = 2;
+  for (var py = 0; py < size; py += step){
+    var rowOff = py * size;
+    for (var px = 0; px < size; px += step){
+      if (imgData[(rowOff + px) * 4 + 3] >= 48){
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+    }
+  }
+
+  var box;
+  if (maxX >= minX && maxY >= minY){
+    var midY = (minY + maxY) * 0.5;
+    var topSumX = 0, topCnt = 0, botSumX = 0, botCnt = 0;
+    for (var sy = minY; sy <= maxY; sy += step){
+      var sRow = sy * size;
+      for (var sx = minX; sx <= maxX; sx += step){
+        if (imgData[(sRow + sx) * 4 + 3] >= 48){
+          if (sy < midY){ topSumX += sx; topCnt++; }
+          else { botSumX += sx; botCnt++; }
+        }
+      }
+    }
+    var h = Math.max(8, maxY - minY);
+    var slant = 0;
+    if (topCnt > 6 && botCnt > 6 && h > 24){
+      slant = clamp(((topSumX / topCnt) - (botSumX / botCnt)) / Math.max(24, h * 0.52), -0.30, 0.30);
+    }
+    box = {
+      cx: (minX + maxX) * 0.5 - half,
+      cy: (minY + maxY) * 0.5 - half,
+      w: Math.max(8, maxX - minX),
+      h: h,
+      slant: slant
+    };
+  } else {
+    box = { cx: 0, cy: 0, w: 112, h: 112, slant: 0.06 };
+  }
+
+  if (ready){
+    setBoundedCache(glyphBoxCache, CONTOUR_CACHE_MAX, cacheKey, box);
+  } else {
+    setBoundedCache(fallbackGlyphBoxCache, FALLBACK_CONTOUR_CACHE_MAX, cacheKey, box);
+  }
+  return box;
+}
+
+function fitMediansToGlyph(medians, glyphBox, seed){
+  var rand = mulberry32(seed);
+  var spacing = qCfg().resampleSpacing;
+
+  var mMinX = Infinity, mMaxX = -Infinity, mMinY = Infinity, mMaxY = -Infinity;
+  for (var i = 0; i < medians.length; i++){
+    var rawS = medians[i];
+    if (!rawS) continue;
+    for (var j = 0; j < rawS.length; j++){
+      var bx = ((rawS[j][0] - 512) / 1024) * 124;
+      var by = ((450 - rawS[j][1]) / 1024) * 124;
+      if (bx < mMinX) mMinX = bx;
+      if (bx > mMaxX) mMaxX = bx;
+      if (by < mMinY) mMinY = by;
+      if (by > mMaxY) mMaxY = by;
+    }
+  }
+
+  if (!isFinite(mMinX)) return [];
+
+  var mW = Math.max(0, mMaxX - mMinX);
+  var mH = Math.max(0, mMaxY - mMinY);
+  var mCx = (mMinX + mMaxX) * 0.5;
+  var mCy = (mMinY + mMaxY) * 0.5;
+
+  var targetW = Math.max(10, glyphBox.w - 10);
+  var targetH = Math.max(10, glyphBox.h - 10);
+  var rawSx = mW > 14 ? (targetW / mW) : (mH > 14 ? (targetH / mH) : 1);
+  var rawSy = mH > 14 ? (targetH / mH) : rawSx;
+  var sx = clamp(rawSx, 0.65, 1.45);
+  var sy = clamp(rawSy, 0.65, 1.45);
+  var slant = glyphBox.slant || 0;
+
+  var strokes = [];
+  for (var s = 0; s < medians.length; s++){
+    var rawStroke = medians[s];
+    if (!rawStroke || rawStroke.length < 2) continue;
+    var pts = [];
+    for (var k = 0; k < rawStroke.length; k++){
+      var nbx = ((rawStroke[k][0] - 512) / 1024) * 124;
+      var nby = ((450 - rawStroke[k][1]) / 1024) * 124;
+      var dx = (nbx - mCx) * sx;
+      var dy = (nby - mCy) * sy;
+      pts.push({
+        x: glyphBox.cx + dx - dy * slant + (rand() - 0.5) * 1.4,
+        y: glyphBox.cy + dy + (rand() - 0.5) * 1.4
+      });
+    }
+
+    var last = pts[pts.length - 1];
+    var prev = pts[pts.length - 2];
+    var tdx = last.x - prev.x;
+    var tdy = last.y - prev.y;
+    var td = Math.hypot(tdx, tdy) || 1;
+    pts.push({
+      x: last.x + (tdx / td) * 4.0,
+      y: last.y + (tdy / td) * 4.0
+    });
+
+    var smooth = catmullRomSpline(pts, 5);
+    var resampled = resamplePolyline(smooth, spacing);
+    if (resampled.length >= 2) strokes.push(resampled);
+  }
+  return strokes;
+}
+
+/* ---------- 8) 歌词编译、字体变换与响应式多行排版 ---------- */
+var activeCompile = {
+  key: "",
+  text: "",
+  lineIdx: -1,
+  chars: [],
+  totalTimelineLen: 100,
+  hasUnreadyFonts: false,
+  layout: null
+};
+
+function resolveFontForChar(lineIdx, cIdx, ch){
+  if (ch && isLatinChar(ch)) return LATIN_FONT;
+  if (CFG.fontStyle === "hanzi"){
+    return (CFG.engine === "stroke" && /[\u4e00-\u9fff]/.test(ch)) ? "hanzi" : FONTS[0];
+  }
+  if (CFG.fontStyle === "cycle"){
+    var idx = lineIdx >= 0 ? lineIdx : 0;
+    return FONTS[idx % FONTS.length];
+  }
+  if (CFG.fontStyle === "mix"){
+    var mixSeed = (songSeed ^ ((lineIdx + 2) * 1315423911) ^ ((cIdx + 1) * 2654435761)) >>> 0;
+    var r = mulberry32(mixSeed)();
+    return FONTS[Math.floor(r * FONTS.length) % FONTS.length];
+  }
+  if (FONTS.indexOf(CFG.fontStyle) >= 0) return CFG.fontStyle;
+  return (CFG.engine === "stroke" && /[\u4e00-\u9fff]/.test(ch)) ? "hanzi" : FONTS[0];
+}
+
+function getActiveTextSpec(){
+  if (S.idx >= 0 && S.lines[S.idx]){
+    var ln = S.lines[S.idx];
+    return {
+      key: "L|" + S.idx + "|" + ln.text,
+      text: ln.text,
+      lineIdx: S.idx,
+      isIntro: false
+    };
+  }
+  var introTitle = (SONG.name && SONG.name.trim()) ? SONG.name.trim() : "如此可爱的我们";
+  return {
+    key: "I|" + introTitle,
+    text: introTitle,
+    lineIdx: -1,
+    isIntro: true
+  };
+}
+
+function isWordChar(item){
+  return item && !item.isSpace && /[A-Za-z0-9'\-]/.test(item.char);
+}
+
+function splitRowsBalanced(chars, numRows){
+  var n = chars.length;
+  if (numRows <= 1 || n <= 1) return [chars.slice()];
+  var prefixW = new Array(n + 1);
+  prefixW[0] = 0;
+  for (var i = 0; i < n; i++){
+    prefixW[i + 1] = prefixW[i] + (chars[i].advance || CHAR_STEP);
+  }
+
+  var rows = [];
+  var cursor = 0;
+  for (var r = 0; r < numRows; r++){
+    var remRows = numRows - r;
+    while (cursor < n && chars[cursor].isSpace) cursor++;
+    if (cursor >= n) break;
+
+    var end = n;
+    if (remRows > 1){
+      var remW = prefixW[n] - prefixW[cursor];
+      var targetW = remW / remRows;
+      var idealEnd = cursor + 1;
+      var maxEnd = (n - cursor >= remRows) ? (n - (remRows - 1)) : (n - 1);
+
+      var bestMidDist = Infinity;
+      for (var j = cursor + 1; j <= maxEnd; j++){
+        var w = prefixW[j] - prefixW[cursor];
+        var d = Math.abs(w - targetW);
+        if (d < bestMidDist){
+          bestMidDist = d;
+          idealEnd = j;
+        }
+      }
+
+      var bestBoundary = -1;
+      var bestScore = Infinity;
+      for (var k = cursor + 1; k <= maxEnd; k++){
+        var prevItem = chars[k - 1];
+        var nextItem = chars[k];
+        if (isWordChar(prevItem) && isWordChar(nextItem)) continue;
+        var wAtK = prefixW[k] - prefixW[cursor];
+        var atSpace = prevItem.isSpace || nextItem.isSpace;
+        var score = Math.abs(wAtK - targetW) - (atSpace ? 20 : 0);
+        if (score < bestScore){
+          bestScore = score;
+          bestBoundary = k;
+        }
+      }
+      end = (bestBoundary > cursor) ? bestBoundary : idealEnd;
+    }
+
+    var row = chars.slice(cursor, end);
+    while (row.length && row[0].isSpace) row.shift();
+    while (row.length && row[row.length - 1].isSpace) row.pop();
+    if (row.length) rows.push(row);
+    cursor = end;
+    while (cursor < n && chars[cursor].isSpace) cursor++;
+  }
+  return rows.length ? rows : [chars.slice()];
+}
+
+function computeLayout(chars, viewW, viewH){
+  var count = chars.length;
+  if (count === 0){
+    return { scale: 1, positions: [] };
+  }
+
+  var theta = (CFG.tilt * PI) / 180;
+  var absCos = Math.abs(Math.cos(theta));
+  var absSin = Math.abs(Math.sin(theta));
+  var stretch = CFG.stretch;
+
+  var safeW = Math.max(120, viewW * 0.84);
+  var safeH = Math.max(120, viewH * 0.72);
+  var maxSingleScale = Math.min(1.45, Math.max(0.74, viewW / 760));
+
+  var maxCandidateRows = Math.min(4, Math.max(1, Math.ceil(count / 2)));
+  var bestRows = null;
+  var bestScale = 0;
+  var bestScore = -1;
+
+  for (var r = 1; r <= maxCandidateRows; r++){
+    var rows = splitRowsBalanced(chars, r);
+    var maxRowW = 0;
+    for (var ri = 0; ri < rows.length; ri++){
+      var rw = 0;
+      for (var ci = 0; ci < rows[ri].length; ci++){
+        rw += (rows[ri][ci].advance || CHAR_STEP);
+      }
+      if (rw > maxRowW) maxRowW = rw;
+    }
+    var blockW = Math.max(maxRowW + 40, 260);
+    var blockH = (rows.length * ROW_STEP + 24) * stretch;
+
+    var rotW = blockW * absCos + blockH * absSin;
+    var rotH = blockW * absSin + blockH * absCos;
+    var fitScale = Math.min(safeW / rotW, safeH / rotH);
+    var clampedScale = clamp(fitScale, 0.28, maxSingleScale);
+
+    // 宽屏短句优先保持单行张力，窄屏或长句自动均衡换行提升可读性
+    var score = clampedScale * (r === 1 ? 1.12 : 1.0);
+    if (r === 1 && fitScale >= 0.70 && maxRowW <= CHAR_STEP * 10.5){
+      bestRows = rows;
+      bestScale = clampedScale;
+      break;
+    }
+    if (!bestRows || score > bestScore){
+      bestRows = rows;
+      bestScale = clampedScale;
+      bestScore = score;
+    }
+  }
+
+  var positions = new Array(count);
+  var totalRows = bestRows.length;
+  var startY = -((totalRows - 1) * ROW_STEP) / 2;
+
+  for (var rowIdx = 0; rowIdx < totalRows; rowIdx++){
+    var row = bestRows[rowIdx];
+    var rowTotalW = 0;
+    for (var col = 0; col < row.length; col++){
+      rowTotalW += (row[col].advance || CHAR_STEP);
+    }
+    var accumW = 0;
+    var ry = startY + rowIdx * ROW_STEP;
+    for (var col = 0; col < row.length; col++){
+      var item = row[col];
+      var adv = item.advance || CHAR_STEP;
+      positions[item.cIdx] = {
+        x: -rowTotalW / 2 + accumW + adv / 2,
+        y: ry
+      };
+      accumW += adv;
+    }
+  }
+
+  return { scale: bestScale, positions: positions };
+}
+
+var prewarmGen = 0;
+var prewarmTimer = 0;
+
+function cancelPrewarm(){
+  prewarmGen++;
+  if (prewarmTimer){
+    clearTimeout(prewarmTimer);
+    prewarmTimer = 0;
+  }
+}
+
+function scheduleNextLinePrewarm(){
+  cancelPrewarm();
+  var nextIdx = S.idx + 1;
+  if (S.idx < 0 || nextIdx >= S.lines.length) return;
+  var nextLine = S.lines[nextIdx];
+  if (!nextLine || !nextLine.text) return;
+
+  var gen = prewarmGen;
+  var charsArr = Array.from(nextLine.text);
+  var cursor = 0;
+  var engineSnap = CFG.engine;
+
+  function step(){
+    prewarmTimer = 0;
+    if (gen !== prewarmGen) return;
+
+    while (cursor < charsArr.length){
+      var i = cursor++;
+      var ch = charsArr[i];
+      if (!ch || ch.trim() === "") continue;
+
+      var fam = resolveFontForChar(nextIdx, i, ch);
+      if (engineSnap === "stroke" && /[\u4e00-\u9fff]/.test(ch)){
+        if (!hanziCache.has(ch) && !inFlightHanzi.has(ch)){
+          fetchHanziMedians(ch);
+          if (fam !== "hanzi" && !isFontCharReady(fam, ch)){
+            requestFontLoad(fam, ch);
+          }
+          break;
+        }
+        if (hanziCache.get(ch)){
+          if (fam !== "hanzi" && !isFontCharReady(fam, ch)){
+            requestFontLoad(fam, ch);
+          }
+          continue;
+        }
+      }
+
+      var renderFam = (fam === "hanzi") ? FONTS[0] : fam;
+      var wantSkeleton = (engineSnap === "solid" && isLatinChar(ch)) ||
+        (engineSnap === "stroke");
+
+      if (wantSkeleton){
+        var skKey = fontCachePrefix(renderFam, "600") + "|" + ch;
+        if (!skeletonCache.has(skKey) && !fallbackSkeletonCache.has(skKey)){
+          if (!isFontCharReady(renderFam, ch, "600")){
+            requestFontLoad(renderFam, ch, "600");
+          }
+          extractFontSkeleton(ch, renderFam);
+          break;
+        }
+      } else {
+        var ctKey = fontCachePrefix(renderFam) + "|" + ch;
+        if (!contourCache.has(ctKey) && !fallbackContourCache.has(ctKey)){
+          if (!isFontCharReady(renderFam, ch)){
+            requestFontLoad(renderFam, ch);
+          }
+          extractFontContours(ch, renderFam);
+          break;
+        }
+      }
+    }
+
+    if (cursor < charsArr.length && gen === prewarmGen){
+      prewarmTimer = setTimeout(step, 24);
+    }
+  }
+
+  if (charsArr.length > 0){
+    prewarmTimer = setTimeout(step, 24);
+  }
+}
+
+function compileActiveLine(forceRebuild){
+  cancelPrewarm();
+  lastFinishedSig = "";
+  var spec = getActiveTextSpec();
+  var text = spec.text;
+  var lineIdx = spec.lineIdx;
+  var charsArr = Array.from(text || "");
+
+  var lineSeed = hashSeed(songSeed + "|" + lineIdx + "|" + text);
+  var rand = mulberry32(lineSeed);
+
+  var nextChars = [];
+  var accumTimeline = 0;
+  var strokePause = 18;
+  var charPause = 45;
+  var hasUnready = false;
+  var missingHanzi = [];
+  var fontsToLoad = new Map();
+
+  for (var i = 0; i < charsArr.length; i++){
+    var ch = charsArr[i];
+    if (ch.trim() === ""){
+      nextChars.push({
+        cIdx: i,
+        char: ch,
+        isSpace: true,
+        isLatin: false,
+        advance: measureCharAdvance(ch, FONTS[0]),
+        fontFamily: FONTS[0],
+        strokes: [],
+        charTotalLen: 0,
+        startTimeLen: accumTimeline,
+        endTimeLen: accumTimeline,
+        offsetY: 0,
+        scale: 1,
+        rot: 0,
+        isCenterline: false
+      });
+      continue;
+    }
+
+    var latin = isLatinChar(ch);
+    var fontFamily = resolveFontForChar(lineIdx, i, ch);
+    var advance = measureCharAdvance(ch, fontFamily);
+    var strokes = [];
+    var isCenterline = false;
+    var strokeFontReveal = false;
+    var fontUnready = false;
+
+    if (CFG.engine === "stroke" && /[\u4e00-\u9fff]/.test(ch)){
+      if (hanziCache.has(ch)){
+        var medians = hanziCache.get(ch);
+        if (medians && medians.length > 0){
+          if (fontFamily === "hanzi"){
+            strokes = stylizeMedians(medians, (lineSeed + i * 97) >>> 0);
+            isCenterline = true;
+          } else {
+            if (!isFontCharReady(fontFamily, ch)){
+              hasUnready = true;
+              fontUnready = true;
+              var ftKeyR = fontCachePrefix(fontFamily);
+              var ftEntryR = fontsToLoad.get(ftKeyR);
+              if (!ftEntryR) fontsToLoad.set(ftKeyR, { fam: fontFamily, weight: undefined, chars: ch });
+              else ftEntryR.chars += ch;
+            }
+            var gBox = getGlyphBox(ch, fontFamily);
+            strokes = fitMediansToGlyph(medians, gBox, (lineSeed + i * 97) >>> 0);
+            isCenterline = true;
+            strokeFontReveal = true;
+          }
+        }
+      } else {
+        missingHanzi.push(ch);
+        if (fontFamily !== "hanzi" && !isFontCharReady(fontFamily, ch)){
+          hasUnready = true;
+          fontUnready = true;
+          var ftKeyM = fontCachePrefix(fontFamily);
+          var ftEntryM = fontsToLoad.get(ftKeyM);
+          if (!ftEntryM) fontsToLoad.set(ftKeyM, { fam: fontFamily, weight: undefined, chars: ch });
+          else ftEntryM.chars += ch;
+        }
+      }
+    }
+
+    var effectiveFontFamily = (fontFamily === "hanzi") ? FONTS[0] : fontFamily;
+    if (strokes.length === 0){
+      var useSkeleton = (CFG.engine === "solid" && latin) || (CFG.engine === "stroke");
+      var reqWeight = useSkeleton ? "600" : undefined;
+      if (!isFontCharReady(effectiveFontFamily, ch, reqWeight)){
+        hasUnready = true;
+        fontUnready = true;
+        var ftKey = fontCachePrefix(effectiveFontFamily, reqWeight);
+        var ftEntry = fontsToLoad.get(ftKey);
+        if (!ftEntry) fontsToLoad.set(ftKey, { fam: effectiveFontFamily, weight: reqWeight, chars: ch });
+        else ftEntry.chars += ch;
+      }
+      if (useSkeleton){
+        strokes = extractFontSkeleton(ch, effectiveFontFamily);
+        isCenterline = true;
+      } else {
+        strokes = extractFontContours(ch, effectiveFontFamily);
+        isCenterline = false;
+      }
+    }
+
+    var charStart = accumTimeline;
+    var charLocalLen = 0;
+    var strokeMeta = [];
+    for (var s = 0; s < strokes.length; s++){
+      var pts = strokes[s];
+      var len = pts[pts.length - 1].len;
+      var sStart = accumTimeline;
+      accumTimeline += len + strokePause;
+      strokeMeta.push({
+        pts: pts,
+        len: len,
+        startLen: sStart,
+        endLen: sStart + len,
+        localStart: charLocalLen,
+        localEnd: charLocalLen + len
+      });
+      charLocalLen += len + strokePause;
+    }
+    var charEndWithPause = accumTimeline;
+    accumTimeline += charPause;
+
+    nextChars.push({
+      cIdx: i,
+      char: ch,
+      isSpace: false,
+      isLatin: latin,
+      advance: advance,
+      fontFamily: effectiveFontFamily,
+      fontUnready: fontUnready,
+      strokes: strokeMeta,
+      charTotalLen: Math.max(1, charLocalLen),
+      startTimeLen: charStart,
+      endTimeLen: charEndWithPause,
+      offsetY: latin ? (rand() - 0.5) * 9 : (rand() - 0.5) * 32,
+      scale: latin ? (1 + (rand() - 0.5) * 0.08) : (1 + (rand() - 0.5) * 0.22),
+      rot: latin ? (rand() - 0.5) * 0.06 : (rand() - 0.5) * 0.16,
+      isCenterline: isCenterline,
+      strokeFontReveal: strokeFontReveal
+    });
+  }
+
+  activeCompile.key = spec.key;
+  activeCompile.text = text;
+  activeCompile.lineIdx = lineIdx;
+  activeCompile.chars = nextChars;
+  activeCompile.totalTimelineLen = Math.max(100, accumTimeline);
+  activeCompile.hasUnreadyFonts = hasUnready;
+  activeCompile.layout = computeLayout(nextChars, W, H);
+
+  // 触发未就绪字体按需加载
+  fontsToLoad.forEach(function(entry){
+    requestFontLoad(entry.fam, entry.chars, entry.weight);
+  });
+
+  // 触发缺失汉字笔顺异步拉取（去重）
+  if (missingHanzi.length > 0){
+    var targetKey = spec.key;
+    var uniq = {};
+    for (var m = 0; m < missingHanzi.length; m++){
+      var mCh = missingHanzi[m];
+      if (uniq[mCh]) continue;
+      uniq[mCh] = true;
+      fetchHanziMedians(mCh).then(function(med){
+        if (med && activeCompile.key === targetKey && CFG.engine === "stroke"){
+          compileActiveLine(true);
+        }
+      });
+    }
+  }
+
+  scheduleNextLinePrewarm();
+}
+
+function onFontLoadedUpgrade(){
+  if (!activeCompile.hasUnreadyFonts) return;
+  var upgraded = false;
+  var chars = activeCompile.chars;
+  for (var i = 0; i < chars.length; i++){
+    var c = chars[i];
+    var w = (c.isCenterline && !c.strokeFontReveal) ? "600" : undefined;
+    if (c.fontUnready && isFontCharReady(c.fontFamily, c.char, w)){
+      upgraded = true;
+      break;
+    }
+  }
+  if (upgraded){
+    fallbackContourCache.clear();
+    fallbackSkeletonCache.clear();
+    fallbackGlyphBoxCache.clear();
+    compileActiveLine(true);
+  }
+}
+
+try {
+  if (document.fonts && typeof document.fonts.addEventListener === "function"){
+    document.fonts.addEventListener("loadingdone", onFontLoadedUpgrade);
+  }
+  addEventListener("load", function(){
+    if (activeCompile.hasUnreadyFonts){
+      loadedFontAttempted.clear();
+      compileActiveLine(true);
+    }
+  });
+} catch(_){}
+
+/* ---------- 9) 离屏背景与云朵缓存 ---------- */
+var cloudBuffer = null;
+var cloudBufW = 0, cloudBufH = 0;
+
+var paperBuffer = null, paperBufKey = "";
+var cinemaBuffer = null, cinemaBufKey = "";
+var skyBuffer = null, fenceBuffer = null, skyBufKey = "";
+
+function bgPixelSize(viewW, viewH){
+  return {
+    pw: Math.max(2, Math.round(viewW * dpr)),
+    ph: Math.max(2, Math.round(viewH * dpr))
+  };
+}
+
+function drawCloudEllipse(g, cx, cy, rx, ry){
+  g.save();
+  g.translate(cx, cy);
+  g.scale(rx, ry);
+  var grad = g.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
+  grad.addColorStop(0, "rgba(255,255,255,0.78)");
+  grad.addColorStop(0.50, "rgba(255,255,255,0.52)");
+  grad.addColorStop(0.78, "rgba(255,255,255,0.18)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(0, 0, 1.0, 0, PI * 2);
+  g.fill();
+  g.restore();
+}
+
+function ensureCloudBuffer(viewW, viewH){
+  var bw = Math.max(128, Math.round(viewW));
+  var bh = Math.max(128, Math.round(viewH));
+  if (cloudBuffer && cloudBufW === bw && cloudBufH === bh) return;
+
+  cloudBufW = bw;
+  cloudBufH = bh;
+  if (!cloudBuffer) cloudBuffer = document.createElement("canvas");
+  // 使用 0.5x 分辨率离屏绘制，手机端绘制更轻盈，同时柔焦更自然
+  var scale = 0.5;
+  cloudBuffer.width = Math.max(64, Math.round(bw * scale));
+  cloudBuffer.height = Math.max(64, Math.round(bh * scale));
+
+  var g = cloudBuffer.getContext("2d");
+  g.clearRect(0, 0, cloudBuffer.width, cloudBuffer.height);
+  g.save();
+  g.scale(scale, scale);
+  var pad = 34;
+  drawCloudEllipse(g, bw * 0.78, bh * 0.52, bw * 0.16 + pad, bh * 0.16 + pad);
+  drawCloudEllipse(g, bw * 0.88, bh * 0.62, bw * 0.14 + pad, bh * 0.14 + pad);
+  drawCloudEllipse(g, bw * 0.69, bh * 0.62, bw * 0.11 + pad, bh * 0.11 + pad);
+  g.restore();
+}
+
+function ensurePaperBuffer(viewW, viewH){
+  var key = viewW + "|" + viewH + "|" + dpr;
+  if (paperBuffer && paperBufKey === key) return;
+  paperBufKey = key;
+  var sz = bgPixelSize(viewW, viewH);
+  if (!paperBuffer) paperBuffer = document.createElement("canvas");
+  paperBuffer.width = sz.pw;
+  paperBuffer.height = sz.ph;
+
+  var g = paperBuffer.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, sz.pw, sz.ph);
+  g.setTransform(sz.pw / viewW, 0, 0, sz.ph / viewH, 0, 0);
+
+  g.fillStyle = "#F7F5F0";
+  g.fillRect(0, 0, viewW, viewH);
+  var pGrad = g.createRadialGradient(
+    viewW / 2, viewH / 2, viewW * 0.2,
+    viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.72
+  );
+  pGrad.addColorStop(0, "rgba(255,255,255,0)");
+  pGrad.addColorStop(1, "rgba(180,174,160,0.14)");
+  g.fillStyle = pGrad;
+  g.fillRect(0, 0, viewW, viewH);
+}
+
+function ensureCinemaBuffer(viewW, viewH){
+  var key = viewW + "|" + viewH + "|" + dpr;
+  if (cinemaBuffer && cinemaBufKey === key) return;
+  cinemaBufKey = key;
+  var sz = bgPixelSize(viewW, viewH);
+  if (!cinemaBuffer) cinemaBuffer = document.createElement("canvas");
+  cinemaBuffer.width = sz.pw;
+  cinemaBuffer.height = sz.ph;
+
+  var g = cinemaBuffer.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, sz.pw, sz.ph);
+  g.setTransform(sz.pw / viewW, 0, 0, sz.ph / viewH, 0, 0);
+
+  var cGrad = g.createRadialGradient(
+    viewW / 2, viewH * 0.45, 40,
+    viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.65
+  );
+  cGrad.addColorStop(0, "#1E2027");
+  cGrad.addColorStop(1, "#111216");
+  g.fillStyle = cGrad;
+  g.fillRect(0, 0, viewW, viewH);
+}
+
+function ensureSkyBuffers(viewW, viewH){
+  var key = viewW + "|" + viewH + "|" + dpr;
+  if (skyBuffer && fenceBuffer && skyBufKey === key) return;
+  skyBufKey = key;
+  var sz = bgPixelSize(viewW, viewH);
+
+  if (!skyBuffer) skyBuffer = document.createElement("canvas");
+  skyBuffer.width = sz.pw;
+  skyBuffer.height = sz.ph;
+  var sg = skyBuffer.getContext("2d");
+  sg.setTransform(1, 0, 0, 1, 0, 0);
+  sg.clearRect(0, 0, sz.pw, sz.ph);
+  sg.setTransform(sz.pw / viewW, 0, 0, sz.ph / viewH, 0, 0);
+
+  var sky = sg.createLinearGradient(0, 0, viewW * 0.85, viewH);
+  sky.addColorStop(0, "#2B72B0");
+  sky.addColorStop(0.45, "#4F96CF");
+  sky.addColorStop(0.8, "#87BEE6");
+  sky.addColorStop(1, "#BDDDF2");
+  sg.fillStyle = sky;
+  sg.fillRect(0, 0, viewW, viewH);
+
+  if (!fenceBuffer) fenceBuffer = document.createElement("canvas");
+  fenceBuffer.width = sz.pw;
+  fenceBuffer.height = sz.ph;
+  var fg = fenceBuffer.getContext("2d");
+  fg.setTransform(1, 0, 0, 1, 0, 0);
+  fg.clearRect(0, 0, sz.pw, sz.ph);
+  fg.setTransform(sz.pw / viewW, 0, 0, sz.ph / viewH, 0, 0);
+
+  var x1 = viewW * 0.22;
+  var y1 = viewH;
+  var x2 = viewW;
+  var y2 = viewH * 0.52;
+
+  fg.save();
+  fg.beginPath();
+  fg.moveTo(x1, y1);
+  fg.lineTo(x2, y2);
+  fg.lineTo(viewW, viewH);
+  fg.closePath();
+  fg.clip();
+
+  fg.strokeStyle = "rgba(18, 24, 34, 0.34)";
+  fg.lineWidth = 1.4;
+  var meshStep = 26;
+  var spanMin = -viewH;
+  var spanMax = viewW + viewH;
+  fg.beginPath();
+  for (var d = spanMin; d < spanMax; d += meshStep){
+    fg.moveTo(d, 0);
+    fg.lineTo(d + viewH * 0.65, viewH);
+    fg.moveTo(d + viewH * 0.65, 0);
+    fg.lineTo(d, viewH);
+  }
+  fg.stroke();
+  fg.restore();
+
+  fg.save();
+  fg.strokeStyle = "rgba(16, 22, 32, 0.62)";
+  fg.lineWidth = 4;
+  fg.beginPath();
+  fg.moveTo(x1, y1);
+  fg.lineTo(x2, y2);
+  fg.stroke();
+
+  fg.strokeStyle = "rgba(255, 255, 255, 0.26)";
+  fg.lineWidth = 1.2;
+  fg.beginPath();
+  fg.moveTo(x1, y1 + 3);
+  fg.lineTo(x2, y2 + 3);
+  fg.stroke();
+  fg.restore();
+}
+
+function drawBackground(targetCtx, viewW, viewH, time){
+  if (CFG.scene === "paper"){
+    ensurePaperBuffer(viewW, viewH);
+    targetCtx.drawImage(paperBuffer, 0, 0, viewW, viewH);
+    return;
+  }
+
+  if (CFG.scene === "cinema"){
+    ensureCinemaBuffer(viewW, viewH);
+    targetCtx.drawImage(cinemaBuffer, 0, 0, viewW, viewH);
+    return;
+  }
+
+  // 默认：夏日晴空 + 离屏柔云 + 斜向铁丝网
+  ensureSkyBuffers(viewW, viewH);
+  ensureCloudBuffer(viewW, viewH);
+  targetCtx.drawImage(skyBuffer, 0, 0, viewW, viewH);
+  var drift = Math.sin(time * 0.18) * 18;
+  targetCtx.drawImage(cloudBuffer, drift, 0, viewW, viewH);
+  targetCtx.drawImage(fenceBuffer, 0, 0, viewW, viewH);
+}
+
+/* ---------- 10) 逐帧沸腾线 + Path2D 缓存 + 已完成字符离屏层 + 笔尖精灵 ---------- */
+var hasPath2D = (typeof Path2D === "function");
+var finishedCanvas = document.createElement("canvas");
+var finishedCtx = finishedCanvas.getContext("2d");
+var lastFinishedSig = "";
+
+var penGlowCanvas = null;
+var penGlowKey = "";
+var penGlowSize = 0;
+
+function ensurePenGlow(ink){
+  var key = ink.css + "|" + dpr;
+  if (penGlowCanvas && penGlowKey === key) return;
+  penGlowKey = key;
+  var rad = 14 * dpr;
+  var size = Math.max(4, Math.ceil(rad * 2) + 2);
+  penGlowSize = size;
+  if (!penGlowCanvas) penGlowCanvas = document.createElement("canvas");
+  penGlowCanvas.width = size;
+  penGlowCanvas.height = size;
+  var g = penGlowCanvas.getContext("2d");
+  g.clearRect(0, 0, size, size);
+  var cx = size * 0.5;
+  var cy = size * 0.5;
+  var glow = g.createRadialGradient(cx, cy, 1, cx, cy, rad);
+  glow.addColorStop(0, "#FFFFFF");
+  glow.addColorStop(0.35, ink.css);
+  glow.addColorStop(1, "rgba(" + ink.rgb[0] + "," + ink.rgb[1] + "," + ink.rgb[2] + ",0)");
+  g.fillStyle = glow;
+  g.beginPath();
+  g.arc(cx, cy, rad, 0, PI * 2);
+  g.fill();
+}
+
+var STROKE_MASK_SIZE = 360;
+var STROKE_MASK_SCALE = STROKE_MASK_SIZE / 180;
+var STROKE_MASK_HALF = STROKE_MASK_SIZE * 0.5;
+var strokeCompCanvas = document.createElement("canvas");
+strokeCompCanvas.width = STROKE_MASK_SIZE;
+strokeCompCanvas.height = STROKE_MASK_SIZE;
+var strokeCompCtx = strokeCompCanvas.getContext("2d");
+var strokeMaskCanvas = document.createElement("canvas");
+strokeMaskCanvas.width = STROKE_MASK_SIZE;
+strokeMaskCanvas.height = STROKE_MASK_SIZE;
+var strokeMaskCtx = strokeMaskCanvas.getContext("2d");
+
+function drawStrokeFontReveal(targetCtx, cData, charDrawLen, isWritingChar, inkCss, boilFrame, boilAmp){
+  var activeTip = null;
+  var charProg = clamp(charDrawLen / Math.max(1, cData.charTotalLen), 0, 1);
+  if (charProg <= 0) return null;
+
+  var passes = CFG.passes;
+  var fillFrac = CFG.fillAlpha / 100;
+  var seed0 = cData.cIdx * 73.1 + boilFrame * 13.7;
+  var jx0 = smoothNoise1D(seed0) * boilAmp * 0.34;
+  var jy0 = smoothNoise1D(seed0 + 31.7) * boilAmp * 0.34;
+  var jRot = smoothNoise1D(seed0 + 67.3) * boilAmp * 0.0028;
+
+  // 1) 在离屏画布绘制真实书法字体 + 8fps 手绘沸腾墨边
+  strokeCompCtx.setTransform(1, 0, 0, 1, 0, 0);
+  strokeCompCtx.globalCompositeOperation = "source-over";
+  strokeCompCtx.globalAlpha = 1;
+  strokeCompCtx.clearRect(0, 0, STROKE_MASK_SIZE, STROKE_MASK_SIZE);
+
+  strokeCompCtx.save();
+  strokeCompCtx.setTransform(STROKE_MASK_SCALE, 0, 0, STROKE_MASK_SCALE, STROKE_MASK_HALF, STROKE_MASK_HALF);
+  strokeCompCtx.rotate(jRot);
+  strokeCompCtx.font = fontSpec(cData.fontFamily);
+  strokeCompCtx.textAlign = "center";
+  strokeCompCtx.textBaseline = "middle";
+  strokeCompCtx.lineCap = "round";
+  strokeCompCtx.lineJoin = "round";
+
+  if (fillFrac > 0.01){
+    strokeCompCtx.globalAlpha = clamp(fillFrac * 1.04, 0, 0.98);
+    strokeCompCtx.fillStyle = inkCss;
+    strokeCompCtx.fillText(cData.char, jx0, 4 + jy0);
+
+    if (CFG.strokeWidth > 2.2){
+      strokeCompCtx.globalAlpha = clamp(fillFrac * 0.86, 0, 0.88);
+      strokeCompCtx.strokeStyle = inkCss;
+      strokeCompCtx.lineWidth = (CFG.strokeWidth - 2.0) * 1.3;
+      strokeCompCtx.strokeText(cData.char, jx0, 4 + jy0);
+    }
+  }
+
+  var startPass = (fillFrac <= 0.01) ? 0 : 1;
+  for (var p = startPass; p < passes; p++){
+    var pSeed = seed0 + p * 41.3;
+    var offsetScale = (p === 0) ? 0.35 : (0.45 + p * 0.28);
+    var jxp = smoothNoise1D(pSeed) * boilAmp * offsetScale;
+    var jyp = smoothNoise1D(pSeed + 19.3) * boilAmp * offsetScale;
+    strokeCompCtx.strokeStyle = inkCss;
+    strokeCompCtx.lineWidth = Math.max(0.8, CFG.strokeWidth * (fillFrac <= 0.01 ? (1.0 - p * 0.14) : (0.64 - p * 0.08)));
+    strokeCompCtx.globalAlpha = (fillFrac <= 0.01)
+      ? Math.max(0.45, 0.94 - p * 0.16)
+      : (0.38 / p);
+    strokeCompCtx.strokeText(cData.char, jxp, 4 + jyp);
+  }
+  strokeCompCtx.restore();
+
+  // 2) 未写完时按真实汉字笔顺逐笔生成遮罩，并用 destination-in 裁出对应笔画
+  if (charProg < 1){
+    var brushW = cData.fontFamily === "Ma Shan Zheng" ? 36
+      : cData.fontFamily === "Liu Jian Mao Cao" ? 34
+      : 32;
+
+    strokeMaskCtx.setTransform(1, 0, 0, 1, 0, 0);
+    strokeMaskCtx.globalCompositeOperation = "source-over";
+    strokeMaskCtx.globalAlpha = 1;
+    strokeMaskCtx.clearRect(0, 0, STROKE_MASK_SIZE, STROKE_MASK_SIZE);
+
+    strokeMaskCtx.save();
+    strokeMaskCtx.setTransform(STROKE_MASK_SCALE, 0, 0, STROKE_MASK_SCALE, STROKE_MASK_HALF, STROKE_MASK_HALF);
+    strokeMaskCtx.strokeStyle = "#000000";
+    strokeMaskCtx.lineWidth = brushW;
+    strokeMaskCtx.lineCap = "round";
+    strokeMaskCtx.lineJoin = "round";
+
+    for (var sIdx = 0; sIdx < cData.strokes.length; sIdx++){
+      var stroke = cData.strokes[sIdx];
+      if (charDrawLen <= stroke.localStart) break;
+
+      var drawLimit = Math.min(stroke.len, charDrawLen - stroke.localStart);
+      var isWritingThisStroke = isWritingChar && charDrawLen > stroke.localStart && charDrawLen < stroke.localEnd;
+      var noiseSeed = cData.cIdx * 73.1 + sIdx * 19.7 + boilFrame * 13.7;
+      var pts = stroke.pts;
+
+      strokeMaskCtx.beginPath();
+      var lastTipX = 0;
+      var lastTipY = 0;
+
+      for (var k = 0; k < pts.length; k++){
+        var pt = pts[k];
+        var nVal = smoothNoise1D(k * 0.38 + noiseSeed);
+        var jitter = nVal * boilAmp * 0.35;
+        var px = pt.x + pt.nx * jitter;
+        var py = pt.y + pt.ny * jitter;
+
+        if (pt.len <= drawLimit){
+          if (k === 0) strokeMaskCtx.moveTo(px, py);
+          else strokeMaskCtx.lineTo(px, py);
+          lastTipX = px;
+          lastTipY = py;
+        } else {
+          if (k > 0){
+            var prev = pts[k - 1];
+            var segLen = pt.len - prev.len || 1;
+            var t = clamp((drawLimit - prev.len) / segLen, 0, 1);
+            var prevN = smoothNoise1D((k - 1) * 0.38 + noiseSeed) * boilAmp * 0.35;
+            var prevX = prev.x + prev.nx * prevN;
+            var prevY = prev.y + prev.ny * prevN;
+            var ix = prevX + (px - prevX) * t;
+            var iy = prevY + (py - prevY) * t;
+            strokeMaskCtx.lineTo(ix, iy);
+            lastTipX = ix;
+            lastTipY = iy;
+          }
+          break;
+        }
+      }
+      strokeMaskCtx.stroke();
+
+      if (isWritingThisStroke && CFG.showPenTip){
+        var mat = targetCtx.getTransform();
+        activeTip = {
+          x: mat.a * lastTipX + mat.c * lastTipY + mat.e,
+          y: mat.b * lastTipX + mat.d * lastTipY + mat.f
+        };
+      }
+    }
+
+    // 收笔阶段平滑补全超宽连笔飞白，避免 100% 瞬间跳变
+    if (charProg > 0.82){
+      var tailBloom = clamp((charProg - 0.82) / 0.18, 0, 1);
+      strokeMaskCtx.fillStyle = "rgba(0,0,0," + tailBloom + ")";
+      strokeMaskCtx.fillRect(-90, -90, 180, 180);
+    }
+    strokeMaskCtx.restore();
+
+    strokeCompCtx.setTransform(1, 0, 0, 1, 0, 0);
+    strokeCompCtx.globalCompositeOperation = "destination-in";
+    strokeCompCtx.globalAlpha = 1;
+    strokeCompCtx.drawImage(strokeMaskCanvas, 0, 0);
+    strokeCompCtx.globalCompositeOperation = "source-over";
+  }
+
+  targetCtx.save();
+  targetCtx.globalAlpha = 1;
+  targetCtx.drawImage(strokeCompCanvas, -90, -90, 180, 180);
+  targetCtx.restore();
+
+  return activeTip;
+}
+
+function drawCharStrokes(targetCtx, cData, charDrawLen, isWritingChar, inkCss, boilFrame, boilAmp){
+  if (cData.strokeFontReveal){
+    return drawStrokeFontReveal(targetCtx, cData, charDrawLen, isWritingChar, inkCss, boilFrame, boilAmp);
+  }
+  var passes = CFG.passes;
+  var activeTip = null;
+
+  if (!cData.isCenterline){
+    var fillFrac = CFG.engine === "contour" ? 0.08 : (CFG.fillAlpha / 100);
+    var fillRamp = CFG.engine === "contour"
+      ? (charDrawLen >= cData.charTotalLen - 30 ? 1 : 0)
+      : clamp((charDrawLen / cData.charTotalLen - 0.45) / 0.55, 0, 1);
+    var effFillAlpha = fillFrac * fillRamp;
+    if (effFillAlpha > 0.005){
+      targetCtx.save();
+      targetCtx.globalAlpha = effFillAlpha;
+      targetCtx.fillStyle = inkCss;
+      targetCtx.textAlign = "center";
+      targetCtx.textBaseline = "middle";
+      targetCtx.font = fontSpec(cData.fontFamily);
+      targetCtx.fillText(cData.char, 0, 4);
+      targetCtx.restore();
+    }
+  }
+
+  for (var sIdx = 0; sIdx < cData.strokes.length; sIdx++){
+    var stroke = cData.strokes[sIdx];
+    if (charDrawLen <= stroke.localStart) break;
+
+    var drawLimit = Math.min(stroke.len, charDrawLen - stroke.localStart);
+    var isWritingThisStroke = isWritingChar && charDrawLen > stroke.localStart && charDrawLen < stroke.localEnd;
+    var useCachedPath = hasPath2D && drawLimit >= stroke.len && !isWritingThisStroke;
+
+    if (useCachedPath && (stroke.pathAmp !== boilAmp || !stroke.pathCache)){
+      stroke.pathAmp = boilAmp;
+      stroke.pathCache = new Array(24);
+    }
+
+    for (var p = 0; p < passes; p++){
+      var passAlpha = p === 0 ? 0.96 : p === 1 ? 0.84 : p === 2 ? 0.72 : 0.58;
+      var passWidth = (cData.isCenterline ? CFG.strokeWidth * 1.85 : CFG.strokeWidth) * (1 - p * 0.14);
+      var passOffsetScale = p === 0 ? 0.55 : 0.9 + p * 0.45;
+      var noiseSeed = cData.cIdx * 73.1 + sIdx * 19.7 + p * 41.3 + boilFrame * 13.7;
+
+      targetCtx.strokeStyle = inkCss;
+      targetCtx.globalAlpha = passAlpha;
+      targetCtx.lineWidth = Math.max(0.7, passWidth);
+      targetCtx.lineCap = "round";
+      targetCtx.lineJoin = "round";
+
+      var pts = stroke.pts;
+      if (useCachedPath){
+        var cacheIdx = boilFrame * 4 + p;
+        var path = stroke.pathCache[cacheIdx];
+        if (!path){
+          path = new Path2D();
+          for (var k = 0; k < pts.length; k++){
+            var pt = pts[k];
+            var nVal = smoothNoise1D(k * 0.38 + noiseSeed);
+            var jitter = nVal * boilAmp * passOffsetScale;
+            var px = pt.x + pt.nx * jitter;
+            var py = pt.y + pt.ny * jitter;
+            if (k === 0) path.moveTo(px, py);
+            else path.lineTo(px, py);
+          }
+          stroke.pathCache[cacheIdx] = path;
+        }
+        targetCtx.stroke(path);
+        continue;
+      }
+
+      targetCtx.beginPath();
+      var lastTipX = 0;
+      var lastTipY = 0;
+
+      for (var k = 0; k < pts.length; k++){
+        var pt = pts[k];
+        var nVal = smoothNoise1D(k * 0.38 + noiseSeed);
+        var jitter = nVal * boilAmp * passOffsetScale;
+        var px = pt.x + pt.nx * jitter;
+        var py = pt.y + pt.ny * jitter;
+
+        if (pt.len <= drawLimit){
+          if (k === 0) targetCtx.moveTo(px, py);
+          else targetCtx.lineTo(px, py);
+          lastTipX = px;
+          lastTipY = py;
+        } else {
+          if (k > 0){
+            var prev = pts[k - 1];
+            var segLen = pt.len - prev.len || 1;
+            var t = clamp((drawLimit - prev.len) / segLen, 0, 1);
+            var prevN = smoothNoise1D((k - 1) * 0.38 + noiseSeed) * boilAmp * passOffsetScale;
+            var prevX = prev.x + prev.nx * prevN;
+            var prevY = prev.y + prev.ny * prevN;
+            var ix = prevX + (px - prevX) * t;
+            var iy = prevY + (py - prevY) * t;
+            targetCtx.lineTo(ix, iy);
+            lastTipX = ix;
+            lastTipY = iy;
+          }
+          break;
+        }
+      }
+
+      targetCtx.stroke();
+
+      if (p === 0 && isWritingThisStroke && CFG.showPenTip){
+        var mat = targetCtx.getTransform();
+        activeTip = {
+          x: mat.a * lastTipX + mat.c * lastTipY + mat.e,
+          y: mat.b * lastTipX + mat.d * lastTipY + mat.f
+        };
+      }
+    }
+  }
+
+  return activeTip;
+}
+
+function renderStage(){
+  drawBackground(ctx, W, H, AT);
+
+  var chars = activeCompile.chars;
+  if (!chars || chars.length === 0) return;
+
+  var effBoilFps = RM ? 0 : CFG.boilFPS;
+  var effBoilAmp = RM ? 0 : CFG.boilAmp;
+  var boilTick = effBoilFps > 0 ? Math.floor(AT * effBoilFps) : 0;
+  var boilFrame = boilTick % 6;
+
+  var ink = getInkStyle();
+  var layout = activeCompile.layout || computeLayout(chars, W, H);
+  var baseScale = layout.scale;
+  var positions = layout.positions;
+
+  var beatKickScale = (CFG.shake && !RM) ? (1 + beatPulse * 0.032) : 1;
+  var beatKickY = (CFG.shake && !RM) ? (-beatPulse * 4.5) : 0;
+
+  var activeLine = (S.idx >= 0 && S.lines[S.idx]) ? S.lines[S.idx] : null;
+  var useYrc = (CFG.writeMode === "yrc" && activeLine);
+
+  var lineDrawLen = 0;
+  var lineProg = 1;
+  if (!useYrc){
+    if (activeLine){
+      var baseDur = activeLine.dur > 0.4
+        ? Math.min(activeLine.dur * 0.80, Math.max(1.1, activeCompile.totalTimelineLen / 720))
+        : Math.max(1.1, activeCompile.totalTimelineLen / 720);
+      var durSec = Math.max(0.35, baseDur / CFG.writeSpeed);
+      lineProg = clamp((S.t - activeLine.t) / durSec, 0, 1);
+      lineDrawLen = lineProg * activeCompile.totalTimelineLen;
+    } else {
+      // 间奏 / 开场标题：循环一笔一划书写并停留沸腾
+      var introWriteDur = Math.max(1.8, (activeCompile.totalTimelineLen / 720) / CFG.writeSpeed);
+      var holdDur = 2.2;
+      var cycleDur = introWriteDur + holdDur;
+      var cycT = introElapsed % cycleDur;
+      lineProg = clamp(cycT / introWriteDur, 0, 1);
+      lineDrawLen = lineProg * activeCompile.totalTimelineLen;
+    }
+  }
+
+  var finishedIndices = [];
+  var activeChars = [];
+  for (var cIdx = 0; cIdx < chars.length; cIdx++){
+    var cData = chars[cIdx];
+    if (cData.isSpace || cData.strokes.length === 0) continue;
+    if (!positions[cIdx]) continue;
+
+    var charProg = 0;
+    if (useYrc){
+      var n = activeLine.chars.length;
+      var cStart = activeLine.times[cIdx];
+      var cEnd = (cIdx + 1 < n)
+        ? activeLine.times[cIdx + 1]
+        : (activeLine.t + Math.max(0.5, activeLine.dur || 3.4));
+      var span = Math.max(0.22, cEnd - cStart);
+      var writeDur = clamp((cEnd - cStart) * 0.88 / CFG.writeSpeed, 0.16 / CFG.writeSpeed, span);
+      charProg = clamp((S.t - cStart) / writeDur, 0, 1);
+    } else {
+      if (lineDrawLen <= cData.startTimeLen) break;
+      charProg = clamp((lineDrawLen - cData.startTimeLen) / cData.charTotalLen, 0, 1);
+    }
+
+    if (charProg >= 1){
+      finishedIndices.push(cIdx);
+    } else if (charProg > 0){
+      activeChars.push({ cIdx: cIdx, charProg: charProg });
+    }
+  }
+
+  var bounceFactor = CFG.bounce / 100;
+  var tiltRad = (CFG.tilt * PI) / 180;
+
+  if (finishedIndices.length > 0){
+    if (finishedCanvas.width !== cvEl.width || finishedCanvas.height !== cvEl.height){
+      finishedCanvas.width = cvEl.width;
+      finishedCanvas.height = cvEl.height;
+      lastFinishedSig = "";
+    }
+    var finishedIdsKey = finishedIndices.join(",");
+    var finishedSig = [
+      activeCompile.key, CFG.engine, CFG.fontStyle, boilFrame, effBoilAmp, ink.css,
+      CFG.passes, CFG.strokeWidth, CFG.fillAlpha,
+      CFG.tilt, CFG.stretch, CFG.bounce, W, H, dpr, finishedIdsKey
+    ].join("|");
+
+    if (finishedSig !== lastFinishedSig){
+      lastFinishedSig = finishedSig;
+      finishedCtx.save();
+      finishedCtx.setTransform(1, 0, 0, 1, 0, 0);
+      finishedCtx.clearRect(0, 0, finishedCanvas.width, finishedCanvas.height);
+      finishedCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      finishedCtx.translate(W / 2, H * 0.52);
+      finishedCtx.rotate(tiltRad);
+      finishedCtx.scale(baseScale, baseScale * CFG.stretch);
+
+      for (var fi = 0; fi < finishedIndices.length; fi++){
+        var fcIdx = finishedIndices[fi];
+        var fcData = chars[fcIdx];
+        var fPos = positions[fcIdx];
+        var fCx = fPos.x;
+        var fCy = fPos.y + fcData.offsetY * bounceFactor;
+        var fcScale = 1 + (fcData.scale - 1) * bounceFactor;
+        var fcRot = fcData.rot * bounceFactor;
+
+        finishedCtx.save();
+        finishedCtx.translate(fCx, fCy);
+        finishedCtx.rotate(fcRot);
+        finishedCtx.scale(fcScale, fcScale);
+        drawCharStrokes(finishedCtx, fcData, fcData.charTotalLen, false, ink.css, boilFrame, effBoilAmp);
+        finishedCtx.restore();
+      }
+      finishedCtx.restore();
+    }
+
+    if (beatKickScale !== 1 || beatKickY !== 0){
+      ctx.save();
+      ctx.translate(W / 2, H * 0.52 + beatKickY);
+      ctx.scale(beatKickScale, beatKickScale);
+      ctx.translate(-W / 2, -H * 0.52);
+      ctx.drawImage(finishedCanvas, 0, 0, W, H);
+      ctx.restore();
+    } else {
+      ctx.drawImage(finishedCanvas, 0, 0, W, H);
+    }
+  }
+
+  var activePenPos = null;
+  if (activeChars.length > 0){
+    ctx.save();
+    ctx.translate(W / 2, H * 0.52 + beatKickY);
+    ctx.rotate(tiltRad);
+    ctx.scale(baseScale * beatKickScale, baseScale * beatKickScale * CFG.stretch);
+
+    for (var ai = 0; ai < activeChars.length; ai++){
+      var act = activeChars[ai];
+      var acData = chars[act.cIdx];
+      var aPos = positions[act.cIdx];
+      var charDrawLen = act.charProg * acData.charTotalLen;
+      var isWritingChar = useYrc
+        ? (act.charProg > 0 && act.charProg < 0.995)
+        : (lineProg < 0.995 && act.charProg > 0 && act.charProg < 1);
+
+      var cx = aPos.x;
+      var cy = aPos.y + acData.offsetY * bounceFactor;
+      var cScale = 1 + (acData.scale - 1) * bounceFactor;
+      var cRot = acData.rot * bounceFactor;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(cRot);
+      ctx.scale(cScale, cScale);
+
+      var tip = drawCharStrokes(ctx, acData, charDrawLen, isWritingChar, ink.css, boilFrame, effBoilAmp);
+      if (tip) activePenPos = tip;
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // 实时书写笔尖动态光点（离屏精灵缓存）
+  if (activePenPos && CFG.showPenTip){
+    ensurePenGlow(ink);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(
+      penGlowCanvas,
+      activePenPos.x - penGlowSize * 0.5,
+      activePenPos.y - penGlowSize * 0.5
+    );
+    ctx.restore();
+  }
+}
+
+/* ---------- 11) 尺寸调整与主循环 ---------- */
+function updateBodyBg(){
+  document.body.style.background =
+    CFG.scene === "paper" ? "#F7F5F0"
+    : CFG.scene === "cinema" ? "#111216"
+    : "#2B72B0";
+}
+
+function resize(){
+  W = innerWidth || 1280;
+  H = innerHeight || 720;
+  if (!isFinite(W) || W <= 0) W = 1280;
+  if (!isFinite(H) || H <= 0) H = 720;
+
+  var cfg = qCfg();
+  dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+  cvEl.style.width = "100vw";
+  cvEl.style.height = "100vh";
+  cvEl.width = Math.max(2, Math.round(W * dpr));
+  cvEl.height = Math.max(2, Math.round(H * dpr));
+  finishedCanvas.width = cvEl.width;
+  finishedCanvas.height = cvEl.height;
+  lastFinishedSig = "";
+
+  if (activeCompile.chars.length){
+    activeCompile.layout = computeLayout(activeCompile.chars, W, H);
+  }
+}
+
+addEventListener("resize", function(){
+  try { resize(); } catch(e){ errOnce(e); }
+});
+
+function idxAt(t){
+  var a = S.lines, lo = 0, hi = a.length - 1, best = -1;
+  while (lo <= hi){
+    var m = (lo + hi) >> 1;
+    if (a[m] && a[m].t <= t + 0.02){ best = m; lo = m + 1; }
+    else hi = m - 1;
+  }
+  return best;
+}
+
+function frame(now){
+  var js0 = performance.now();
+  try {
+    if (!lastNow) lastNow = now;
+    var dt = (now - lastNow) / 1000;
+    lastNow = now;
+    if (!isFinite(dt) || dt < 0) dt = 0.016;
+    dt = Math.min(0.05, dt);
+
+    AT += dt;
+    if (S.playing && S.idx < 0){
+      introElapsed += dt;
+    }
+
+    beatPulse *= Math.exp(-dt * 7.5);
+    if (!isFinite(beatPulse) || beatPulse < 0.001) beatPulse = 0;
+
+    var ni = idxAt(S.t);
+    if (ni !== S.idx){
+      S.idx = ni;
+      compileActiveLine(true);
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderStage();
+    ctx.restore();
+
+    if (!readySent) sendReady();
+  } catch(e){
+    errOnce(e);
+  }
+  S.frames++;
+  S.js = performance.now() - js0;
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 12) 歌词解析与设置响应 ---------- */
+function charTimes(text, t, dur, cs){
+  var arr = Array.from(text || ""), n = arr.length, out = [];
+  var d = dur > 0 ? dur : 3.4;
+  var rel = false;
+  if (Array.isArray(cs) && cs.length){
+    var first = cs[0];
+    if (first && isFinite(Number(first.t))) rel = Number(first.t) < t - 0.08;
+  }
+  for (var i = 0; i < n; i++){
+    var ct = null;
+    if (Array.isArray(cs) && cs.length){
+      var j = (cs.length === n) ? i : Math.min(cs.length - 1, Math.floor(i * cs.length / Math.max(1, n)));
+      var rec = cs[j];
+      if (rec && isFinite(Number(rec.t))){
+        ct = rel ? t + Number(rec.t) : Number(rec.t);
+      }
+    }
+    if (ct == null || !isFinite(ct)) ct = t + d * 0.9 * i / Math.max(1, n);
+    out.push(ct);
+  }
+  return out;
+}
+
+function normLines(arr){
+  var out = [];
+  if (!Array.isArray(arr)) return out;
+  for (var i = 0; i < arr.length; i++){
+    var l = arr[i];
+    if (!l || typeof l !== "object") continue;
+    var txt = (l.text == null) ? "" : String(l.text);
+    if (!txt.length) continue;
+    var t = fin(l.t, 0);
+    var dur = Math.max(0, fin(l.dur, 0));
+    var cs = Array.isArray(l.chars) ? l.chars : null;
+    out.push({
+      t: t, dur: dur, text: txt,
+      chars: Array.from(txt),
+      times: charTimes(txt, t, dur, cs)
+    });
+  }
+  out.sort(function(a, b){ return a.t - b.t; });
+  if (out.length > 1200) out.length = 1200;
+  return out;
+}
+
+function applyAccent(ac){
+  var use = [255, 20, 119];
+  if (Array.isArray(ac) && ac.length >= 3){
+    var r = fin(ac[0], -1), g = fin(ac[1], -1), b = fin(ac[2], -1);
+    if (r >= 0 && g >= 0 && b >= 0 && (r + g + b) > 14){
+      use = [clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255)];
+    }
+  }
+  ACCENT = use;
+}
+
+var VALID_COLORS = {
+  "#FF1477": true, "#FFFFFF": true, "#1A1A1A": true,
+  "#FF5E1A": true, "#2B6BFF": true, "#00C48C": true, "accent": true
+};
+
+function applySetting(key, val){
+  if (key === "scene"){
+    CFG.scene = (val === "paper" || val === "cinema") ? val : "sky";
+    updateBodyBg();
+  } else if (key === "engine"){
+    var ne = (val === "solid" || val === "contour") ? val : "stroke";
+    if (ne !== CFG.engine){
+      CFG.engine = ne;
+      compileActiveLine(true);
+    }
+  } else if (key === "fontStyle"){
+    var nf = (val === "hanzi" || FONTS.indexOf(val) >= 0 || val === "cycle" || val === "mix") ? val : "hanzi";
+    if (nf !== CFG.fontStyle){
+      CFG.fontStyle = nf;
+      compileActiveLine(true);
+    }
+  } else if (key === "colorMode"){
+    CFG.colorMode = VALID_COLORS[val] ? val : "#FFFFFF";
+  } else if (key === "writeMode"){
+    CFG.writeMode = (val === "line") ? "line" : "yrc";
+  } else if (key === "writeSpeed"){
+    CFG.writeSpeed = clamp(fin(val, 1.0), 0.4, 2.2);
+  } else if (key === "boilFPS"){
+    CFG.boilFPS = clamp(Math.round(fin(val, 8)), 0, 16);
+  } else if (key === "boilAmp"){
+    CFG.boilAmp = clamp(fin(val, 2.4), 0, 6);
+  } else if (key === "passes"){
+    CFG.passes = clamp(Math.round(fin(val, 3)), 1, 4);
+  } else if (key === "strokeWidth"){
+    CFG.strokeWidth = clamp(fin(val, 2.0), 0.8, 4.5);
+  } else if (key === "fillAlpha"){
+    CFG.fillAlpha = clamp(Math.round(fin(val, 90)), 0, 100);
+  } else if (key === "tilt"){
+    var nt = clamp(Math.round(fin(val, -13)), -25, 10);
+    if (nt !== CFG.tilt){
+      CFG.tilt = nt;
+      if (activeCompile.chars.length){
+        activeCompile.layout = computeLayout(activeCompile.chars, W, H);
+      }
+    }
+  } else if (key === "stretch"){
+    var ns = clamp(fin(val, 1.22), 0.9, 1.5);
+    if (ns !== CFG.stretch){
+      CFG.stretch = ns;
+      if (activeCompile.chars.length){
+        activeCompile.layout = computeLayout(activeCompile.chars, W, H);
+      }
+    }
+  } else if (key === "bounce"){
+    CFG.bounce = clamp(Math.round(fin(val, 60)), 0, 100);
+  } else if (key === "showPenTip"){
+    CFG.showPenTip = (val !== false);
+  } else if (key === "quality"){
+    var nq = (val === "high" || val === "mid" || val === "low") ? val : "auto";
+    if (nq !== CFG.quality){
+      CFG.quality = nq;
+      resize();
+      contourCache.clear();
+      fallbackContourCache.clear();
+      skeletonCache.clear();
+      fallbackSkeletonCache.clear();
+      glyphBoxCache.clear();
+      fallbackGlyphBoxCache.clear();
+      compileActiveLine(true);
+    }
+  } else if (key === "shake"){
+    CFG.shake = (val === true);
+    window.__liziShake = CFG.shake;
+    if (!CFG.shake) beatPulse = 0;
+  }
+}
+
+addEventListener("message", function(ev){
+  var d = ev.data;
+  if (!d || d.__c100 !== 1) return;
+  var p = d.payload || {};
+  try {
+    if (d.type === "init"){
+      cancelPrewarm();
+      applyAccent(p.accent);
+      var song = p.song || {};
+      SONG = {
+        name: (song.name == null ? "" : String(song.name)),
+        artists: Array.isArray(song.artists) ? song.artists.join(" / ") : (song.artists == null ? "" : String(song.artists)),
+        cover: (song.cover == null ? "" : String(song.cover))
+      };
+      S.lines = normLines(p.lines);
+      S.duration = Math.max(0, fin(p.duration, 0));
+      S.idx = -1;
+      S.playing = (typeof p.playing === "boolean") ? p.playing : true;
+      songSeed = hashSeed(SONG.name + "|" + SONG.artists + "|" + SONG.cover);
+      introElapsed = 0;
+      compileActiveLine(true);
+    } else if (d.type === "tick"){
+      var t = Number(p.time);
+      if (isFinite(t)) S.t = t;
+      if (typeof p.playing === "boolean") S.playing = p.playing;
+    } else if (d.type === "beat"){
+      var lv = clamp(fin(p.level, 0.5), 0, 1);
+      if (CFG.shake && !RM) beatPulse = Math.max(beatPulse, lv);
+    } else if (d.type === "live"){
+      LIVE.bpm = fin(p.bpm, 0);
+      LIVE.level = clamp(fin(p.level, 0), 0, 1);
+      LIVE.bass = clamp(fin(p.bass, 0), 0, 1);
+      LIVE.mid = clamp(fin(p.mid, 0), 0, 1);
+      LIVE.treble = clamp(fin(p.treble, 0), 0, 1);
+      if (typeof p.playing === "boolean") S.playing = p.playing;
+    } else if (d.type === "setting"){
+      applySetting(p.key, p.value);
+    }
+  } catch(e){
+    errOnce(e);
+    try { parent.postMessage({ __c100: 1, type: "error", payload: { message: S.err } }, "*"); } catch(_){}
+  }
+});
+
+/* ---------- 13) 交互透传 ---------- */
+var lastActivity = 0;
+function fwdActivity(){
+  var n = performance.now();
+  if (n - lastActivity < 120) return;
+  lastActivity = n;
+  try { parent.postMessage({ __c100: 1, type: "activity" }, "*"); } catch(_){}
+}
+addEventListener("mousemove", fwdActivity, { passive: true });
+addEventListener("touchmove", fwdActivity, { passive: true });
+addEventListener("pointerdown", fwdActivity, { passive: true });
+addEventListener("keydown", function(e){
+  if (!e) return;
+  if (e.code === "Space" || e.key === " " || e.keyCode === 32){
+    try { parent.postMessage({ __c100: 1, type: "key", payload: { key: "Space" } }, "*"); } catch(_){}
+    try { e.preventDefault(); } catch(_){}
+  }
+});
+
+/* ---------- 14) 初始化启动 ---------- */
+try {
+  updateBodyBg();
+  resize();
+  compileActiveLine(true);
+  requestAnimationFrame(frame);
+} catch(e){
+  errOnce(e);
+  try { parent.postMessage({ __c100: 1, type: "error", payload: { message: S.err } }, "*"); } catch(_){}
+  sendReady();
+}
+
+})();
+</script>
+</body>
+</html>

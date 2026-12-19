@@ -1,0 +1,39 @@
+.jss {
+  margin-block: 8px 6px;
+  padding: 16px 18px;
+  border: 1px solid #191c2914;
+  border-radius: 14px;
+  background: #f6f6f9c7;
+  font-size: 13px;
+  color: #171922;
+  min-width: 0;
+  flex: 1;
+}
+.jss [hidden] { display: none !important; }
+.jss-top, .jss-tools, .jss-actions, #jss-options, .jss label {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.jss-top { justify-content: space-between; }
+.jss-top > div { min-width: 0; flex: 1 1 145px; overflow-wrap: anywhere; }
+.jss b { font-weight: 600; line-height: 1.6; }
+.jss p { margin: 3px 0 0; font-size: 12px; line-height: 1.6; color: #636570; overflow-wrap: anywhere; }
+.jss .jss-note { margin-top: 11px; }
+.jss-card { margin-top: 10px; padding: 13px 14px; border-radius: 11px; background: white; border: 1px solid #12122013; }
+.jss-card[data-active="true"] b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #178768; margin-right: 7px; }
+.jss-tools, #jss-options { font-size: 12px; color: #525461; margin-top: 13px; }
+.jss-actions { margin-left: auto; gap: 6px; }
+.jss label { gap: 6px; min-width: 0; max-width: 100%; }
+.jss select,.jss input[type="text"] {
+  min-width: 0; max-width: 154px; height: 32px; padding: 0 9px; background: white;
+  color: #242636; font: inherit; border-radius: 8px; border: 1px solid #16182624;
+}
+.jss input[type="text"] { width: 112px; }
+.jss button { white-space: nowrap; }
+.jss .jss-delete { color: #aa3d38; }
+#jss-status { white-space: pre-line; margin-top: 12px; color: #146852; }
+#jss-status.jss-error { color: #a53a30; }
+@media(max-width:600px) {
+  .jss { padding: 12px; }
+  .jss-card { padding: 10px; }
+  .jss-tools { gap: 9px; }
+}

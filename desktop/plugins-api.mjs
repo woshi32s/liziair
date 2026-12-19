@@ -18,13 +18,52 @@ import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = (() => {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(MODULE_DIR, '..', 'package.json'), 'utf8'));
-    if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
-  } catch { /* ignore */ }
-  return '1.2.0';
+const APP_PACKAGE = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(MODULE_DIR, '..', 'package.json'), 'utf8')); }
+  catch { return {}; }
 })();
+const APP_VERSION = APP_PACKAGE.version || '1.2.0';
+const buildId = (value) => /^\d{4}-\d{2}-\d{2}\.[1-9]\d*$/.test(value || '') ? value : '';
+const BUNDLED_BUILD = buildId(APP_PACKAGE.liziBuild);
+const IS_LITE = process.env.LIZI_LITE === '1' || process.argv.includes('--lite')
+  || fs.existsSync(path.join(MODULE_DIR, '..', 'lite.marker'));
+const LEGACY_SHELLS = new Set(['core-shell', 'ui-mobile']);
+
+function obsoletePlayerOverlay(module) {
+  if (!module) return false;
+  if (!BUNDLED_BUILD) return false;
+  const build = buildId(module.build);
+  if (LEGACY_SHELLS.has(module.id)) return compareBuild(build, BUNDLED_BUILD) < 0;
+  // The hall, carousel and shared effects must use the same player API.
+  // Check the whole overlay for both installed records and remote manifests.
+  const hall = module.id === 'ui-hall-bgfx' || (Array.isArray(module.files) &&
+    module.files.some(file => {
+      const target = typeof file === 'string' ? file : file?.target;
+      return target && ['hall/circular-carousel.js', 'hall/circular-carousel.css',
+        'hall/bgfx/bgfx.js', 'tools-bg.js', 'tools-bg.css'].includes(sanitizeHotTarget(target));
+    }));
+  if (!hall) return false;
+  if (build) return compareBuild(build, BUNDLED_BUILD) < 0;
+  return compareSemver(module.version, APP_VERSION) <= 0;
+}
+
+function compareBuild(a, b) {
+  const [dateA, numberA] = a.split('.');
+  const [dateB, numberB] = b.split('.');
+  return dateA < dateB ? -1 : dateA > dateB ? 1 : (Number(numberA) || 0) - (Number(numberB) || 0);
+}
+
+function displayVersion(modules) {
+  let activeBuild = BUNDLED_BUILD;
+  if (process.env.LIZI_DEV_NO_HOT !== '1' && !IS_LITE) {
+    for (const entry of Object.values(modules)) {
+      if (!entry || entry.enabled === false || obsoletePlayerOverlay(entry)) continue;
+      const build = buildId(entry.build);
+      if (compareBuild(build, activeBuild) > 0) activeBuild = build;
+    }
+  }
+  return activeBuild ? APP_VERSION + '.' + activeBuild.slice(5).replace('-', '') : APP_VERSION;
+}
 
 let bundledHotBaselineCache = null;
 function loadBundledHotBaseline() {
@@ -60,6 +99,10 @@ function getRemoteModuleHash(mod) {
 }
 
 function moduleNeedsUpdate(mod, local, baseline) {
+  if (obsoletePlayerOverlay(mod)) return false;
+  if (local && obsoletePlayerOverlay(local)) local = null;
+  const installedBuild = buildId(local?.build);
+  if (installedBuild && compareBuild(buildId(mod?.build), installedBuild) < 0) return false;
   const curVer = (local && local.version) ? local.version : APP_VERSION;
   const remoteVer = (mod && mod.version) || APP_VERSION;
   if (compareSemver(remoteVer, curVer) > 0) return true;
@@ -293,6 +336,7 @@ function inferModuleScope(mod) {
 
 function checkHotCompat(mod) {
   if (!mod) return { ok: false, reason: '无效模块定义' };
+  if (obsoletePlayerOverlay(mod)) return { ok: false, reason: '此界面补丁适用于旧版播放器' };
   const plat = String(mod.platform || 'all').toLowerCase();
   if (plat !== 'all' && plat !== CURRENT_PLATFORM) {
     return { ok: false, reason: plat === 'desktop' ? '仅适用于桌面端' : '仅适用于安卓端' };
@@ -361,7 +405,7 @@ function rebuildHotOverrideIndex(modulesMap) {
   const mods = modulesMap || loadHotState();
   const baseAbs = path.resolve(hotDir);
   for (const rec of Object.values(mods)) {
-    if (!rec || rec.enabled === false || !Array.isArray(rec.files)) continue;
+    if (!rec || rec.enabled === false || obsoletePlayerOverlay(rec) || !Array.isArray(rec.files)) continue;
     for (const rel of rec.files) {
       const safe = sanitizeHotTarget(rel);
       if (!safe) continue;
@@ -382,6 +426,7 @@ function rebuildHotOverrideIndex(modulesMap) {
 
 /** 供 server.mjs 在静态文件分发前 O(1) 查询热更新叠加文件，未命中返回 null */
 export function resolveHotOverride(reqRelPath) {
+  if (process.env.LIZI_DEV_NO_HOT === '1') return null;
   const curRoot = pluginsRootDir();
   if (!hotOverrideIndex || hotOverrideRootSnap !== curRoot) {
     rebuildHotOverrideIndex();
@@ -395,6 +440,7 @@ export function resolveHotOverride(reqRelPath) {
 
 /** 供 server.mjs 拉起音源边车时查询当前是否有生效中的边车热更文件 */
 export function getHotServiceRuntime(serviceDir) {
+  if (process.env.LIZI_DEV_NO_HOT === '1') return null;
   const curRoot = pluginsRootDir();
   if (!hotOverrideIndex || hotOverrideRootSnap !== curRoot) {
     rebuildHotOverrideIndex();
@@ -411,7 +457,7 @@ export function getHotServiceRuntime(serviceDir) {
 export function getCoreHotStatus() {
   const hotState = loadHotState();
   const coreIds = Object.values(hotState)
-    .filter((rec) => rec && rec.enabled !== false && (rec.scope === 'core' || (Array.isArray(rec.files) && rec.files.some(isCoreTarget))))
+    .filter((rec) => rec && rec.enabled !== false && !obsoletePlayerOverlay(rec) && (rec.scope === 'core' || (Array.isArray(rec.files) && rec.files.some(isCoreTarget))))
     .map((rec) => rec.id);
   const boot = loadHotBoot();
   return {
@@ -1100,6 +1146,7 @@ async function applyHotModuleUpdate(mod, cfg) {
     maxAppVersion: mod.maxAppVersion || '',
     version: mod.version || APP_VERSION,
     contentHash: getRemoteModuleHash(mod),
+    build: buildId(mod.build),
     notes: mod.notes || '',
     files: writtenFiles,
     via: lastVia || 'remote',
@@ -1412,8 +1459,9 @@ export async function handlePlugins(req, res, url) {
       let via = '未配置仓库';
       let warning = '';
       let remoteModules = [];
+      const localOnly = url.searchParams.get('local') === '1';
 
-      if (cfg.repo || cfg.cnMirrorBase) {
+      if (!localOnly && !IS_LITE && (cfg.repo || cfg.cnMirrorBase)) {
         const cached = readJsonFile(statePaths().cacheFile, null);
         const cacheAgeMs = cached && cached.fetchedAt ? (Date.now() - Date.parse(cached.fetchedAt)) : Infinity;
         if (!forceRefresh && cached && Array.isArray(cached.modules) && cacheAgeMs < 60000) {
@@ -1439,7 +1487,8 @@ export async function handlePlugins(req, res, url) {
       const byId = new Map();
       for (const m of remoteModules) {
         if (!m || !m.id) continue;
-        const local = hotState[m.id] || null;
+        const found = hotState[m.id];
+        const local = found && found.enabled !== false && !obsoletePlayerOverlay(found) ? found : null;
         const curVer = (local && local.version) ? local.version : APP_VERSION;
         const remoteVer = m.version || APP_VERSION;
         const compat = checkHotCompat(m);
@@ -1458,6 +1507,7 @@ export async function handlePlugins(req, res, url) {
           installedVersion: local ? local.version : null,
           effectiveVersion: curVer,
           contentHash: getRemoteModuleHash(m),
+          installedHash: local?.contentHash || '',
           overridden: !!local,
           hasUpdate,
           notes: m.notes || '',
@@ -1466,7 +1516,7 @@ export async function handlePlugins(req, res, url) {
         });
       }
       for (const [id, local] of Object.entries(hotState)) {
-        if (!byId.has(id) && local) {
+        if (!byId.has(id) && local && local.enabled !== false && !obsoletePlayerOverlay(local)) {
           byId.set(id, {
             id,
             name: local.name || id,
@@ -1479,6 +1529,7 @@ export async function handlePlugins(req, res, url) {
             remoteVersion: local.version || APP_VERSION,
             installedVersion: local.version || APP_VERSION,
             effectiveVersion: local.version || APP_VERSION,
+            installedHash: local.contentHash || '',
             overridden: true,
             hasUpdate: false,
             notes: local.notes || '',
@@ -1494,6 +1545,7 @@ export async function handlePlugins(req, res, url) {
       return json(res, 200, {
         code: 200,
         appVersion: APP_VERSION,
+        displayVersion: displayVersion(hotState),
         platform: CURRENT_PLATFORM,
         via,
         warning,

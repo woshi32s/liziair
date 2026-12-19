@@ -1,0 +1,3800 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>681 · 动能排版</title>
+<style>
+@font-face {
+  font-family: 'Geist';
+  src: url('../assets/fonts/geist-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../assets/fonts/geist-latin-ext.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D1, U+02DE, U+02FF, U+0300-036F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Noto Sans SC';
+  src: url('../assets/fonts/noto-sans-sc-chinese-simplified-400-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --accent-color: #FF1A1A;
+  --accent-rgb: 255, 26, 26;
+  --accent-glow-1: rgba(255, 26, 26, 0.95);
+  --accent-glow-2: rgba(255, 26, 26, 0.72);
+  --accent-glow-3: rgba(255, 26, 26, 0.40);
+  --accent-sub: #FF7A45;
+  --accent-sub-glow: rgba(255, 122, 69, 0.85);
+  --font-kinetic: 'Geist', 'Noto Sans SC', 'Arial Black', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+  color: #ffffff;
+  font-family: var(--font-kinetic);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 舞台背景模式：纯黑 / 绿幕 */
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
+}
+
+#stage.greenscreen {
+  background-color: #00ff00;
+}
+
+/* 全局 AE 摄像机运动层 */
+#camera-rig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+#shot-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shot-node {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+/* AE 风格核心发光文字 */
+.kinetic-text {
+  position: absolute;
+  font-family: var(--font-kinetic);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow:
+    0 0 12px rgba(255, 255, 255, 0.90),
+    0 0 28px rgba(255, 255, 255, 0.52),
+    0 0 54px rgba(255, 255, 255, 0.22);
+  will-change: transform, opacity;
+  white-space: nowrap;
+  pointer-events: none;
+  line-height: 1.06;
+  text-align: center;
+}
+
+.kinetic-text.can-wrap {
+  white-space: normal;
+  max-width: 82vw;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 低/中画质精简 text-shadow 以保手机 WebView 流畅 */
+body.q-mid .kinetic-text {
+  text-shadow:
+    0 0 12px rgba(255, 255, 255, 0.85),
+    0 0 26px rgba(255, 255, 255, 0.42);
+}
+
+body.q-low .kinetic-text {
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.80);
+}
+
+/* 绿幕模式下减弱白色外发光避免绿边，保留锐利高对比 */
+#stage.greenscreen .kinetic-text {
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+/* 主色调霓虹点亮态 */
+.neon-lit {
+  color: var(--accent-color) !important;
+  text-shadow:
+    0 0 14px var(--accent-glow-1),
+    0 0 34px var(--accent-glow-2),
+    0 0 68px var(--accent-glow-3) !important;
+}
+
+body.q-mid .neon-lit {
+  text-shadow:
+    0 0 14px var(--accent-glow-1),
+    0 0 32px var(--accent-glow-2) !important;
+}
+
+body.q-low .neon-lit {
+  text-shadow: 0 0 12px var(--accent-glow-1) !important;
+}
+
+#stage.greenscreen .neon-lit {
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.44) !important;
+}
+
+/* 已唱字元余韵态 */
+.yrc-sung {
+  color: #ffffff;
+  text-shadow:
+    0 0 10px rgba(255, 255, 255, 0.88),
+    0 0 22px var(--accent-glow-1),
+    0 0 44px var(--accent-glow-2);
+}
+
+body.q-low .yrc-sung {
+  text-shadow: 0 0 10px var(--accent-glow-1);
+}
+
+#stage.greenscreen .yrc-sung {
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+/* 位置预设 */
+.pos-bottom-left {
+  bottom: 16%;
+  left: 10%;
+  text-align: left;
+  transform-origin: bottom left;
+}
+
+.pos-top-right {
+  top: 15%;
+  right: 10%;
+  text-align: right;
+  line-height: 0.98;
+  transform-origin: top right;
+}
+
+.pos-top-left {
+  top: 15%;
+  left: 10%;
+  text-align: left;
+  transform-origin: top left;
+}
+
+.pos-bottom-right {
+  bottom: 16%;
+  right: 10%;
+  text-align: right;
+  line-height: 0.98;
+  transform-origin: bottom right;
+}
+
+.pos-center {
+  transform-origin: center center;
+}
+
+/* 空心斜体描边字效 */
+.stroke-style {
+  color: transparent;
+  -webkit-text-stroke: 2.5px #ffffff;
+  font-style: italic;
+  text-shadow:
+    0 0 15px rgba(255, 255, 255, 0.8),
+    0 0 32px rgba(255, 255, 255, 0.36);
+}
+
+body.q-mid .stroke-style,
+body.q-low .stroke-style {
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.72);
+}
+
+#stage.greenscreen .stroke-style {
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.stroke-style .k-ch.neon-lit {
+  color: transparent !important;
+  -webkit-text-stroke: 2.5px var(--accent-color);
+  text-shadow:
+    0 0 14px var(--accent-glow-1),
+    0 0 30px var(--accent-glow-2) !important;
+}
+
+/* 行内序列容器 */
+.seq-char, .k-tok, .k-ch, .k-bracket {
+  display: inline-block;
+  will-change: transform, opacity;
+  transition: color 0.12s ease, text-shadow 0.12s ease;
+}
+
+.k-sp {
+  display: inline-block;
+  width: 0.28em;
+}
+
+.k-row {
+  display: block;
+}
+
+.k-sub {
+  font-size: 0.68em;
+  opacity: 0.94;
+}
+
+.k-word-wrap {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Shot 05 动态斜杠扫光饰条 */
+.k-slash-deco {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18em;
+  margin-left: 0.16em;
+  vertical-align: middle;
+}
+
+.k-slash-mark {
+  display: inline-block;
+  font-style: italic;
+  color: var(--accent-color);
+  text-shadow: 0 0 14px var(--accent-glow-1);
+}
+
+.k-sweep-bar {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.14em;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent-color), var(--accent-sub));
+  box-shadow: 0 0 14px var(--accent-glow-1), 0 0 28px var(--accent-glow-2);
+  transform-origin: left center;
+  will-change: transform, opacity;
+}
+
+body.q-low .k-sweep-bar,
+#stage.greenscreen .k-sweep-bar {
+  box-shadow: none;
+}
+
+/* Shot 15 主色方括号锁定 */
+.k-bracket {
+  font-weight: 900;
+  padding: 0 0.12em;
+}
+
+/* Shot 20 / Shot 14 细光条 */
+.k-split-line {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 68vw;
+  height: 2px;
+  margin-left: -34vw;
+  margin-top: -1px;
+  background: linear-gradient(90deg, transparent, var(--accent-color) 20%, var(--accent-sub) 50%, var(--accent-color) 80%, transparent);
+  box-shadow: 0 0 14px var(--accent-glow-1);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* Shot 23 几何菱形光片四向散射 */
+.k-diamond {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  background-color: var(--accent-color);
+  box-shadow: 0 0 14px var(--accent-glow-1), 0 0 28px var(--accent-glow-2);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.k-diamond.is-sub {
+  background-color: var(--accent-sub);
+  box-shadow: 0 0 14px var(--accent-sub-glow);
+}
+
+body.q-low .k-diamond,
+#stage.greenscreen .k-diamond {
+  box-shadow: none;
+}
+
+/* Shot 26 轮廓冲击环 */
+.k-ring-wave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22vmin;
+  height: 22vmin;
+  margin-left: -11vmin;
+  margin-top: -11vmin;
+  border: 2px solid var(--accent-color);
+  border-radius: 50%;
+  box-shadow: 0 0 18px var(--accent-glow-2);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+body.q-low .k-ring-wave,
+#stage.greenscreen .k-ring-wave {
+  box-shadow: none;
+}
+
+/* 警报反白块 (Shot 27) */
+.alarm-pill {
+  display: inline-block;
+  padding: 0.12em 0.34em;
+  border-radius: 0.08em;
+  transition: none;
+}
+
+.alarm-pill.is-alarm {
+  background-color: var(--accent-color);
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+
+.alarm-pill.is-alarm .k-ch {
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+
+.alarm-pill.is-alarm .k-ch.neon-lit {
+  color: #ffffff !important;
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.92) !important;
+}
+
+#sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #stage { transition: none; }
+  .seq-char, .k-tok, .k-ch, .k-bracket { transition: none; }
+}
+
+/* ===========================================================================
+   自定义背景（只保留歌词）—— 2026-11-16
+   ---------------------------------------------------------------------------
+   默认关闭：设置项 bgImg 默认空串，body 上没有 .has-bg，以下规则全部不生效，
+   原形态（纯黑/绿幕、28 套分镜、所有装饰）与改前完全一致。
+   开启后 #stage 内挂 #customBgMedia 媒体层（图片/视频），只用「装饰类名」做通用隐藏，
+   不枚举 28 套分镜；歌词副本（Shot 20 topGhost/botGhost、Shot 21 ghost、Shot 26 wave）
+   不是装饰类，保留不动 —— 用户明确要求「681 要留」残影。
+   .alarm-pill 是 Shot 27 歌词自身的样式，绝不能出现在隐藏清单里。
+   =========================================================================== */
+/* 2026-11-16 媒体层：元素由 JS 按 bgImgKind 动态创建，
+   尺寸/偏移由 Crop 公式写 inline style，这里不能写 object-fit。 */
+#customBgMedia {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: none;
+  pointer-events: none;
+  z-index: 0;
+}
+body.has-bg #customBgMedia { display: block; }
+#customBgMedia .bg-media {
+  position: absolute;
+  display: block;
+}
+
+/* 只在 has-bg 时生成伪元素：默认路径连盒子都不存在，观感零影响。
+   文字可能落四角（Shot 01/02/09/10 等），用均匀压暗而不是中心光斑。
+   z-index 比媒体层高一级，压暗层才能盖在图片/视频上。 */
+body.has-bg #stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.30) 0%,
+    rgba(0, 0, 0, 0.44) 58%,
+    rgba(0, 0, 0, 0.58) 100%
+  );
+}
+
+body.has-bg #stage {
+  background-color: #000000 !important;
+}
+
+/* 保证字层始终在媒体与压暗层之上 */
+body.has-bg #camera-rig {
+  z-index: 2;
+}
+
+/* 装饰类统一隐藏。display:none 在 fitElementToStage 之前生效，
+   测量到的就是纯歌词宽度，字号会按「只留歌词」重新适配；
+   applySetting 里会 relayoutCurrentLine()，所以开启/关闭瞬间正在显示的分镜也会重排。
+   .k-bracket / .k-split-line 参与布局，这里用 display:none 让它们彻底退出测量，
+   不会留下空档，也不会把字号算小。 */
+body.has-bg .k-diamond,
+body.has-bg .k-ring-wave,
+body.has-bg .k-sweep-bar,
+body.has-bg .k-slash-deco,
+body.has-bg .k-slash-mark,
+body.has-bg .k-bracket,
+body.has-bg .k-split-line {
+  display: none !important;
+}
+
+/* 压在照片上的对比度：白色发光字再加一层深色投影；
+   neon-lit / yrc-sung / stroke-style 原规则带 !important，这里用更高优先级覆盖。 */
+/* 选择器带上 #stage：绿幕模式的原规则是 #stage.greenscreen ...（含 ID），
+   不带 ID 会被它压过去，照片上就只剩一层很弱的阴影。 */
+body.has-bg #stage .kinetic-text {
+  text-shadow:
+    0 0 12px rgba(255, 255, 255, 0.90),
+    0 0 28px rgba(255, 255, 255, 0.52),
+    0 3px 16px rgba(0, 0, 0, 0.88),
+    0 1px 4px rgba(0, 0, 0, 0.72);
+}
+
+body.has-bg #stage .neon-lit {
+  text-shadow:
+    0 0 14px var(--accent-glow-1),
+    0 0 34px var(--accent-glow-2),
+    0 3px 16px rgba(0, 0, 0, 0.90) !important;
+}
+
+body.has-bg #stage .yrc-sung {
+  text-shadow:
+    0 0 10px rgba(255, 255, 255, 0.88),
+    0 0 22px var(--accent-glow-1),
+    0 3px 14px rgba(0, 0, 0, 0.88);
+}
+
+body.has-bg #stage .stroke-style {
+  text-shadow:
+    0 0 15px rgba(255, 255, 255, 0.80),
+    0 0 32px rgba(255, 255, 255, 0.36),
+    0 3px 14px rgba(0, 0, 0, 0.92);
+}
+</style>
+</head>
+<body class="q-high">
+<div id="stage" aria-hidden="true">
+  <!-- 2026-11-16 自定义媒体层：默认 display:none，只有 body.has-bg 时显示 -->
+  <div id="customBgMedia" aria-hidden="true"></div>
+  <div id="camera-rig">
+    <div id="shot-layer"></div>
+  </div>
+</div>
+<div id="sr" aria-live="polite" aria-atomic="true"></div>
+
+<script id="stage-src">
+(function () {
+  'use strict';
+
+  /* ---------- 0) 画质探测 & 设置面板（与 CFG 默认及回退逻辑三处一致） ---------- */
+  function autoQuality() {
+    /* 2026-11-19：手机也默认高画质（用户实测多数手机带得动）。
+       想省电/降负载可在形态设置里手动选低/中。 */
+    return 'high';
+  }
+
+  window.__stagePanel = {
+    title: '动能排版',
+    hint: '纯正 AE 动力学排版贴片舞台：支持纯黑/绿幕、默认封面取色与自定义色板、一词/两词/三词/整句分词切换、全镜 YRC 逐字动效及连续弹簧运镜退场（28 套动态分镜）。',
+    items: [
+      /* 2026-11-16：type:'media'，默认空串 = 关闭，原形态完全不变。
+         宿主会额外推 bgImgKind / bgImgCrop 两个伴随键。
+         不要在 window.__liziAndroid 分支里过滤掉这一项：用户图是 blob/data URL，
+         Android WebView 同样能显示，手机也要有这个功能（不是 Wallpaper Engine 壁纸）。 */
+      { key: 'bgImg', label: '自定义背景（只留歌词）', type: 'media', def: '' },
+      {
+        key: 'quality',
+        label: '画质',
+        type: 'segment',
+        def: autoQuality(),
+        options: [
+          { v: 'low', t: '低' },
+          { v: 'mid', t: '中' },
+          { v: 'high', t: '高' }
+        ]
+      },
+      {
+        key: 'bgMode',
+        label: '画布底色',
+        type: 'segment',
+        def: 'black',
+        options: [
+          { v: 'black', t: '纯黑' },
+          { v: 'green', t: '绿幕' }
+        ]
+      },
+      {
+        key: 'accentMode',
+        label: '主色来源',
+        type: 'segment',
+        def: 'cover',
+        options: [
+          { v: 'cover', t: '封面取色' },
+          { v: 'custom', t: '自定义' },
+          { v: 'red', t: '霓虹红' },
+          { v: 'white', t: '纯白' }
+        ]
+      },
+      {
+        key: 'primaryColor',
+        label: '主颜色',
+        type: 'color',
+        def: '#FF1A1A'
+      },
+      {
+        key: 'segMode',
+        label: '分词节奏',
+        type: 'segment',
+        def: 'seg2',
+        options: [
+          { v: 'seg1', t: '一词' },
+          { v: 'seg2', t: '两词' },
+          { v: 'seg3', t: '三词' },
+          { v: 'line', t: '整句' }
+        ]
+      },
+      {
+        key: 'shotMode',
+        label: '分镜模式',
+        type: 'segment',
+        def: 'all',
+        options: [
+          { v: 'all', t: '全部28镜' },
+          { v: 'classic', t: '经典8镜' },
+          { v: 'shuffle', t: '随机' }
+        ]
+      },
+      { key: 'yrcMode', label: 'YRC 逐字动效', type: 'switch', def: true },
+      { key: 'shake', label: '节拍微震', type: 'switch', def: true }
+    ]
+  };
+
+  var CFG = {
+    bgImg: '',
+    /* 2026-11-16 宿主伴随键：kind 缺省 image，crop 缺省整幅 */
+    bgImgKind: 'image',
+    bgImgCrop: { x: 0, y: 0, w: 1, h: 1 },
+    quality: autoQuality(),
+    bgMode: 'black',
+    accentMode: 'cover',
+    primaryColor: '#FF1A1A',
+    segMode: 'seg2',
+    shotMode: 'all',
+    yrcMode: true,
+    shake: true
+  };
+
+  /* ---------- 1) 状态与 DOM ---------- */
+  var stageEl = document.getElementById('stage');
+  var cameraRig = document.getElementById('camera-rig');
+  var shotLayer = document.getElementById('shot-layer');
+  var srEl = document.getElementById('sr');
+  var rootStyle = document.documentElement.style;
+
+  var S = {
+    rawLines: [],
+    lines: [],
+    idx: -1,
+    t: 0,
+    playing: false,
+    frames: 0,
+    duration: 0,
+    didInit: false,
+    song: { id: '', name: '', artists: '' },
+    seek: false,
+    endFade: false,
+    beat: 0,
+    live: { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 }
+  };
+
+  var COVER = {
+    src: '',
+    gen: 0,
+    state: 'idle',
+    hex: '#FF1A1A',
+    subHex: '#FF7A45'
+  };
+
+  var CAM = {
+    x: 0, y: 0, scale: 1, rot: 0,
+    vx: 0, vy: 0, vs: 0, vr: 0
+  };
+
+  var W = 1, H = 1;
+  var stopped = false;
+  var rafId = 0;
+  var readySent = false;
+  var readyTimer = 0;
+  var rzTimer = 0;
+  var lastFrameMs = 0;
+  var lastTickAt = 0;
+  var lastTickT = 0;
+  var lastActivityAt = 0;
+  var lastOtherSettingAt = -1e9;
+  var lastSrText = '';
+  var activeShotState = null;
+  var leavingShots = [];
+
+  var mqRM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var RM = !!(mqRM && mqRM.matches);
+
+  /* ---------- 2) 数学工具与原版 AE 缓动函数 ---------- */
+  function num(v, d) {
+    v = Number(v);
+    return isFinite(v) ? v : d;
+  }
+
+  function clamp(v, min, max) {
+    return v < min ? min : (v > max ? max : v);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function nowMs() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+
+  function easeOutBack(t, s) {
+    if (s === undefined) s = 1.75;
+    t = clamp(t, 0, 1);
+    return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2);
+  }
+
+  function easeOutExpo(t) {
+    t = clamp(t, 0, 1);
+    return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+  }
+
+  function easeInExpo(t) {
+    t = clamp(t, 0, 1);
+    return t === 0 ? 0 : Math.pow(2, 10 * t - 10);
+  }
+
+  function easeOutCubic(t) {
+    t = clamp(t, 0, 1);
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function hashStr(str) {
+    str = String(str || '');
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function readSize() {
+    W = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+    H = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+  }
+
+  /* ---------- 3) 颜色、封面取色与样式设置 ---------- */
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    s = clamp(s, 0, 1);
+    l = clamp(l, 0, 1);
+    if (s === 0) {
+      var v = Math.round(l * 255);
+      return [v, v, v];
+    }
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    var p = 2 * l - q;
+    return [
+      Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+      Math.round(hue2rgb(p, q, h) * 255),
+      Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+    ];
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s, l];
+  }
+
+  function rgbToHex(rgb) {
+    function part(n) {
+      var v = clamp(Math.round(n), 0, 255).toString(16).toUpperCase();
+      return v.length < 2 ? '0' + v : v;
+    }
+    return '#' + part(rgb[0]) + part(rgb[1]) + part(rgb[2]);
+  }
+
+  function hexToRgb(hex) {
+    var m = String(hex || '').match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return [255, 26, 26];
+    var v = parseInt(m[1], 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function normalizeHex(hex, fallback) {
+    var s = String(hex || '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+    return fallback || '#FF1A1A';
+  }
+
+  /* 对近灰、过暗或偏冷色做饱和度与亮度提亮，确保纯黑底色下鲜亮清晰 */
+  function boostNeonRgb(rgb, fallbackHue) {
+    var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+    var hue = hsl[1] < 0.08 ? (isFinite(fallbackHue) ? fallbackHue : hsl[0]) : hsl[0];
+    var sat = clamp(Math.max(hsl[1], 0.78), 0.78, 1.0);
+    var lum = clamp(hsl[2], 0.56, 0.68);
+    if (hue >= 210 && hue <= 275) lum = clamp(lum + 0.06, 0.60, 0.72);
+    return hslToRgb(hue, sat, lum);
+  }
+
+  function complementarySubRgb(primaryRgb) {
+    var hsl = rgbToHsl(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    if (hsl[1] < 0.08) return [165, 243, 252];
+    var subHue = (hsl[0] + 46) % 360;
+    return hslToRgb(subHue, clamp(Math.max(hsl[1], 0.82), 0.82, 1.0), 0.66);
+  }
+
+  function coverSrc(u) {
+    if (Array.isArray(u)) u = u[0];
+    if (!u || typeof u !== 'string') return '';
+    u = u.trim();
+    if (!u) return '';
+    if (u.charAt(0) === '/' && u.charAt(1) !== '/') return u;
+    if (/^(data:|blob:)/i.test(u)) return u;
+    if (/^https?:\/\//i.test(u)) {
+      if (u.indexOf(location.origin) === 0) return u;
+      return '/api/img?url=' + encodeURIComponent(u.indexOf('?') >= 0 ? u : u + '?param=300y300');
+    }
+    return '';
+  }
+
+  function extractCoverVibrant(img, song) {
+    if (!img) return null;
+    try {
+      var w = 48, h = 48;
+      var cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      var g = cv.getContext('2d', { willReadFrequently: true });
+      if (!g) return null;
+      g.drawImage(img, 0, 0, w, h);
+      var data = g.getImageData(0, 0, w, h).data;
+      var buckets = [];
+      for (var b = 0; b < 12; b++) buckets.push({ r: 0, g: 0, b: 0, w: 0 });
+      var sumR = 0, sumG = 0, sumB = 0, sumCnt = 0;
+      for (var i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 20) continue;
+        var r = data[i], gg = data[i + 1], bb = data[i + 2];
+        sumR += r; sumG += gg; sumB += bb; sumCnt++;
+        var hsl = rgbToHsl(r, gg, bb);
+        if (hsl[1] < 0.14 || hsl[2] < 0.06 || hsl[2] > 0.94) continue;
+        var bi = Math.floor(hsl[0] / 30) % 12;
+        var wt = (0.3 + 0.7 * hsl[1]) * (1 - Math.abs(hsl[2] - 0.5) * 0.55);
+        buckets[bi].r += r * wt;
+        buckets[bi].g += gg * wt;
+        buckets[bi].b += bb * wt;
+        buckets[bi].w += wt;
+      }
+
+      var seedHue = hashStr((song && (song.id || song.name)) ? String(song.id || song.name) : 'star') % 360;
+      var best = -1, bestW = 0;
+      for (var k = 0; k < 12; k++) {
+        if (buckets[k].w > bestW) { bestW = buckets[k].w; best = k; }
+      }
+
+      var primaryRgb;
+      if (best >= 0 && bestW > 0) {
+        primaryRgb = boostNeonRgb([buckets[best].r / bestW, buckets[best].g / bestW, buckets[best].b / bestW], seedHue);
+      } else if (sumCnt > 0) {
+        /* 灰阶或极暗封面兜底：结合均值色相/歌曲种子做高饱和提亮 */
+        primaryRgb = boostNeonRgb([sumR / sumCnt, sumG / sumCnt, sumB / sumCnt], seedHue);
+      } else {
+        return null;
+      }
+
+      /* 寻找相隔 >= 60deg 的第二强色桶作为辅色；无则采用互补/邻近亮色 */
+      var subIdx = -1, subW = 0;
+      for (var s = 0; s < 12; s++) {
+        if (best >= 0) {
+          var dist = Math.abs(s - best);
+          dist = Math.min(dist, 12 - dist);
+          if (dist < 2) continue;
+        }
+        if (buckets[s].w > subW) { subW = buckets[s].w; subIdx = s; }
+      }
+      var subRgb = (subIdx >= 0 && subW > bestW * 0.18)
+        ? boostNeonRgb([buckets[subIdx].r / subW, buckets[subIdx].g / subW, buckets[subIdx].b / subW], seedHue + 140)
+        : complementarySubRgb(primaryRgb);
+
+      return { primary: primaryRgb, secondary: subRgb };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applyFallbackAccent(accent, song) {
+    var rgb = null;
+    var seed = (song && (song.id || song.name)) ? String(song.id || song.name) : 'star';
+    var hue = hashStr(seed) % 360;
+    if (Array.isArray(accent) && accent.length >= 3 &&
+        isFinite(Number(accent[0])) && isFinite(Number(accent[1])) && isFinite(Number(accent[2]))) {
+      rgb = boostNeonRgb([Number(accent[0]), Number(accent[1]), Number(accent[2])], hue);
+    } else if (typeof accent === 'string' && /^#?[0-9a-f]{6}$/i.test(accent)) {
+      rgb = boostNeonRgb(hexToRgb(accent), hue);
+    } else {
+      rgb = hslToRgb(hue, 0.88, 0.60);
+    }
+    COVER.hex = rgbToHex(rgb);
+    COVER.subHex = rgbToHex(complementarySubRgb(rgb));
+  }
+
+  function loadCover(rawCover, accent, song) {
+    var src = coverSrc(rawCover);
+    if (src && src === COVER.src && COVER.state === 'ready') return;
+
+    var gen = ++COVER.gen;
+    COVER.src = src;
+    applyFallbackAccent(accent, song);
+
+    if (!src) {
+      COVER.state = 'fallback';
+      if (CFG.accentMode === 'cover') applyVisualSettings();
+      return;
+    }
+
+    COVER.state = 'loading';
+    if (CFG.accentMode === 'cover') applyVisualSettings();
+
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (gen !== COVER.gen || stopped) return;
+      var pal = extractCoverVibrant(img, song);
+      if (pal && pal.primary) {
+        COVER.hex = rgbToHex(pal.primary);
+        COVER.subHex = rgbToHex(pal.secondary || complementarySubRgb(pal.primary));
+        COVER.state = 'ready';
+      } else {
+        COVER.state = 'fallback';
+      }
+      if (CFG.accentMode === 'cover') applyVisualSettings();
+    };
+    img.onerror = function () {
+      if (gen !== COVER.gen || stopped) return;
+      COVER.state = 'fallback';
+      if (CFG.accentMode === 'cover') applyVisualSettings();
+    };
+    img.src = src;
+  }
+
+  function applyVisualSettings() {
+    document.body.classList.remove('q-low', 'q-mid', 'q-high');
+    document.body.classList.add('q-' + CFG.quality);
+    stageEl.classList.toggle('greenscreen', CFG.bgMode === 'green');
+
+    var hex = '#FF1A1A';
+    var subHex = '#FF7A45';
+    if (CFG.accentMode === 'white') {
+      hex = '#FFFFFF';
+      subHex = '#A5F3FC';
+    } else if (CFG.accentMode === 'custom') {
+      hex = normalizeHex(CFG.primaryColor, '#FF1A1A');
+      subHex = rgbToHex(complementarySubRgb(hexToRgb(hex)));
+    } else if (CFG.accentMode === 'cover') {
+      hex = normalizeHex(COVER.hex, '#FF1A1A');
+      subHex = normalizeHex(COVER.subHex, '#FF7A45');
+    } else {
+      hex = '#FF1A1A';
+      subHex = '#FF7A45';
+    }
+
+    var rgb = hexToRgb(hex);
+    var subRgb = hexToRgb(subHex);
+    rootStyle.setProperty('--accent-color', hex);
+    rootStyle.setProperty('--accent-rgb', rgb[0] + ', ' + rgb[1] + ', ' + rgb[2]);
+    rootStyle.setProperty('--accent-glow-1', 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.95)');
+    rootStyle.setProperty('--accent-glow-2', 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.72)');
+    rootStyle.setProperty('--accent-glow-3', 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.40)');
+    rootStyle.setProperty('--accent-sub', subHex);
+    rootStyle.setProperty('--accent-sub-glow', 'rgba(' + subRgb[0] + ',' + subRgb[1] + ',' + subRgb[2] + ',0.85)');
+  }
+
+  /* ---------- 3.5) 自定义背景（只保留歌词 / 视频）—— 2026-11-16 ----------
+     媒体挂在 #stage 内的 #customBgMedia 上，隐藏全部靠 CSS 里的装饰类名规则
+     （body.has-bg），28 套分镜通用，不需要逐镜写死。
+     图片/视频加载成功才加类，坏源自动退回原形态。
+     关闭时移除类与媒体节点，原纯黑/绿幕路径一行都不改。 */
+  var bgActive = false;
+  var bgProbeToken = 0;
+  /* 当前挂载的媒体节点与宿主伴随键 */
+  var bgMedia = null;
+  var bgUrl = '';
+  var bgKind = 'image';
+  var bgCrop = { x: 0, y: 0, w: 1, h: 1 };
+
+  function normCrop(v) {
+    if (!v || typeof v !== 'object') return { x: 0, y: 0, w: 1, h: 1 };
+    var x = Number(v.x), y = Number(v.y), w = Number(v.w), h = Number(v.h);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) {
+      return { x: 0, y: 0, w: 1, h: 1 };
+    }
+    return {
+      x: clamp(x, 0, 1), y: clamp(y, 0, 1),
+      w: clamp(w, 0.001, 1), h: clamp(h, 0.001, 1)
+    };
+  }
+
+  /* 2026-11-16 裁切（cover 语义，与 629/631 的 UV 采样一致）：
+     取景区先等比缩放到刚好盖住舞台，多出来的部分居中裁掉，不拉伸变形。
+     取景框比例 == 舞台比例时与 width=W/w、left=-x*W/w 的旧公式逐像素相同；
+     Crop 默认 {0,0,1,1} 时就是原图 cover 铺满。
+     源尺寸未知时先退回铺满公式，媒体就绪后会再算一次。 */
+  function applyBgCrop() {
+    if (!bgMedia) return;
+    var w = (bgCrop.w > 0) ? bgCrop.w : 1;
+    var h = (bgCrop.h > 0) ? bgCrop.h : 1;
+    var SW = 0, SH = 0;
+    if (bgMedia.tagName === 'VIDEO') { SW = bgMedia.videoWidth || 0; SH = bgMedia.videoHeight || 0; }
+    else { SW = bgMedia.naturalWidth || 0; SH = bgMedia.naturalHeight || 0; }
+    var cw = w * SW, ch = h * SH;
+    bgMedia.style.position = 'absolute';
+    if (SW > 0 && SH > 0 && cw > 0 && ch > 0 &&
+        Math.abs(cw / ch - W / H) > 1e-9) {
+      /* 比例不一致：cover 缩放 + 取景区中心对齐舞台中心 */
+      var s = Math.max(W / cw, H / ch);
+      bgMedia.style.width = (SW * s) + 'px';
+      bgMedia.style.height = (SH * s) + 'px';
+      bgMedia.style.left = (W / 2 - (bgCrop.x + w / 2) * SW * s) + 'px';
+      bgMedia.style.top = (H / 2 - (bgCrop.y + h / 2) * SH * s) + 'px';
+    } else {
+      /* 比例一致（宿主锁了取景框比例）：与旧公式逐像素相同 */
+      bgMedia.style.width = (W / w) + 'px';
+      bgMedia.style.height = (H / h) + 'px';
+      bgMedia.style.left = (-bgCrop.x * W / w) + 'px';
+      bgMedia.style.top = (-bgCrop.y * H / h) + 'px';
+    }
+  }
+
+  /* 2026-11-16 视频暂停/续播：形态切走、页面隐藏时不能继续解码 */
+  function pauseBgVideo() {
+    if (bgMedia && bgMedia.tagName === 'VIDEO') {
+      try { bgMedia.pause(); } catch (e) {}
+    }
+  }
+  function resumeBgVideo() {
+    if (!bgMedia || bgMedia.tagName !== 'VIDEO') return;
+    if (stopped || RM || document.hidden || !bgActive) return;
+    if (!bgMedia.paused) return; /* 同一 URL 的重复推送不重播 */
+    try {
+      var pr = bgMedia.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) {}
+  }
+
+  /* 销毁媒体：视频 pause + 清 src + load()，避免 blob 解码器长期挂着 */
+  function disposeBgMedia() {
+    var m = bgMedia;
+    if (!m) return;
+    try {
+      if (m.tagName === 'VIDEO') {
+        try { m.pause(); } catch (e) {}
+        m.removeAttribute('src');
+        try { m.load(); } catch (e) {}
+      } else {
+        m.removeAttribute('src');
+      }
+    } catch (e) {}
+    if (m.parentNode) m.parentNode.removeChild(m);
+    bgMedia = null;
+  }
+
+  function clearCustomBg() {
+    var wasActive = bgActive;
+    bgProbeToken++;
+    bgActive = false;
+    bgUrl = '';
+    bgKind = 'image';
+    document.body.classList.remove('has-bg');
+    disposeBgMedia();
+    if (stageEl) {
+      /* 旧版是 background-image 实现，这里顺手清掉可能残留的 inline 值 */
+      stageEl.style.removeProperty('--bg-photo');
+    }
+    /* 只有真的从「开」退回「关」才重排；启动时 pushAll 推空串不能触发任何变化 */
+    if (wasActive) relayoutCurrentLine();
+  }
+
+  function applyCustomBg() {
+    var url = (typeof CFG.bgImg === 'string') ? CFG.bgImg.trim() : '';
+    var kind = (CFG.bgImgKind === 'video') ? 'video' : 'image';
+    bgCrop = normCrop(CFG.bgImgCrop);
+
+    if (!url) {
+      clearCustomBg();
+      return;
+    }
+
+    /* 2026-11-16 同一个 URL + 同一种媒体：不重建、不重播，只更新裁切 */
+    if (url === bgUrl && kind === bgKind && bgMedia) {
+      applyBgCrop();
+      return;
+    }
+
+    var box = document.getElementById('customBgMedia');
+    if (!box) return;
+
+    var token = ++bgProbeToken;
+    var wasActive = bgActive;
+    bgUrl = url;
+    bgKind = kind;
+    disposeBgMedia();
+    if (wasActive) {
+      /* 旧媒体已拆掉，先退回原形态，等新源加载成功再重新隐藏特效并重排 */
+      bgActive = false;
+      document.body.classList.remove('has-bg');
+      relayoutCurrentLine();
+    }
+
+    var m;
+    var onReady = function () {
+      if (token !== bgProbeToken || !stageEl) return;
+      if (bgActive) return;
+      /* 媒体就绪后才有真实分辨率，cover 裁切必须重算一次 */
+      applyBgCrop();
+      bgActive = true;
+      document.body.classList.add('has-bg');
+      /* 正在显示的分镜按「只留歌词」重新测量字号（Shot 15 的括号等已退出布局） */
+      relayoutCurrentLine();
+      resumeBgVideo();
+    };
+    if (kind === 'video') {
+      m = document.createElement('video');
+      m.className = 'bg-media';
+      m.muted = true;
+      m.loop = true;
+      m.playsInline = true;
+      m.autoplay = true;
+      m.preload = 'auto';
+      m.setAttribute('playsinline', '');
+      m.setAttribute('webkit-playsinline', '');
+      m.addEventListener('loadeddata', onReady);
+      m.addEventListener('canplay', onReady);
+      m.addEventListener('error', function () {
+        if (token !== bgProbeToken) return;
+        clearCustomBg();
+      });
+    } else {
+      m = document.createElement('img');
+      m.className = 'bg-media';
+      m.alt = '';
+      m.decoding = 'async';
+      m.addEventListener('load', onReady);
+      m.addEventListener('error', function () {
+        if (token !== bgProbeToken) return;
+        clearCustomBg();
+      });
+    }
+    bgMedia = m;
+    box.appendChild(m);
+    applyBgCrop();
+    m.src = url;
+    if (kind === 'video') {
+      /* 自动播放可能被拒：吃掉 promise，不能留未捕获错误 */
+      try {
+        var pr = m.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  /* ---------- 4) 歌词解析、智能分词（复用 668）与全镜 YRC 时间轴 ---------- */
+  var segmenter = null;
+  try {
+    if (window.Intl && Intl.Segmenter) {
+      segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    }
+  } catch (_) {
+    segmenter = null;
+  }
+
+  function graphemeSplit(text) {
+    if (segmenter) {
+      try {
+        var it = segmenter.segment(text);
+        var out = [];
+        for (var s of it) out.push(s.segment);
+        return out;
+      } catch (_) {}
+    }
+    return Array.from(String(text));
+  }
+
+  function isSpace(ch) {
+    return /^[\s\u3000]+$/.test(ch);
+  }
+
+  function isCjk(ch) {
+    return /[\u3000-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/.test(ch);
+  }
+
+  /* 词典分词（/segdict.bin FNV-1a 二分查找，缺失时无缝回退 groupByRule） */
+  var DICT = null;
+  var DICT_LOADING = false;
+
+  function loadSegDict() {
+    if (DICT || DICT_LOADING) return;
+    if (typeof fetch !== 'function') return;
+    try {
+      if (typeof location !== 'undefined' && location.protocol === 'file:') return;
+    } catch (_) {}
+    DICT_LOADING = true;
+    fetch('/segdict.bin')
+      .then(function (r) { return (r && r.ok) ? r.arrayBuffer() : null; })
+      .then(function (b) {
+        if (b && b.byteLength >= 4) {
+          DICT = new Uint32Array(b);
+          if (S.rawLines && S.rawLines.length > 0 && CFG.segMode !== 'line') {
+            rebuildActiveLines(true);
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  function fnv(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function isWord(s, i, L) {
+    if (!DICT || !DICT.length) return false;
+    var h = fnv(s.substr(i, L));
+    var lo = 0, hi = DICT.length - 1;
+    while (lo <= hi) {
+      var m = (lo + hi) >> 1;
+      var v = DICT[m];
+      if (v === h) return true;
+      if (v < h) lo = m + 1;
+      else hi = m - 1;
+    }
+    return false;
+  }
+
+  function segWords(text) {
+    var fwd = [], i = 0, j, L, hit;
+    while (i < text.length) {
+      hit = 0;
+      for (L = Math.min(4, text.length - i); L >= 2; L--) {
+        if (isWord(text, i, L)) { hit = L; break; }
+      }
+      if (hit) { fwd.push(text.substr(i, hit)); i += hit; }
+      else { fwd.push(text.charAt(i)); i++; }
+    }
+    var bwd = [];
+    j = text.length;
+    while (j > 0) {
+      hit = 0;
+      for (L = Math.min(4, j); L >= 2; L--) {
+        if (isWord(text, j - L, L)) { hit = L; break; }
+      }
+      if (hit) { bwd.unshift(text.substr(j - hit, hit)); j -= hit; }
+      else { bwd.unshift(text.charAt(j - 1)); j--; }
+    }
+    return fwd.length <= bwd.length ? fwd : bwd;
+  }
+
+  var SEG_PUNCT = /[，。！？、；：,.!?;:…—–\-~·「」『』（）()《》【】""''“”‘’]/;
+  var SEG_SPACE = /\s/;
+  var SEG_SUFFIX = /^[的了着过地得吗呢吧啊嘛]$/;
+
+  function isLatin(text) {
+    var la = 0, cjk = 0;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) la++;
+      else if (c >= '\u4e00' && c <= '\u9fff') cjk++;
+    }
+    return la > cjk;
+  }
+
+  function isAsciiWordChar(ch) {
+    if (!ch) return false;
+    var c = ch.charCodeAt(0);
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+  }
+
+  function countSegChars(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (!SEG_PUNCT.test(c) && !SEG_SPACE.test(c)) n++;
+    }
+    return n;
+  }
+
+  function latinSpans(text) {
+    var out = [], i = 0, j;
+    while (i < text.length) {
+      if (SEG_SPACE.test(text.charAt(i))) { i++; continue; }
+      j = i;
+      while (j < text.length && !SEG_SPACE.test(text.charAt(j))) j++;
+      var tok = text.slice(i, j);
+      if (countSegChars(tok) === 0 && out.length > 0) {
+        out[out.length - 1].i1 = j;
+      } else {
+        out.push({ i0: i, i1: j });
+      }
+      i = j;
+    }
+    if (out.length >= 2 && countSegChars(text.slice(out[0].i0, out[0].i1)) === 0) {
+      out[1].i0 = out[0].i0;
+      out.shift();
+    }
+    return out;
+  }
+
+  function tokenizeForDict(text) {
+    var tokens = [];
+    var i = 0, n = text.length;
+    while (i < n) {
+      var ch = text.charAt(i);
+      if (SEG_SPACE.test(ch)) {
+        tokens.push(ch);
+        i++;
+        continue;
+      }
+      if (isAsciiWordChar(ch)) {
+        var j = i + 1;
+        while (j < n) {
+          var cj = text.charAt(j);
+          if (isAsciiWordChar(cj)) { j++; continue; }
+          if ((cj === "'" || cj === '\u2019' || cj === '-') && j + 1 < n && isAsciiWordChar(text.charAt(j + 1))) {
+            j++;
+            continue;
+          }
+          break;
+        }
+        tokens.push(text.slice(i, j));
+        i = j;
+        continue;
+      }
+      var k = i + 1;
+      while (k < n && !SEG_SPACE.test(text.charAt(k)) && !isAsciiWordChar(text.charAt(k))) {
+        k++;
+      }
+      var sub = segWords(text.slice(i, k));
+      for (var s = 0; s < sub.length; s++) tokens.push(sub[s]);
+      i = k;
+    }
+    return tokens;
+  }
+
+  function dictWordSpans(text) {
+    var words = tokenizeForDict(text);
+    var out = [];
+    var pos = 0;
+    var pendingStart = -1;
+    var hadSpace = false;
+    for (var wi = 0; wi < words.length; wi++) {
+      var w = words[wi];
+      var at = pos;
+      pos += w.length;
+      if (SEG_SPACE.test(w)) {
+        hadSpace = true;
+        continue;
+      }
+      if (countSegChars(w) === 0) {
+        if (out.length > 0) {
+          out[out.length - 1].i1 = pos;
+        } else if (pendingStart < 0) {
+          pendingStart = at;
+        }
+        hadSpace = false;
+        continue;
+      }
+      if (w.length === 1 && SEG_SUFFIX.test(w) && out.length > 0 && !hadSpace) {
+        out[out.length - 1].i1 = pos;
+        hadSpace = false;
+        continue;
+      }
+      var startIdx = pendingStart >= 0 ? pendingStart : at;
+      pendingStart = -1;
+      out.push({ i0: startIdx, i1: pos });
+      hadSpace = false;
+    }
+    if (pendingStart >= 0 && out.length === 0) {
+      out.push({ i0: 0, i1: text.length });
+    }
+    return out;
+  }
+
+  function groupByRule(text, maxChars) {
+    var limit = maxChars || 2;
+    var out = [];
+    var i = 0, n = text.length;
+    var start = 0, chars = 0;
+    while (i < n) {
+      var c = text.charAt(i);
+      if (isAsciiWordChar(c)) {
+        if (chars > 0) {
+          out.push({ i0: start, i1: i });
+          start = i;
+          chars = 0;
+        }
+        var j = i + 1;
+        while (j < n) {
+          var cj = text.charAt(j);
+          if (isAsciiWordChar(cj)) { j++; continue; }
+          if ((cj === "'" || cj === '\u2019' || cj === '-') && j + 1 < n && isAsciiWordChar(text.charAt(j + 1))) {
+            j++;
+            continue;
+          }
+          break;
+        }
+        while (j < n && SEG_PUNCT.test(text.charAt(j)) && !SEG_SPACE.test(text.charAt(j))) {
+          j++;
+        }
+        out.push({ i0: start, i1: j });
+        i = j;
+        while (i < n && SEG_SPACE.test(text.charAt(i))) i++;
+        start = i;
+        chars = 0;
+        continue;
+      }
+      var sep = SEG_PUNCT.test(c) || SEG_SPACE.test(c);
+      if (!sep) chars++;
+      if (sep && chars >= 1) {
+        if (chars >= limit || SEG_SPACE.test(c)) {
+          out.push({ i0: start, i1: SEG_SPACE.test(c) ? i : (i + 1) });
+          i++;
+          while (i < n && SEG_SPACE.test(text.charAt(i))) i++;
+          start = i;
+          chars = 0;
+          continue;
+        }
+      } else if (sep && chars === 0 && SEG_SPACE.test(c) && start === i) {
+        i++;
+        start = i;
+        continue;
+      }
+      if (!sep && chars > limit) {
+        out.push({ i0: start, i1: i });
+        start = i;
+        chars = 1;
+      }
+      i++;
+    }
+    if (start < n) {
+      var tail = text.slice(start);
+      if (countSegChars(tail) === 0 && out.length > 0) {
+        out[out.length - 1].i1 = n;
+      } else if (tail.trim()) {
+        out.push({ i0: start, i1: n });
+      }
+    }
+    return out;
+  }
+
+  function atomicSpansForLine(text) {
+    if (isLatin(text)) return latinSpans(text);
+    return DICT ? dictWordSpans(text) : groupByRule(text, 2);
+  }
+
+  function spansForLine(text, segMode) {
+    var atoms = atomicSpansForLine(text);
+    if (!atoms || !atoms.length) return [{ i0: 0, i1: text.length }];
+    var count = (segMode === 'seg3') ? 3 : ((segMode === 'seg2') ? 2 : 1);
+    if (count === 1) return atoms;
+    var grouped = [];
+    for (var i = 0; i < atoms.length; i += count) {
+      var endIdx = Math.min(atoms.length - 1, i + count - 1);
+      grouped.push({ i0: atoms[i].i0, i1: atoms[endIdx].i1 });
+    }
+    return grouped;
+  }
+
+  function parseLines(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var l = raw[i];
+      if (!l || typeof l !== 'object') continue;
+      var text = (l.text == null) ? '' : String(l.text);
+      if (text.trim() === '') continue;
+      var t = num(l.t, 0);
+      var dur = num(l.dur, 0);
+      if (!(dur > 0)) dur = 4.2;
+      out.push({
+        t: t,
+        dur: Math.max(0.4, dur),
+        text: text.trim(),
+        chars: Array.isArray(l.chars) && l.chars.length ? l.chars : null
+      });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    for (var j = 0; j < out.length - 1; j++) {
+      var gap = out[j + 1].t - out[j].t;
+      if (gap > 0.25 && (!isFinite(out[j].dur) || out[j].dur <= 0 || out[j].dur > gap + 0.35)) {
+        out[j].dur = Math.max(0.4, gap);
+      }
+    }
+    return out;
+  }
+
+  function assignCharTimes(line, tokens) {
+    var n = tokens.length;
+    if (!n) return;
+    var lineEnd = line.t + Math.max(0.18, line.dur);
+    var rawChars = line.chars;
+    var hasYrc = false;
+    if (rawChars && rawChars.length) {
+      for (var k = 0; k < rawChars.length; k++) {
+        if (rawChars[k] && isFinite(Number(rawChars[k].t))) {
+          hasYrc = true;
+          break;
+        }
+      }
+    }
+    if (hasYrc) {
+      var firstValidT = NaN;
+      for (var fk = 0; fk < rawChars.length; fk++) {
+        if (rawChars[fk] && isFinite(Number(rawChars[fk].t))) {
+          firstValidT = Number(rawChars[fk].t);
+          break;
+        }
+      }
+      var rel = isFinite(firstValidT) && firstValidT < line.t - 0.08;
+      var expanded = [];
+      for (var m = 0; m < rawChars.length; m++) {
+        var rc = rawChars[m];
+        if (!rc) continue;
+        var cStr = rc.c == null ? '' : String(rc.c);
+        var tokT = num(rc.t, NaN);
+        var tokD = num(rc.d, NaN);
+        var tokGs = graphemeSplit(cStr);
+        var nonSpace = [];
+        for (var gIdx = 0; gIdx < tokGs.length; gIdx++) {
+          if (!isSpace(tokGs[gIdx])) nonSpace.push(tokGs[gIdx]);
+        }
+        var perD = (isFinite(tokD) && tokD > 0 && nonSpace.length > 0) ? (tokD / nonSpace.length) : NaN;
+        for (var u = 0; u < nonSpace.length; u++) {
+          expanded.push({
+            t: isFinite(tokT) && isFinite(perD) ? (tokT + u * perD) : tokT,
+            d: isFinite(perD) ? Math.max(0.08, perD) : NaN
+          });
+        }
+      }
+      var srcList = expanded.length ? expanded : rawChars;
+      var exact = (expanded.length === n);
+      var prevT = line.t;
+      for (var i = 0; i < n; i++) {
+        var j = exact ? i : Math.min(srcList.length - 1, Math.floor(i * srcList.length / n));
+        var srcItem = srcList[j];
+        var ct = num(srcItem && srcItem.t, NaN);
+        var absT = isFinite(ct) ? (rel ? (line.t + ct) : ct) : prevT;
+        if (absT < line.t - 0.05) absT = line.t;
+        if (absT < prevT) absT = prevT;
+        tokens[i].atT = absT;
+        tokens[i]._yrcD = (srcItem && isFinite(Number(srcItem.d)) && Number(srcItem.d) > 0)
+          ? Math.max(0.08, Number(srcItem.d))
+          : NaN;
+        prevT = absT;
+      }
+    } else {
+      var maxSpan = Math.max(0.24, line.dur * 0.78);
+      var step = n > 1 ? maxSpan / n : 0;
+      for (var p = 0; p < n; p++) {
+        tokens[p].atT = line.t + p * step;
+        tokens[p]._yrcD = NaN;
+      }
+    }
+
+    /* 计算每个字元的结束时间 endT（持续到下一字开始或片段结束，支持 rc.d） */
+    for (var e = 0; e < n; e++) {
+      var nextT = (e + 1 < n) ? tokens[e + 1].atT : lineEnd;
+      var minEnd = tokens[e].atT + 0.08;
+      var dVal = tokens[e]._yrcD;
+      var endT = (isFinite(dVal) && dVal > 0)
+        ? Math.max(minEnd, Math.min(lineEnd, Math.max(nextT, tokens[e].atT + dVal)))
+        : Math.max(minEnd, nextT);
+      tokens[e].endT = Math.max(minEnd, Math.min(Math.max(minEnd, lineEnd), endT));
+    }
+  }
+
+  /* 将整句非空格字符映射到 UTF-16 索引位置，用于分段时精确保留 YRC 逐字片段时间 */
+  function mapCharsToLineIndices(r) {
+    var text = r.text;
+    var n = text.length;
+    var byIdx = new Array(n);
+    var nonSpacePos = [];
+    var i = 0;
+    while (i < n) {
+      var code = text.charCodeAt(i);
+      var len = (code >= 0xD800 && code <= 0xDBFF && i + 1 < n) ? 2 : 1;
+      var ch = text.slice(i, i + len);
+      if (!isSpace(ch)) {
+        nonSpacePos.push({ idx: i, ch: ch });
+      }
+      i += len;
+    }
+    var dummy = [];
+    for (var k = 0; k < nonSpacePos.length; k++) {
+      dummy.push({ text: nonSpacePos[k].ch, atT: r.t, endT: r.t + 0.2 });
+    }
+    assignCharTimes(r, dummy);
+    for (var m = 0; m < nonSpacePos.length; m++) {
+      byIdx[nonSpacePos[m].idx] = {
+        c: nonSpacePos[m].ch,
+        t: dummy[m].atT,
+        d: Math.max(0.08, dummy[m].endT - dummy[m].atT)
+      };
+    }
+    return byIdx;
+  }
+
+  function sliceAlignedChars(byIdx, i0, i1) {
+    var out = [];
+    for (var i = i0; i < i1; i++) {
+      if (byIdx[i]) out.push(byIdx[i]);
+    }
+    return out.length ? out : null;
+  }
+
+  function buildSegmentedLines(rawLines, segMode) {
+    if (!Array.isArray(rawLines) || !rawLines.length) return [];
+    var mode = (segMode === 'seg1' || segMode === 'seg2' || segMode === 'seg3') ? segMode : 'seg2';
+    var minMergeDur = (mode === 'seg3') ? 0.16 : ((mode === 'seg2') ? 0.14 : 0.10);
+    var minCueDur = (mode === 'seg3') ? 0.20 : ((mode === 'seg2') ? 0.18 : 0.15);
+    var out = [];
+
+    for (var ri = 0; ri < rawLines.length; ri++) {
+      var r = rawLines[ri];
+      if (!r || !r.text) continue;
+      var text = r.text;
+      var lineT0 = num(r.t, 0);
+      var lineDur = Math.max(0.4, num(r.dur, 4.0));
+      var lineEnd = lineT0 + lineDur;
+      var byIdx = mapCharsToLineIndices(r);
+
+      var spans = spansForLine(text, mode);
+      if (!spans || !spans.length) spans = [{ i0: 0, i1: text.length }];
+
+      var frags = [];
+      for (var k = 0; k < spans.length; k++) {
+        var sp = spans[k];
+        var sText = text.slice(sp.i0, sp.i1).trim();
+        if (!sText) continue;
+        var fragChars = sliceAlignedChars(byIdx, sp.i0, sp.i1);
+        var st = (fragChars && isFinite(fragChars[0].t))
+          ? fragChars[0].t
+          : (lineT0 + lineDur * (sp.i0 / Math.max(1, text.length)));
+        if (st < lineT0) st = lineT0;
+        if (st > lineEnd - 0.05) st = lineEnd - 0.05;
+        frags.push({
+          i0: sp.i0,
+          i1: sp.i1,
+          text: sText,
+          t: st,
+          chars: fragChars
+        });
+      }
+      if (!frags.length) {
+        frags.push({
+          i0: 0,
+          i1: text.length,
+          text: text,
+          t: lineT0,
+          chars: sliceAlignedChars(byIdx, 0, text.length)
+        });
+      }
+      frags[0].t = lineT0;
+      for (var m = 1; m < frags.length; m++) {
+        if (frags[m].t < frags[m - 1].t) frags[m].t = frags[m - 1].t;
+      }
+
+      /* 最短停留合并，防止快节奏 0.05s 闪现或仅标点碎片 */
+      var mergeGuard = 0;
+      while (frags.length > 1 && mergeGuard++ < 128) {
+        var targetIdx = -1;
+        for (var fi = 0; fi < frags.length; fi++) {
+          var fEnd = (fi + 1 < frags.length) ? frags[fi + 1].t : lineEnd;
+          var fDur = fEnd - frags[fi].t;
+          if (countSegChars(frags[fi].text) === 0 || fDur < minMergeDur) {
+            targetIdx = fi;
+            break;
+          }
+        }
+        if (targetIdx < 0) break;
+        if (targetIdx > 0) {
+          var prevF = frags[targetIdx - 1];
+          var curF = frags[targetIdx];
+          prevF.i1 = curF.i1;
+          prevF.text = text.slice(prevF.i0, prevF.i1).trim() || prevF.text;
+          prevF.chars = sliceAlignedChars(byIdx, prevF.i0, prevF.i1);
+          frags.splice(targetIdx, 1);
+        } else {
+          var firstF = frags[0];
+          var nextF = frags[1];
+          nextF.i0 = firstF.i0;
+          nextF.t = firstF.t;
+          nextF.text = text.slice(nextF.i0, nextF.i1).trim() || nextF.text;
+          nextF.chars = sliceAlignedChars(byIdx, nextF.i0, nextF.i1);
+          frags.splice(0, 1);
+        }
+      }
+
+      while (frags.length > 1 && frags.length * minCueDur > lineDur + 0.001) {
+        var minIdx = 0, minDur = 1e9;
+        for (var mi = 0; mi < frags.length; mi++) {
+          var md = ((mi + 1 < frags.length) ? frags[mi + 1].t : lineEnd) - frags[mi].t;
+          if (md < minDur) { minDur = md; minIdx = mi; }
+        }
+        if (minIdx > 0) {
+          frags[minIdx - 1].i1 = frags[minIdx].i1;
+          frags[minIdx - 1].text = text.slice(frags[minIdx - 1].i0, frags[minIdx - 1].i1).trim() || frags[minIdx - 1].text;
+          frags[minIdx - 1].chars = sliceAlignedChars(byIdx, frags[minIdx - 1].i0, frags[minIdx - 1].i1);
+          frags.splice(minIdx, 1);
+        } else {
+          frags[1].i0 = frags[0].i0;
+          frags[1].t = frags[0].t;
+          frags[1].text = text.slice(frags[1].i0, frags[1].i1).trim() || frags[1].text;
+          frags[1].chars = sliceAlignedChars(byIdx, frags[1].i0, frags[1].i1);
+          frags.splice(0, 1);
+        }
+      }
+
+      for (var q = 1; q < frags.length; q++) {
+        if (frags[q].t < frags[q - 1].t + minCueDur) frags[q].t = frags[q - 1].t + minCueDur;
+      }
+      if (frags.length > 1 && frags[frags.length - 1].t > lineEnd - minCueDur) {
+        frags[frags.length - 1].t = Math.max(lineT0, lineEnd - minCueDur);
+        for (var b = frags.length - 2; b >= 0; b--) {
+          if (frags[b].t > frags[b + 1].t - minCueDur) {
+            frags[b].t = Math.max(lineT0, frags[b + 1].t - minCueDur);
+          }
+        }
+      }
+
+      for (var o = 0; o < frags.length; o++) {
+        var oEnd = (o + 1 < frags.length) ? frags[o + 1].t : lineEnd;
+        out.push({
+          t: frags[o].t,
+          dur: Math.max(minCueDur, oEnd - frags[o].t),
+          text: frags[o].text,
+          chars: frags[o].chars
+        });
+      }
+    }
+
+    for (var gi = 1; gi < out.length; gi++) {
+      if (out[gi].t < out[gi - 1].t) out[gi].t = out[gi - 1].t;
+    }
+    return out;
+  }
+
+  function rebuildActiveLines(preserveState) {
+    var raw = S.rawLines || [];
+    if (CFG.segMode !== 'line') {
+      S.lines = buildSegmentedLines(raw, CFG.segMode);
+    } else {
+      var cloned = [];
+      for (var i = 0; i < raw.length; i++) {
+        cloned.push({
+          t: raw[i].t,
+          dur: raw[i].dur,
+          text: raw[i].text,
+          chars: raw[i].chars
+        });
+      }
+      S.lines = cloned;
+    }
+
+    if (preserveState) {
+      S.endFade = false;
+      var nextIdx = targetIdxAt(S.t);
+      clearLeavingShots();
+      clearShotLayer();
+      S.idx = -1;
+      mountLine(nextIdx, true);
+      renderCurrentFrame();
+    }
+  }
+
+  /* 分词工具：生成字符级列表（含 atT/endT）、词级列表与短语列表 */
+  function buildTokens(line) {
+    var gs = graphemeSplit(line.text);
+    var chars = [];
+    for (var i = 0; i < gs.length; i++) {
+      if (!isSpace(gs[i])) chars.push({ text: gs[i], atT: line.t, endT: line.t + 0.2 });
+    }
+    assignCharTimes(line, chars);
+
+    var words = [];
+    var cur = '';
+    var curStart = 0;
+    var charCursor = 0;
+    for (var k = 0; k < gs.length; k++) {
+      var ch = gs[k];
+      if (isSpace(ch)) {
+        if (cur) {
+          words.push({
+            text: cur,
+            atT: chars[curStart] ? chars[curStart].atT : line.t,
+            endT: chars[Math.max(curStart, charCursor - 1)] ? chars[Math.max(curStart, charCursor - 1)].endT : (line.t + 0.2),
+            charOffset: curStart
+          });
+          cur = '';
+        }
+      } else {
+        if (!cur) curStart = charCursor;
+        if (isCjk(ch)) {
+          if (cur) {
+            words.push({
+              text: cur,
+              atT: chars[curStart] ? chars[curStart].atT : line.t,
+              endT: chars[Math.max(curStart, charCursor - 1)] ? chars[Math.max(curStart, charCursor - 1)].endT : (line.t + 0.2),
+              charOffset: curStart
+            });
+            cur = '';
+            curStart = charCursor;
+          }
+          cur = ch;
+        } else if (cur && isCjk(cur.charAt(0))) {
+          words.push({
+            text: cur,
+            atT: chars[curStart] ? chars[curStart].atT : line.t,
+            endT: chars[Math.max(curStart, charCursor - 1)] ? chars[Math.max(curStart, charCursor - 1)].endT : (line.t + 0.2),
+            charOffset: curStart
+          });
+          cur = ch;
+          curStart = charCursor;
+        } else {
+          cur += ch;
+        }
+        charCursor++;
+      }
+    }
+    if (cur) {
+      words.push({
+        text: cur,
+        atT: chars[curStart] ? chars[curStart].atT : line.t,
+        endT: chars[Math.max(curStart, charCursor - 1)] ? chars[Math.max(curStart, charCursor - 1)].endT : (line.t + 0.2),
+        charOffset: curStart
+      });
+    }
+
+    var phrases = [];
+    var buf = '';
+    var bufT = line.t;
+    var bufEnd = line.t + 0.2;
+    var bufOffset = 0;
+    for (var p = 0; p < words.length; p++) {
+      var w = words[p];
+      if (w.text.length === 1 && isCjk(w.text) && buf.length > 0 && isCjk(buf.charAt(0)) && buf.length < 2) {
+        buf += w.text;
+        bufEnd = w.endT;
+      } else {
+        if (buf) phrases.push({ text: buf, atT: bufT, endT: bufEnd, charOffset: bufOffset });
+        buf = w.text;
+        bufT = w.atT;
+        bufEnd = w.endT;
+        bufOffset = w.charOffset;
+      }
+    }
+    if (buf) phrases.push({ text: buf, atT: bufT, endT: bufEnd, charOffset: bufOffset });
+
+    return {
+      raw: line.text,
+      gs: gs,
+      chars: chars,
+      words: words.length ? words : [{ text: line.text, atT: line.t, endT: line.t + line.dur, charOffset: 0 }],
+      phrases: phrases.length ? phrases : [{ text: line.text, atT: line.t, endT: line.t + line.dur, charOffset: 0 }]
+    };
+  }
+
+  function splitIntoParts(text, partsCount) {
+    var t = String(text || '').trim();
+    if (!t) return [t];
+    var spaceWords = t.split(/\s+/);
+    if (spaceWords.length >= partsCount) {
+      var res = [];
+      var per = Math.ceil(spaceWords.length / partsCount);
+      for (var i = 0; i < partsCount; i++) {
+        var slice = spaceWords.slice(i * per, (i === partsCount - 1) ? spaceWords.length : (i + 1) * per);
+        if (slice.length) res.push(slice.join(' '));
+      }
+      return res;
+    }
+    var gs = graphemeSplit(t);
+    if (gs.length <= partsCount) {
+      return partsCount === 2 && gs.length >= 2 ? [gs[0], gs.slice(1).join('')] : [t];
+    }
+    var out = [];
+    var step = Math.ceil(gs.length / partsCount);
+    for (var j = 0; j < partsCount; j++) {
+      var sub = gs.slice(j * step, (j === partsCount - 1) ? gs.length : (j + 1) * step).join('').trim();
+      if (sub) out.push(sub);
+    }
+    return out;
+  }
+
+  function visualUnits(text) {
+    var gs = graphemeSplit(text);
+    var u = 0;
+    for (var i = 0; i < gs.length; i++) {
+      u += isCjk(gs[i]) ? 1.85 : 1.0;
+    }
+    return Math.max(1, u);
+  }
+
+  function computeBaseFontSize(text, scalePreset, maxWidthRatio, allowWrap) {
+    var minDim = Math.min(W, H);
+    var base = clamp(minDim * 0.115 * (scalePreset || 1), 24, 118);
+    var units = visualUnits(text);
+    if (units > 22) base *= 0.56;
+    else if (units > 15) base *= 0.68;
+    else if (units > 10) base *= 0.80;
+    else if (units > 6) base *= 0.90;
+    if (allowWrap && units > 18) base = Math.max(22, base);
+    return base;
+  }
+
+  function fitElementToStage(el, initialPx, maxWRatio, maxHRatio, allowWrap) {
+    var fs = initialPx;
+    el.style.fontSize = fs.toFixed(2) + 'px';
+    if (allowWrap && visualUnits(el.textContent || '') > 18) {
+      el.classList.add('can-wrap');
+    }
+    var maxW = W * (maxWRatio || 0.80);
+    var maxH = H * (maxHRatio || 0.70);
+    var prevTr = el.style.transform;
+    el.style.transform = 'none';
+    var rect = el.getBoundingClientRect();
+    if (rect.width > maxW && rect.width > 0) {
+      fs *= maxW / rect.width;
+      el.style.fontSize = Math.max(14, fs).toFixed(2) + 'px';
+      rect = el.getBoundingClientRect();
+    }
+    if (rect.height > maxH && rect.height > 0) {
+      fs *= maxH / rect.height;
+      el.style.fontSize = Math.max(14, fs).toFixed(2) + 'px';
+    }
+    el.style.transform = prevTr;
+  }
+
+  /* 创建带 .k-ch 字元与 .k-sp 空格的 DOM，并对齐整句或片段的 YRC atT/endT */
+  function appendCharSpans(parent, text, line, scheduleChars, charOffset) {
+    var gs = graphemeSplit(text);
+    var spanList = [];
+    var hasSched = Array.isArray(scheduleChars) && scheduleChars.length > 0;
+    var offset = charOffset || 0;
+    var wordWrap = null;
+
+    function flushWordWrap() {
+      wordWrap = null;
+    }
+
+    for (var i = 0; i < gs.length; i++) {
+      var ch = gs[i];
+      if (isSpace(ch)) {
+        flushWordWrap();
+        var sp = document.createElement('span');
+        sp.className = 'k-sp';
+        sp.textContent = ' ';
+        parent.appendChild(sp);
+        continue;
+      }
+      var el = document.createElement('span');
+      el.className = 'k-ch';
+      el.textContent = ch;
+
+      if (!isCjk(ch)) {
+        if (!wordWrap) {
+          wordWrap = document.createElement('span');
+          wordWrap.className = 'k-word-wrap';
+          parent.appendChild(wordWrap);
+        }
+        wordWrap.appendChild(el);
+      } else {
+        flushWordWrap();
+        parent.appendChild(el);
+      }
+
+      var schedIdx = offset + spanList.length;
+      var ref = (hasSched && schedIdx < scheduleChars.length) ? scheduleChars[schedIdx] : null;
+      spanList.push({
+        el: el,
+        text: ch,
+        atT: ref ? ref.atT : line.t,
+        endT: ref ? ref.endT : (line.t + Math.max(0.2, line.dur)),
+        _yrcD: NaN
+      });
+    }
+
+    if (!hasSched && spanList.length) {
+      assignCharTimes(line, spanList);
+    }
+    return spanList;
+  }
+
+  function nonSpaceCount(text) {
+    var gs = graphemeSplit(text);
+    var cnt = 0;
+    for (var i = 0; i < gs.length; i++) {
+      if (!isSpace(gs[i])) cnt++;
+    }
+    return cnt;
+  }
+
+  /* 全镜统一 YRC 逐字动效更新器：未唱微蓄力 -> 正在唱 easeOutBack 弹性上浮微跳 + .neon-lit -> 已唱回稳 */
+  function updateYrcChars(chs, nowT, opts) {
+    if (!chs || !chs.length) return;
+    var afterStyle = (opts && opts.afterStyle) || 'white';
+    var skipTransform = !!(opts && opts.skipTransform);
+    var forcePlain = !CFG.yrcMode || RM;
+
+    for (var i = 0; i < chs.length; i++) {
+      var c = chs[i];
+      var el = c.el;
+      if (forcePlain) {
+        el.style.opacity = '1';
+        if (!skipTransform) el.style.transform = 'none';
+        el.classList.remove('neon-lit');
+        el.classList.remove('yrc-sung');
+        continue;
+      }
+
+      if (nowT < c.atT) {
+        el.style.opacity = '0.38';
+        if (!skipTransform) el.style.transform = 'scale(0.94)';
+        el.classList.remove('neon-lit');
+        el.classList.remove('yrc-sung');
+      } else if (nowT < c.endT) {
+        var age = nowT - c.atT;
+        var span = Math.max(0.10, c.endT - c.atT);
+        var hit = easeOutBack(clamp(age / 0.14, 0, 1), 2.0);
+        var settle = easeOutExpo(clamp((age - 0.08) / Math.max(0.14, span - 0.05), 0, 1));
+        var amp = hit * (1 - settle);
+        var sc = 1.0 + 0.14 * amp;
+        var dy = -5.0 * amp;
+        el.style.opacity = '1';
+        if (!skipTransform) {
+          el.style.transform = 'translate3d(0,' + dy.toFixed(2) + 'px,0) scale(' + sc.toFixed(4) + ')';
+        }
+        el.classList.add('neon-lit');
+        el.classList.remove('yrc-sung');
+      } else {
+        el.style.opacity = '1';
+        if (!skipTransform) el.style.transform = 'none';
+        if (afterStyle === 'neon') {
+          el.classList.add('neon-lit');
+          el.classList.remove('yrc-sung');
+        } else {
+          el.classList.remove('neon-lit');
+          el.classList.add('yrc-sung');
+        }
+      }
+    }
+  }
+
+  /* ---------- 5) 28 套分镜注册表 SHOTS (01-08 经典原版神韵 + 09-28 创意几何动态扩展) ---------- */
+  var SHOTS = [
+    /* 01: 左下角弹性斜漂弹出 (YOU MUST 式) */
+    {
+      id: '01',
+      name: '左下角弹性斜漂弹出',
+      classic: true,
+      exit: 'fling-left',
+      kick: { x: -16, y: 10, scale: 0.03, rot: -1.6 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-bottom-left';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.86), 0.78, 0.56, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.opacity = '1';
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var pop = easeOutBack(local / 0.28, 2.1);
+        var drift = Math.min(local, 2.0) * 11;
+        st.el.style.opacity = '1';
+        st.el.style.transform = 'translate3d(' + drift.toFixed(2) + 'px,' + (-drift * 0.28).toFixed(2) + 'px,0) scale(' + pop.toFixed(4) + ')';
+        var camP = Math.sin(clamp(local / Math.min(Math.max(dur, 0.4), 1.2), 0, 1) * Math.PI);
+        return { x: 4, y: -3, scale: 1 + 0.025 * camP, rot: -0.6 };
+      }
+    },
+
+    /* 02: 右上角双层错落滑入 (WHO / I AM 式 + 高画质 blur + 相机反冲) */
+    {
+      id: '02',
+      name: '右上角双层错落滑入',
+      classic: true,
+      exit: 'fling-right',
+      kick: { x: 18, y: -12, scale: 0.02, rot: 1.8 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-top-right';
+        var parts = splitIntoParts(ctx.line.text, 2);
+        var chs = [];
+        if (parts.length >= 2) {
+          var r1 = document.createElement('div');
+          r1.className = 'k-row k-sub';
+          var c1 = appendCharSpans(r1, parts[0], ctx.line, ctx.tokens.chars, 0);
+          var r2 = document.createElement('div');
+          r2.className = 'k-row';
+          var c2 = appendCharSpans(r2, parts[1], ctx.line, ctx.tokens.chars, nonSpaceCount(parts[0]));
+          el.appendChild(r1);
+          el.appendChild(r2);
+          chs = c1.concat(c2);
+        } else {
+          chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        }
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.92), 0.78, 0.62, true);
+        return { el: el, chs: chs, hadBlur: false };
+      },
+      update: function (ctx, local, dur, st) {
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.opacity = '1';
+          st.el.style.transform = 'none';
+          if (st.hadBlur) { st.el.style.filter = 'none'; st.hadBlur = false; }
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var pop = easeOutBack(local / 0.25, 1.9);
+        var slideX = (1 - easeOutExpo(local / 0.30)) * 60;
+        st.el.style.opacity = '1';
+        st.el.style.transform = 'translate3d(' + slideX.toFixed(2) + 'px,0,0) scale(' + pop.toFixed(4) + ')';
+        if (CFG.quality === 'high' && local < 0.20) {
+          var blur = Math.max(0, (1 - local / 0.18) * 5.5);
+          st.el.style.filter = blur > 0.05 ? ('blur(' + blur.toFixed(2) + 'px)') : 'none';
+          st.hadBlur = blur > 0.05;
+        } else if (st.hadBlur) {
+          st.el.style.filter = 'none';
+          st.hadBlur = false;
+        }
+        return { x: -8 * easeOutExpo(local / 0.30), y: 4, scale: 1.01, rot: 0.7 };
+      }
+    },
+
+    /* 03: 居中重击缩入 + 空心斜体混排 (BABY GIRL I'M A- 式) */
+    {
+      id: '03',
+      name: '居中重击空心斜体混排',
+      classic: true,
+      exit: 'z-rush',
+      kick: { x: 0, y: 8, scale: -0.06, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var parts = splitIntoParts(ctx.line.text, 2);
+        var chs = [];
+        if (parts.length >= 2) {
+          var s1 = document.createElement('span');
+          s1.className = 'stroke-style';
+          var c1 = appendCharSpans(s1, parts[0], ctx.line, ctx.tokens.chars, 0);
+          var sp = document.createElement('span');
+          sp.className = 'k-sp';
+          sp.textContent = ' ';
+          var s2 = document.createElement('span');
+          var c2 = appendCharSpans(s2, parts[1], ctx.line, ctx.tokens.chars, nonSpaceCount(parts[0]));
+          el.appendChild(s1);
+          el.appendChild(sp);
+          el.appendChild(s2);
+          chs = c1.concat(c2);
+        } else {
+          var s0 = document.createElement('span');
+          s0.className = 'stroke-style';
+          chs = appendCharSpans(s0, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+          el.appendChild(s0);
+        }
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.78, 0.68, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var sc = lerp(1.42, 1.0, easeOutExpo(local / 0.26));
+        var subtleZoom = 1 + Math.min(local, 1.4) * 0.04;
+        st.el.style.transform = 'scale(' + (sc * subtleZoom).toFixed(4) + ')';
+        var camY = (local < 0.12 && CFG.shake && window.__liziShake !== false) ? Math.sin(local * 90) * 6 : 0;
+        return { x: 0, y: camY, scale: 1.02, rot: 0 };
+      }
+    },
+
+    /* 04: 居中干脆快闪弹出 (I'M 式) */
+    {
+      id: '04',
+      name: '居中干脆快闪弹出',
+      classic: true,
+      exit: 'z-rush',
+      kick: { x: 0, y: -6, scale: 0.05, rot: 1.2 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 1.06), 0.80, 0.72, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var pop = easeOutBack(local / 0.22, 2.35);
+        st.el.style.transform = 'scale(' + pop.toFixed(4) + ')';
+        return { x: 0, y: 0, scale: 1.0, rot: -0.4 };
+      }
+    },
+
+    /* 05: 横纵反比弹性拉伸 + 主色斜杠动态扫光条（无星星） */
+    {
+      id: '05',
+      name: '横纵反比拉伸斜杠光条',
+      classic: true,
+      exit: 'shutter-v',
+      kick: { x: 14, y: 0, scale: -0.04, rot: 0.8 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var mainSpan = document.createElement('span');
+        var chs = appendCharSpans(mainSpan, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        var deco = document.createElement('span');
+        deco.className = 'k-slash-deco';
+        var slash = document.createElement('span');
+        slash.className = 'k-slash-mark';
+        slash.textContent = '/';
+        var bar = document.createElement('span');
+        bar.className = 'k-sweep-bar';
+        deco.appendChild(slash);
+        deco.appendChild(bar);
+        el.appendChild(mainSpan);
+        el.appendChild(deco);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text + ' //', 0.86), 0.80, 0.68, true);
+        return { el: el, chs: chs, slash: slash, bar: bar };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.transform = 'none';
+          st.bar.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var pop = easeOutExpo(local / 0.25);
+        var sx = lerp(0.75, 1.04, pop);
+        var sy = lerp(1.15, 1.0, pop);
+        st.el.style.transform = 'scaleX(' + sx.toFixed(4) + ') scaleY(' + sy.toFixed(4) + ')';
+        var sweep = easeOutExpo((local - 0.08) / 0.34);
+        var pulse = 0.85 + 0.25 * Math.sin(local * 10);
+        st.bar.style.transform = 'scaleX(' + (sweep * pulse).toFixed(3) + ')';
+        st.slash.classList.toggle('neon-lit', local > 0.14);
+        return { x: 6 * (1 - pop), y: 0, scale: 1.01, rot: 0.5 };
+      }
+    },
+
+    /* 06: 居中白转主色逐字点燃 (ST*R 式) */
+    {
+      id: '06',
+      name: '白转主色逐字点燃',
+      classic: true,
+      exit: 'z-rush',
+      kick: { x: 0, y: 0, scale: 0.05, rot: -1.0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        el.style.letterSpacing = '0.04em';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 1.08), 0.80, 0.70, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        var pop = RM ? 1 : easeOutBack(local / 0.28, 1.8);
+        var zoom = RM ? 1 : (1 + Math.min(local, 1.8) * 0.045);
+        st.el.style.transform = 'scale(' + (pop * zoom).toFixed(4) + ')';
+        updateYrcChars(st.chs, S.t, { afterStyle: 'neon' });
+        return { x: 0, y: 0, scale: 1.03, rot: 0 };
+      }
+    },
+
+    /* 07: 宽扁果冻压扁回弹 (I'M A 式) */
+    {
+      id: '07',
+      name: '宽扁果冻压扁回弹',
+      classic: true,
+      exit: 'shutter-v',
+      kick: { x: 0, y: 12, scale: -0.05, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.94), 0.54, 0.56, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutBack(local / 0.35, 2.2);
+        var sx = lerp(0.45, 1.42, p);
+        var sy = lerp(1.55, 0.84, p);
+        st.el.style.transform = 'scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')';
+        return { x: 0, y: 3 * (1 - p), scale: 0.99, rot: 0 };
+      }
+    },
+
+    /* 08: 逐词/逐字卡点延伸 + 相机拉远 + 尾词主色爆闪 */
+    {
+      id: '08',
+      name: '逐词卡点延伸与尾词爆闪',
+      classic: true,
+      exit: 'fling-left',
+      kick: { x: -12, y: 0, scale: -0.04, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var useWords = ctx.tokens.words.length > 1;
+        var list = useWords ? ctx.tokens.words : ctx.tokens.chars;
+        var items = [];
+        var offset = 0;
+        for (var i = 0; i < list.length; i++) {
+          if (i > 0 && useWords) {
+            var sp = document.createElement('span');
+            sp.className = 'k-sp';
+            sp.textContent = ' ';
+            el.appendChild(sp);
+          }
+          var span = document.createElement('span');
+          span.className = 'seq-char';
+          var chs = appendCharSpans(span, list[i].text, ctx.line, ctx.tokens.chars, offset);
+          offset += nonSpaceCount(list[i].text);
+          span.style.opacity = '0';
+          el.appendChild(span);
+          items.push({ el: span, atT: list[i].atT, endT: list[i].endT || (list[i].atT + 0.3), chs: chs });
+        }
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.82, 0.70, true);
+        return { el: el, items: items };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        var visibleCount = 0;
+        var n = st.items.length;
+        for (var i = 0; i < n; i++) {
+          var item = st.items[i];
+          if (S.t >= item.atT || RM) {
+            visibleCount++;
+            var age = Math.max(0, S.t - item.atT);
+            item.el.style.opacity = '1';
+            if (RM) {
+              item.el.style.transform = 'none';
+            } else {
+              var bounce = easeOutBack(age / 0.22, 2.3);
+              var dy = (1 - Math.min(1, age / 0.15)) * -10;
+              item.el.style.transform = 'scale(' + bounce.toFixed(4) + ') translateY(' + dy.toFixed(2) + 'px)';
+            }
+            updateYrcChars(item.chs, S.t, { afterStyle: (i === n - 1 && age < 0.6) ? 'neon' : 'white' });
+            if (i === n - 1 && age < 0.6 && !RM) {
+              item.el.classList.add('neon-lit');
+            } else {
+              item.el.classList.remove('neon-lit');
+            }
+          } else {
+            item.el.style.opacity = '0';
+            item.el.classList.remove('neon-lit');
+          }
+        }
+        if (RM) return { x: 0, y: 0, scale: 1, rot: 0 };
+        var zoomOut = 1 - (visibleCount / Math.max(1, n)) * 0.10;
+        var beatPulse = Math.sin(local * 8.2) * 0.01;
+        return { x: 0, y: 0, scale: zoomOut + beatPulse, rot: 0 };
+      }
+    },
+
+    /* 09: 左上角下砸斜切 */
+    {
+      id: '09',
+      name: '左上角下砸斜切',
+      classic: false,
+      exit: 'tilt-drop',
+      kick: { x: -12, y: 18, scale: 0.02, rot: -2.0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-top-left';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.88), 0.78, 0.56, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) { st.el.style.transform = 'none'; return { x: 0, y: 0, scale: 1, rot: 0 }; }
+        var p = easeOutExpo(local / 0.24);
+        var sk = lerp(-24, 0, easeOutBack(local / 0.32, 1.6));
+        var y = lerp(-48, 0, p);
+        st.el.style.transform = 'translate3d(0,' + y.toFixed(2) + 'px,0) skewX(' + sk.toFixed(2) + 'deg)';
+        var camY = (1 - easeOutExpo(local / 0.28)) * 8;
+        return { x: 5, y: camY + 3, scale: 1.0, rot: -0.6 };
+      }
+    },
+
+    /* 10: 右下角双层反切错位 */
+    {
+      id: '10',
+      name: '右下角双层反切错位',
+      classic: false,
+      exit: 'fling-right',
+      kick: { x: 16, y: 12, scale: 0.02, rot: 1.5 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-bottom-right';
+        var parts = splitIntoParts(ctx.line.text, 2);
+        var r1 = document.createElement('div');
+        r1.className = 'k-row';
+        var c1 = appendCharSpans(r1, parts[0], ctx.line, ctx.tokens.chars, 0);
+        var r2 = null, c2 = [];
+        if (parts.length >= 2) {
+          r2 = document.createElement('div');
+          r2.className = 'k-row k-sub stroke-style';
+          c2 = appendCharSpans(r2, parts[1], ctx.line, ctx.tokens.chars, nonSpaceCount(parts[0]));
+        }
+        el.appendChild(r1);
+        if (r2) el.appendChild(r2);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.78, 0.60, true);
+        return { el: el, r1: r1, r2: r2, chs: c1.concat(c2) };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.r1.style.transform = 'none';
+          if (st.r2) st.r2.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutExpo(local / 0.28);
+        var x1 = lerp(80, 0, p);
+        var x2 = lerp(-80, 0, easeOutExpo((local - 0.05) / 0.28));
+        st.r1.style.transform = 'translate3d(' + x1.toFixed(2) + 'px,0,0)';
+        if (st.r2) st.r2.style.transform = 'translate3d(' + x2.toFixed(2) + 'px,0,0)';
+        return { x: -4, y: -3, scale: 1 + 0.02 * (1 - p), rot: 0.6 };
+      }
+    },
+
+    /* 11: 双行对向急停撞击（单段歌词改用空心斜体描边回声副本） */
+    {
+      id: '11',
+      name: '双行对向急停撞击',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 18, y: -6, scale: 0.04, rot: 1.4 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var parts = splitIntoParts(ctx.line.text, 2);
+        var hasTwo = parts.length >= 2;
+        var r1 = document.createElement('div');
+        r1.className = 'k-row';
+        var c1 = appendCharSpans(r1, parts[0], ctx.line, ctx.tokens.chars, 0);
+        var r2 = document.createElement('div');
+        r2.className = hasTwo ? 'k-row' : 'k-row stroke-style';
+        var c2 = appendCharSpans(
+          r2,
+          hasTwo ? parts[1] : parts[0],
+          ctx.line,
+          ctx.tokens.chars,
+          hasTwo ? nonSpaceCount(parts[0]) : 0
+        );
+        if (!hasTwo) r2.style.opacity = '0.82';
+        el.appendChild(r1);
+        el.appendChild(r2);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.78, 0.68, true);
+        return { el: el, r1: r1, r2: r2, chs: c1.concat(c2) };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.r1.style.transform = 'none';
+          st.r2.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutExpo(local / 0.24);
+        var d1 = lerp(-180, 0, p);
+        var d2 = lerp(180, 0, p);
+        st.r1.style.transform = 'translate3d(' + d1.toFixed(2) + 'px,0,0)';
+        st.r2.style.transform = 'translate3d(' + d2.toFixed(2) + 'px,0,0)';
+        var shk = (local >= 0.16 && local <= 0.30 && CFG.shake && window.__liziShake !== false)
+          ? Math.sin((local - 0.16) * 110) * 5 : 0;
+        return { x: shk, y: -shk * 0.5, scale: 1.01, rot: 0 };
+      }
+    },
+
+    /* 12: 三段式梯级逐拍落位 */
+    {
+      id: '12',
+      name: '三段梯级逐拍落位',
+      classic: false,
+      exit: 'fling-right',
+      kick: { x: 14, y: 12, scale: -0.03, rot: -1.2 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;width:82vw;height:66vh;pointer-events:none;';
+        var parts = splitIntoParts(ctx.line.text, 3);
+        var baseFs = computeBaseFontSize(ctx.line.text, 0.84);
+        var slots = parts.length === 1
+          ? ['top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;transform-origin:center center;']
+          : (parts.length === 2
+            ? [
+                'top:16%;left:0;text-align:left;transform-origin:left center;',
+                'bottom:16%;right:0;text-align:right;transform-origin:right center;'
+              ]
+            : [
+                'top:6%;left:0;text-align:left;transform-origin:left center;',
+                'top:42%;left:50%;transform:translateX(-50%);text-align:center;transform-origin:center center;',
+                'bottom:6%;right:0;text-align:right;transform-origin:right center;'
+              ]);
+        var blocks = [];
+        var offset = 0;
+        for (var i = 0; i < parts.length; i++) {
+          var b = document.createElement('div');
+          b.className = 'kinetic-text';
+          b.style.cssText = slots[i % slots.length];
+          var bChs = appendCharSpans(b, parts[i], ctx.line, ctx.tokens.chars, offset);
+          offset += nonSpaceCount(parts[i]);
+          wrap.appendChild(b);
+          fitElementToStage(b, baseFs, 0.72, 0.28, true);
+          blocks.push({
+            el: b,
+            chs: bChs,
+            centerX: parts.length >= 3 && i === 1,
+            centerXY: parts.length === 1
+          });
+        }
+        ctx.node.appendChild(wrap);
+        return { el: wrap, blocks: blocks };
+      },
+      update: function (ctx, local, dur, st) {
+        var n = st.blocks.length;
+        for (var i = 0; i < n; i++) {
+          var trig = i * Math.min(0.22, (dur * 0.50) / Math.max(1, n));
+          var age = local - trig;
+          var b = st.blocks[i];
+          if (age < 0 && !RM) {
+            b.el.style.opacity = '0';
+          } else {
+            b.el.style.opacity = '1';
+            var sc = RM ? 1 : easeOutBack(age / 0.24, 2.0);
+            var prefix = b.centerXY ? 'translate3d(-50%,-50%,0) ' : (b.centerX ? 'translate3d(-50%,0,0) ' : '');
+            b.el.style.transform = prefix + 'scale(' + sc.toFixed(4) + ')';
+            updateYrcChars(b.chs, S.t);
+          }
+        }
+        return { x: 0, y: 0, scale: 1.0, rot: 0.4 };
+      }
+    },
+
+    /* 13: 3D 透视翻转门甩入 + 主色底线 */
+    {
+      id: '13',
+      name: '3D 透视翻转门甩入',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 0, y: -14, scale: 0.04, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.96), 0.78, 0.70, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) { st.el.style.transform = 'none'; return { x: 0, y: 0, scale: 1, rot: 0 }; }
+        var p = easeOutBack(local / 0.30, 1.75);
+        var rx = lerp(-76, 0, p);
+        var sy = lerp(0.45, 1.0, easeOutExpo(local / 0.24));
+        st.el.style.transform = 'perspective(900px) rotateX(' + rx.toFixed(2) + 'deg) scaleY(' + sy.toFixed(4) + ')';
+        return { x: 0, y: 6 * (1 - clamp(p, 0, 1)), scale: 1.02, rot: 0 };
+      }
+    },
+
+    /* 14: 对角线斜飞扫屏 + 辅色轨迹光带 */
+    {
+      id: '14',
+      name: '对角线斜飞扫屏',
+      classic: false,
+      exit: 'fling-left',
+      kick: { x: -20, y: 10, scale: 0.02, rot: -2.2 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;';
+        var line = document.createElement('div');
+        line.className = 'k-split-line';
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        wrap.appendChild(line);
+        wrap.appendChild(el);
+        ctx.node.appendChild(wrap);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.92), 0.78, 0.64, true);
+        return { el: wrap, main: el, line: line, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.main.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.main.style.transform = 'rotate(-10deg)';
+          st.line.style.opacity = '0.35';
+          st.line.style.transform = 'rotate(-10deg)';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutExpo(local / 0.28);
+        var tx = lerp(220, -14 * Math.min(local, 2.0), p);
+        var ty = lerp(-38, 2.5 * Math.min(local, 2.0), p);
+        st.main.style.transform = 'translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0) rotate(-10deg)';
+        st.line.style.opacity = (0.65 * clamp(1 - local * 0.45, 0.18, 0.7)).toFixed(3);
+        st.line.style.transform = 'translate3d(' + (tx * 0.4).toFixed(1) + 'px,' + (ty * 0.4 + 34).toFixed(1) + 'px,0) rotate(-10deg) scaleX(' + (0.4 + 0.6 * p).toFixed(3) + ')';
+        return { x: -6, y: 2, scale: 1.0, rot: Math.sin(local * 2.2) * 1.1 };
+      }
+    },
+
+    /* 15: 主色方括号夹心锁定（左右 [ 和 ] 滑入旋转回正） */
+    {
+      id: '15',
+      name: '主色方括号夹心锁定',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 0, y: 0, scale: 0.06, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var bL = document.createElement('span');
+        bL.className = 'k-bracket neon-lit';
+        bL.textContent = '[';
+        var mid = document.createElement('span');
+        var chs = appendCharSpans(mid, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        var bR = document.createElement('span');
+        bR.className = 'k-bracket neon-lit';
+        bR.textContent = ']';
+        el.appendChild(bL);
+        el.appendChild(mid);
+        el.appendChild(bR);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize('[ ' + ctx.line.text + ' ]', 0.90), 0.80, 0.68, true);
+        return { el: el, bL: bL, mid: mid, bR: bR, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.bL.style.transform = 'none';
+          st.bR.style.transform = 'none';
+          st.mid.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutBack(local / 0.30, 1.9);
+        var dx = lerp(140, 0, p);
+        var rot = lerp(90, 0, p);
+        st.bL.style.transform = 'translate3d(' + (-dx).toFixed(2) + 'px,0,0) rotate(' + (-rot).toFixed(1) + 'deg)';
+        st.bR.style.transform = 'translate3d(' + dx.toFixed(2) + 'px,0,0) rotate(' + rot.toFixed(1) + 'deg)';
+        st.mid.style.transform = 'scale(' + easeOutBack(local / 0.24, 1.7).toFixed(4) + ')';
+        return { x: 0, y: 0, scale: 1.03, rot: 0 };
+      }
+    },
+
+    /* 16: 实心/空心爆闪交替 */
+    {
+      id: '16',
+      name: '实心空心爆闪交替',
+      classic: false,
+      exit: 'z-rush',
+      kick: { x: 8, y: -8, scale: 0.04, rot: 1.5 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.96), 0.80, 0.70, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        var step = Math.floor(local / 0.09);
+        var isStroke = !RM && local < 0.36 && (step % 2 === 1);
+        st.el.classList.toggle('stroke-style', isStroke);
+        var sc = RM ? 1 : easeOutBack(local / 0.22, 2.0);
+        st.el.style.transform = 'scale(' + sc.toFixed(4) + ')';
+        updateYrcChars(st.chs, S.t);
+        return { x: 0, y: 0, scale: 1.0, rot: isStroke ? 0.6 : -0.3 };
+      }
+    },
+
+    /* 17: 单字轮流巨化扫过 */
+    {
+      id: '17',
+      name: '单字轮流巨化扫过',
+      classic: false,
+      exit: 'fling-right',
+      kick: { x: -10, y: 0, scale: 0.03, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.76, 0.66, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        var n = st.chs.length;
+        updateYrcChars(st.chs, S.t, { skipTransform: true });
+        if (RM) {
+          for (var r = 0; r < n; r++) st.chs[r].el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        for (var i = 0; i < n; i++) {
+          var c = st.chs[i];
+          if (CFG.yrcMode) {
+            if (S.t < c.atT) {
+              c.el.style.transform = 'scale(0.94)';
+            } else if (S.t < c.endT) {
+              var age = S.t - c.atT;
+              var peak = 1 + 0.30 * Math.sin(clamp(age / 0.18, 0, 1) * Math.PI * 0.5);
+              c.el.style.transform = 'translate3d(0,-5px,0) scale(' + peak.toFixed(3) + ')';
+            } else {
+              c.el.style.transform = 'scale(1)';
+            }
+          } else {
+            c.el.style.transform = 'none';
+          }
+        }
+        return { x: 0, y: 0, scale: 1.01, rot: 0 };
+      }
+    },
+
+    /* 18: 垂直果冻跳高回弹 */
+    {
+      id: '18',
+      name: '垂直果冻跳高回弹',
+      classic: false,
+      exit: 'tilt-drop',
+      kick: { x: 0, y: -18, scale: 0.03, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        el.style.transformOrigin = '50% 85%';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.94), 0.74, 0.68, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) { st.el.style.transform = 'none'; return { x: 0, y: 0, scale: 1, rot: 0 }; }
+        var dropP = easeOutExpo(local / 0.16);
+        var y = lerp(80, 0, dropP);
+        var sqP = local > 0.12 ? easeOutBack((local - 0.12) / 0.30, 2.2) : 0;
+        var sx = local > 0.12 ? lerp(1.26, 1.0, sqP) : 0.88;
+        var sy = local > 0.12 ? lerp(0.74, 1.0, sqP) : 1.14;
+        st.el.style.transform = 'translate3d(0,' + y.toFixed(2) + 'px,0) scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')';
+        return { x: 0, y: -4 * (1 - dropP), scale: 1.0, rot: 0 };
+      }
+    },
+
+    /* 19: Z轴穿透冲出过头回落 */
+    {
+      id: '19',
+      name: 'Z轴穿透冲出过头回落',
+      classic: false,
+      exit: 'z-rush',
+      kick: { x: 0, y: 0, scale: 0.09, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.96), 0.76, 0.68, true);
+        return { el: el, chs: chs, hadBlur: false };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.transform = 'none';
+          if (st.hadBlur) { st.el.style.filter = 'none'; st.hadBlur = false; }
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var sc = local < 0.22
+          ? lerp(0.18, 1.12, easeOutExpo(local / 0.22))
+          : lerp(1.12, 1.0, easeOutExpo((local - 0.22) / 0.25));
+        st.el.style.transform = 'scale(' + sc.toFixed(4) + ')';
+        if (CFG.quality === 'high' && local < 0.18) {
+          var bl = (1 - local / 0.18) * 5;
+          st.el.style.filter = bl > 0.05 ? ('blur(' + bl.toFixed(2) + 'px)') : 'none';
+          st.hadBlur = bl > 0.05;
+        } else if (st.hadBlur) {
+          st.el.style.filter = 'none';
+          st.hadBlur = false;
+        }
+        return { x: 0, y: 0, scale: 1.04, rot: 0 };
+      }
+    },
+
+    /* 20: 上下对半错位揭幕 + 中央光束切割 */
+    {
+      id: '20',
+      name: '上下对半错位揭幕',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 0, y: 10, scale: -0.04, rot: 0 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;';
+        var fs = computeBaseFontSize(ctx.line.text, 0.92);
+        var topGhost = document.createElement('div');
+        topGhost.className = 'kinetic-text pos-center stroke-style';
+        topGhost.textContent = ctx.line.text;
+        var botGhost = document.createElement('div');
+        botGhost.className = 'kinetic-text pos-center stroke-style';
+        botGhost.textContent = ctx.line.text;
+        var splitLine = document.createElement('div');
+        splitLine.className = 'k-split-line';
+        var mainEl = document.createElement('div');
+        mainEl.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(mainEl, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        wrap.appendChild(topGhost);
+        wrap.appendChild(botGhost);
+        wrap.appendChild(splitLine);
+        wrap.appendChild(mainEl);
+        ctx.node.appendChild(wrap);
+        fitElementToStage(mainEl, fs, 0.80, 0.64, true);
+        var fitted = mainEl.style.fontSize;
+        var wrapped = mainEl.classList.contains('can-wrap');
+        topGhost.style.fontSize = fitted;
+        botGhost.style.fontSize = fitted;
+        if (wrapped) {
+          topGhost.classList.add('can-wrap');
+          botGhost.classList.add('can-wrap');
+        }
+        return { el: wrap, main: mainEl, top: topGhost, bot: botGhost, splitLine: splitLine, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.main.style.opacity = '1';
+          st.main.style.transform = 'none';
+          st.top.style.opacity = '0';
+          st.bot.style.opacity = '0';
+          st.splitLine.style.opacity = '0';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutExpo(local / 0.30);
+        var dy = lerp(74, 4, p);
+        var dx = lerp(26, 0, p);
+        var gOp = lerp(0.85, 0.22, p);
+        st.top.style.opacity = gOp.toFixed(3);
+        st.top.style.transform = 'translate3d(' + (-dx).toFixed(2) + 'px,' + (-dy).toFixed(2) + 'px,0)';
+        st.bot.style.opacity = gOp.toFixed(3);
+        st.bot.style.transform = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,0)';
+        st.splitLine.style.opacity = clamp(1 - local / 0.32, 0, 1).toFixed(3);
+        st.splitLine.style.transform = 'scaleX(' + lerp(1.15, 0.1, p).toFixed(3) + ')';
+        st.main.style.opacity = '1';
+        st.main.style.transform = 'scale(' + easeOutBack(local / 0.24, 1.8).toFixed(4) + ')';
+        return { x: 0, y: 0, scale: 1.01, rot: 0 };
+      }
+    },
+
+    /* 21: 双层错帧主色残影拖尾 */
+    {
+      id: '21',
+      name: '双层错帧主色残影',
+      classic: false,
+      exit: 'fling-left',
+      kick: { x: 12, y: 8, scale: 0.04, rot: 1.2 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;';
+        var ghost = document.createElement('div');
+        ghost.className = 'kinetic-text pos-center neon-lit';
+        ghost.textContent = ctx.line.text;
+        var mainEl = document.createElement('div');
+        mainEl.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(mainEl, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        wrap.appendChild(ghost);
+        wrap.appendChild(mainEl);
+        ctx.node.appendChild(wrap);
+        fitElementToStage(mainEl, computeBaseFontSize(ctx.line.text, 0.94), 0.80, 0.68, true);
+        ghost.style.fontSize = mainEl.style.fontSize;
+        if (mainEl.classList.contains('can-wrap')) ghost.classList.add('can-wrap');
+        return { el: wrap, main: mainEl, ghost: ghost, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.main.style.opacity = '1';
+          st.main.style.transform = 'none';
+          st.ghost.style.opacity = '0.45';
+          st.ghost.style.transform = 'translate3d(5px,4px,0)';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var scMain = easeOutBack(local / 0.25, 2.0);
+        var gLocal = Math.max(0, local - 0.055);
+        var scGhost = easeOutBack(gLocal / 0.25, 2.0);
+        var off = (1 - easeOutExpo(gLocal / 0.35)) * 12;
+        st.main.style.opacity = '1';
+        st.main.style.transform = 'scale(' + scMain.toFixed(4) + ')';
+        st.ghost.style.opacity = local >= 0.03 ? '0.82' : '0';
+        st.ghost.style.transform = 'translate3d(' + (4 + off).toFixed(2) + 'px,' + (3 + off * 0.6).toFixed(2) + 'px,0) scale(' + scGhost.toFixed(4) + ')';
+        return { x: -3, y: -2, scale: 1.02, rot: -0.5 };
+      }
+    },
+
+    /* 22: 3D 透视门轴旋转甩入 */
+    {
+      id: '22',
+      name: '3D 透视门轴旋转甩入',
+      classic: false,
+      exit: 'tilt-drop',
+      kick: { x: 14, y: 0, scale: 0.02, rot: 2.2 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var fromLeft = (ctx.lineIdx % 2 === 0);
+        el.style.transformOrigin = fromLeft ? '0% 50%' : '100% 50%';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.78, 0.62, true);
+        return { el: el, sign: fromLeft ? -1 : 1, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) { st.el.style.transform = 'none'; return { x: 0, y: 0, scale: 1, rot: 0 }; }
+        var p = easeOutBack(local / 0.34, 1.85);
+        var rotZ = lerp(22 * st.sign, 0, p);
+        var rotY = lerp(-48 * st.sign, 0, p);
+        st.el.style.transform = 'perspective(900px) rotateY(' + rotY.toFixed(2) + 'deg) rotate(' + rotZ.toFixed(2) + 'deg)';
+        return { x: -4 * st.sign, y: 0, scale: 1.0, rot: -0.8 * st.sign };
+      }
+    },
+
+    /* 23: 主色几何菱形光片四向散射（4 个纯 CSS 10x10 旋转 45deg 发光小方块，无星星） */
+    {
+      id: '23',
+      name: '主色几何菱形光片四向散射',
+      classic: false,
+      exit: 'z-rush',
+      kick: { x: 0, y: 0, scale: 0.07, rot: 0 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;';
+        var mainEl = document.createElement('div');
+        mainEl.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(mainEl, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        wrap.appendChild(mainEl);
+        var dirs = [
+          { x: -1, y: -0.75, sub: false },
+          { x: 1, y: -0.75, sub: true },
+          { x: -1, y: 0.75, sub: true },
+          { x: 1, y: 0.75, sub: false }
+        ];
+        var shards = [];
+        for (var i = 0; i < dirs.length; i++) {
+          var d = document.createElement('div');
+          d.className = 'k-diamond' + (dirs[i].sub ? ' is-sub' : '');
+          wrap.appendChild(d);
+          shards.push({ el: d, dx: dirs[i].x, dy: dirs[i].y });
+        }
+        ctx.node.appendChild(wrap);
+        fitElementToStage(mainEl, computeBaseFontSize(ctx.line.text, 0.96), 0.78, 0.68, true);
+        return { el: wrap, main: mainEl, shards: shards, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.main.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        var sc = RM ? 1 : lerp(1.32, 1.0, easeOutExpo(local / 0.22));
+        st.main.style.transform = 'scale(' + sc.toFixed(4) + ')';
+        var spanX = Math.min(W * 0.34, 280);
+        var spanY = Math.min(H * 0.24, 165);
+        var p = easeOutExpo(local / 0.55);
+        var fade = RM ? 0 : clamp(1 - Math.max(0, local - 0.14) / 0.52, 0, 1);
+        for (var i = 0; i < st.shards.length; i++) {
+          var sh = st.shards[i];
+          sh.el.style.opacity = fade.toFixed(3);
+          sh.el.style.transform =
+            'translate3d(' + (sh.dx * spanX * p).toFixed(1) + 'px,' + (sh.dy * spanY * p).toFixed(1) + 'px,0) ' +
+            'rotate(' + (45 + p * 135 * sh.dx).toFixed(1) + 'deg) scale(' + lerp(1.35, 0.45, p).toFixed(3) + ')';
+        }
+        return { x: 0, y: 0, scale: 1.03, rot: 0 };
+      }
+    },
+
+    /* 24: 字距紧缩弹性扩张 */
+    {
+      id: '24',
+      name: '字距紧缩弹性扩张',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 0, y: 0, scale: -0.05, rot: 0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        el.style.letterSpacing = '0.07em';
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.90), 0.76, 0.68, true);
+        var maxLs = visualUnits(ctx.line.text) > 14 ? 0.035 : 0.085;
+        return { el: el, maxLs: maxLs, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.el.style.letterSpacing = '0.02em';
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var p = easeOutBack(local / 0.34, 1.8);
+        var ls = lerp(-0.10, st.maxLs, p);
+        var sx = lerp(0.84, 1.0, p);
+        st.el.style.letterSpacing = ls.toFixed(4) + 'em';
+        st.el.style.transform = 'scaleX(' + sx.toFixed(4) + ')';
+        return { x: 0, y: 0, scale: 0.99, rot: 0 };
+      }
+    },
+
+    /* 25: 高低错落波浪阶梯 */
+    {
+      id: '25',
+      name: '高低错落波浪阶梯',
+      classic: false,
+      exit: 'fling-left',
+      kick: { x: -12, y: 6, scale: 0.02, rot: -1.0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.88), 0.78, 0.62, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        updateYrcChars(st.chs, S.t, { skipTransform: true });
+        for (var i = 0; i < st.chs.length; i++) {
+          var c = st.chs[i];
+          if (RM) {
+            c.el.style.opacity = '1';
+            c.el.style.transform = 'none';
+            continue;
+          }
+          if (CFG.yrcMode && S.t < c.atT) {
+            c.el.style.opacity = '0.38';
+            var preWave = Math.sin(i * 1.15 + local * 3.0) * 6;
+            c.el.style.transform = 'translate3d(0,' + preWave.toFixed(2) + 'px,0) scale(0.94)';
+          } else {
+            var age = Math.max(0, S.t - c.atT);
+            var pop = easeOutBack(age / 0.22, 2.0);
+            var activeBoost = (CFG.yrcMode && S.t < c.endT) ? 0.12 : 0;
+            var waveY = Math.sin(i * 1.15 + local * 3.0) * 12;
+            var entryY = (1 - Math.min(1, age / 0.18)) * (i % 2 === 0 ? -32 : 32);
+            c.el.style.opacity = '1';
+            c.el.style.transform = 'translate3d(0,' + (waveY + entryY).toFixed(2) + 'px,0) scale(' + (pop + activeBoost).toFixed(4) + ')';
+          }
+        }
+        return { x: 0, y: 0, scale: 1.0, rot: 0.4 };
+      }
+    },
+
+    /* 26: 双层轮廓冲击波消散 + 主色冲击环 */
+    {
+      id: '26',
+      name: '双层轮廓冲击波消散',
+      classic: false,
+      exit: 'z-rush',
+      kick: { x: 0, y: 0, scale: 0.08, rot: 0 },
+      mount: function (ctx) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;';
+        var ring = document.createElement('div');
+        ring.className = 'k-ring-wave';
+        var wave = document.createElement('div');
+        wave.className = 'kinetic-text pos-center stroke-style';
+        wave.textContent = ctx.line.text;
+        var mainEl = document.createElement('div');
+        mainEl.className = 'kinetic-text pos-center';
+        var chs = appendCharSpans(mainEl, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        wrap.appendChild(ring);
+        wrap.appendChild(wave);
+        wrap.appendChild(mainEl);
+        ctx.node.appendChild(wrap);
+        fitElementToStage(mainEl, computeBaseFontSize(ctx.line.text, 0.94), 0.78, 0.66, true);
+        wave.style.fontSize = mainEl.style.fontSize;
+        if (mainEl.classList.contains('can-wrap')) wave.classList.add('can-wrap');
+        return { el: wrap, main: mainEl, wave: wave, ring: ring, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.main.style.opacity = '1';
+        updateYrcChars(st.chs, S.t);
+        if (RM) {
+          st.main.style.transform = 'none';
+          st.wave.style.opacity = '0';
+          st.ring.style.opacity = '0';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var pop = easeOutBack(local / 0.24, 1.8);
+        st.main.style.transform = 'scale(' + pop.toFixed(4) + ')';
+        var wp = easeOutExpo(local / 0.55);
+        st.wave.style.opacity = clamp(0.85 * (1 - wp), 0, 1).toFixed(3);
+        st.wave.style.transform = 'scale(' + lerp(1.0, 1.45, wp).toFixed(4) + ')';
+        st.ring.style.opacity = clamp(0.90 * (1 - wp), 0, 1).toFixed(3);
+        st.ring.style.transform = 'scale(' + lerp(0.45, 2.35, wp).toFixed(4) + ')';
+        return { x: 0, y: 0, scale: 1.03, rot: 0 };
+      }
+    },
+
+    /* 27: 反白警报块闪切 */
+    {
+      id: '27',
+      name: '反白警报块闪切',
+      classic: false,
+      exit: 'shutter-v',
+      kick: { x: 0, y: -10, scale: 0.06, rot: -1.4 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center alarm-pill is-alarm';
+        var chs = appendCharSpans(el, ctx.line.text, ctx.line, ctx.tokens.chars, 0);
+        ctx.node.appendChild(el);
+        fitElementToStage(el, computeBaseFontSize(ctx.line.text, 0.88), 0.78, 0.66, true);
+        return { el: el, chs: chs };
+      },
+      update: function (ctx, local, dur, st) {
+        st.el.style.opacity = '1';
+        var isAlarm = !RM && local < 0.25;
+        st.el.classList.toggle('is-alarm', isAlarm);
+        var pop = RM ? 1 : easeOutBack(local / 0.20, 1.9);
+        st.el.style.transform = 'scale(' + pop.toFixed(4) + ')';
+        updateYrcChars(st.chs, S.t);
+        return { x: 0, y: 0, scale: 1.02, rot: isAlarm ? -0.8 : 0 };
+      }
+    },
+
+    /* 28: 极速连词跑马相机推近 */
+    {
+      id: '28',
+      name: '极速连词跑马相机推近',
+      classic: false,
+      exit: 'z-rush',
+      kick: { x: 10, y: -6, scale: 0.05, rot: 1.0 },
+      mount: function (ctx) {
+        var el = document.createElement('div');
+        el.className = 'kinetic-text pos-center';
+        var list = ctx.tokens.phrases.length > 1 ? ctx.tokens.phrases : ctx.tokens.words;
+        if (list.length <= 1 && ctx.tokens.chars.length > 1) list = ctx.tokens.chars;
+        return { el: el, list: list, lastShown: -1, chs: [], node: ctx.node, line: ctx.line, tokens: ctx.tokens };
+      },
+      update: function (ctx, local, dur, st) {
+        if (!st.el.parentNode) st.node.appendChild(st.el);
+        st.el.style.opacity = '1';
+        var list = st.list;
+        var active = 0;
+        for (var i = 0; i < list.length; i++) {
+          if (S.t >= list[i].atT) active = i;
+        }
+        if (active !== st.lastShown) {
+          st.lastShown = active;
+          while (st.el.firstChild) st.el.removeChild(st.el.firstChild);
+          st.el.classList.remove('can-wrap');
+          var item = list[active];
+          var offset = (item && isFinite(item.charOffset)) ? item.charOffset : 0;
+          st.chs = appendCharSpans(st.el, item ? item.text : st.line.text, st.line, st.tokens.chars, offset);
+          fitElementToStage(st.el, computeBaseFontSize(item ? item.text : st.line.text, 1.04), 0.78, 0.70, true);
+          st.el.classList.toggle('neon-lit', active === list.length - 1 && list.length > 1);
+        }
+        updateYrcChars(st.chs, S.t, { afterStyle: (active === list.length - 1 && list.length > 1) ? 'neon' : 'white' });
+        if (RM) {
+          st.el.style.transform = 'none';
+          return { x: 0, y: 0, scale: 1, rot: 0 };
+        }
+        var age = Math.max(0, S.t - list[active].atT);
+        var pop = easeOutBack(age / 0.16, 2.1);
+        st.el.style.transform = 'scale(' + pop.toFixed(4) + ')';
+        var camZoom = 1 + Math.min(active * 0.035, 0.18);
+        return { x: 0, y: 0, scale: camZoom, rot: 0 };
+      }
+    }
+  ];
+
+  /* ---------- 6) 分镜调度、平滑退场队列与连续弹簧摄像机 ---------- */
+  function pickShotIndex(lineIdx) {
+    if (CFG.shotMode === 'classic') {
+      return lineIdx % 8;
+    }
+    if (CFG.shotMode === 'shuffle') {
+      var seed = hashStr((S.song.id || '') + '|' + (S.song.name || 'kinetic') + '|' + lineIdx);
+      return seed % SHOTS.length;
+    }
+    return lineIdx % SHOTS.length;
+  }
+
+  function idxAt(t) {
+    var ls = S.lines;
+    if (!ls.length) return -1;
+    if (t < ls[0].t - 0.02) return -1;
+    var lo = 0, hi = ls.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (ls[mid].t <= t + 0.02) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function targetIdxAt(t) {
+    if (!S.lines.length) return -1;
+    var last = S.lines[S.lines.length - 1];
+    if (t > last.t + last.dur + 1.4) return -1;
+    return idxAt(t);
+  }
+
+  function clearLeavingShots() {
+    for (var i = 0; i < leavingShots.length; i++) {
+      var item = leavingShots[i];
+      if (item && item.node && item.node.parentNode) {
+        item.node.parentNode.removeChild(item.node);
+      }
+    }
+    leavingShots = [];
+  }
+
+  function clearShotLayer() {
+    clearLeavingShots();
+    while (shotLayer.firstChild) shotLayer.removeChild(shotLayer.firstChild);
+    activeShotState = null;
+  }
+
+  function updateSr(force) {
+    var line = (S.idx >= 0 && S.idx < S.lines.length) ? S.lines[S.idx] : null;
+    var text = line ? line.text : '';
+    var out = text ? ('当前歌词：' + text) : (S.didInit && !S.lines.length ? '本曲无歌词' : '');
+    if (force || out !== lastSrText) {
+      lastSrText = out;
+      try { srEl.textContent = out; } catch (_) {}
+    }
+  }
+
+  function retireActiveShot(immediate) {
+    if (!activeShotState) return;
+    var node = activeShotState.node;
+    var shot = activeShotState.shot;
+    activeShotState = null;
+    if (!node) return;
+
+    if (immediate || RM || !S.playing) {
+      if (node.parentNode) node.parentNode.removeChild(node);
+      return;
+    }
+
+    while (leavingShots.length >= 2) {
+      var oldest = leavingShots.shift();
+      if (oldest && oldest.node && oldest.node.parentNode) {
+        oldest.node.parentNode.removeChild(oldest.node);
+      }
+    }
+
+    var exitTypes = ['fling-left', 'fling-right', 'z-rush', 'shutter-v', 'tilt-drop'];
+    var exitType = (shot && shot.exit) || exitTypes[Math.abs(S.idx) % exitTypes.length];
+    leavingShots.push({
+      node: node,
+      exitType: exitType,
+      exitAt: nowMs() / 1000,
+      exitDur: 0.26
+    });
+  }
+
+  function mountLine(nextIdx, immediate) {
+    retireActiveShot(immediate);
+    S.idx = nextIdx;
+    if (nextIdx >= 0 && nextIdx < S.lines.length) {
+      var line = S.lines[nextIdx];
+      var shotIdx = pickShotIndex(nextIdx);
+      var shot = SHOTS[shotIdx] || SHOTS[0];
+      var tokens = buildTokens(line);
+      var node = document.createElement('div');
+      node.className = 'shot-node';
+      shotLayer.appendChild(node);
+      var ctx = { lineIdx: nextIdx, line: line, tokens: tokens, shot: shot, node: node };
+      var state = shot.mount(ctx);
+      activeShotState = { lineIdx: nextIdx, shot: shot, ctx: ctx, state: state, node: node };
+
+      /* 给连续摄像机施加方向脉冲（不归零相机，保持一镜到底动量） */
+      if (!immediate && !RM && shot.kick) {
+        CAM.vx += (shot.kick.x || 0) * 6.5;
+        CAM.vy += (shot.kick.y || 0) * 6.5;
+        CAM.vs += (shot.kick.scale || 0) * 6.5;
+        CAM.vr += (shot.kick.rot || 0) * 6.5;
+      }
+    }
+    updateSr(false);
+  }
+
+  function relayoutCurrentLine() {
+    if (S.idx >= 0 && S.idx < S.lines.length) {
+      mountLine(S.idx, true);
+      renderCurrentFrame();
+    }
+  }
+
+  function updateLeavingShots() {
+    if (!leavingShots.length) return;
+    var tSec = nowMs() / 1000;
+    for (var i = leavingShots.length - 1; i >= 0; i--) {
+      var item = leavingShots[i];
+      var p = (tSec - item.exitAt) / item.exitDur;
+      if (p >= 1 || RM) {
+        if (item.node && item.node.parentNode) {
+          item.node.parentNode.removeChild(item.node);
+        }
+        leavingShots.splice(i, 1);
+        continue;
+      }
+      var e = easeOutCubic(p);
+      var op = clamp(1 - Math.pow(p, 1.35), 0, 1);
+      var tr = 'none';
+      if (item.exitType === 'fling-left') {
+        tr = 'translate3d(' + (-150 * e).toFixed(1) + 'px,0,0) scale(' + lerp(1, 0.90, e).toFixed(3) + ') rotate(' + (-3.5 * e).toFixed(2) + 'deg)';
+      } else if (item.exitType === 'fling-right') {
+        tr = 'translate3d(' + (150 * e).toFixed(1) + 'px,0,0) scale(' + lerp(1, 0.90, e).toFixed(3) + ') rotate(' + (3.5 * e).toFixed(2) + 'deg)';
+      } else if (item.exitType === 'z-rush') {
+        tr = 'scale(' + lerp(1, 1.38, e).toFixed(3) + ')';
+      } else if (item.exitType === 'shutter-v') {
+        tr = 'scaleX(' + lerp(1, 1.12, e).toFixed(3) + ') scaleY(' + lerp(1, 0.08, e).toFixed(3) + ')';
+      } else {
+        tr = 'translate3d(0,' + (64 * e).toFixed(1) + 'px,0) rotate(' + (6 * e).toFixed(2) + 'deg) scale(' + lerp(1, 0.92, e).toFixed(3) + ')';
+      }
+      item.node.style.opacity = op.toFixed(3);
+      item.node.style.transform = tr;
+    }
+  }
+
+  function stepSpring(val, vel, target, omega, dt) {
+    var f = 1 + 2 * dt * omega;
+    var oo = omega * omega;
+    var hoo = dt * oo;
+    var hhoo = dt * hoo;
+    var detInv = 1 / (f + hhoo);
+    var nextVal = (f * val + dt * vel + hhoo * target) * detInv;
+    var nextVel = (vel + hoo * (target - val)) * detInv;
+    return [nextVal, nextVel];
+  }
+
+  function renderCurrentFrame(dt) {
+    var targetX = 0, targetY = 0, targetScale = 1, targetRot = 0;
+
+    if (activeShotState) {
+      var line = activeShotState.ctx.line;
+      var local = Math.max(0, S.t - line.t);
+      var cam = activeShotState.shot.update(activeShotState.ctx, local, line.dur, activeShotState.state);
+      if (cam) {
+        targetX += cam.x || 0;
+        targetY += cam.y || 0;
+        targetScale *= (cam.scale || 1);
+        targetRot += cam.rot || 0;
+      }
+    }
+
+    if (!RM && S.playing) {
+      targetX += Math.sin(S.t * 1.15) * 3.5;
+      targetY += Math.cos(S.t * 0.85) * 2.5;
+      targetRot += Math.sin(S.t * 0.72) * 0.45;
+    }
+
+    if (CFG.shake && window.__liziShake !== false && !RM && S.beat > 0.002) {
+      targetScale *= (1 + S.beat * 0.024);
+      targetY += -S.beat * 3.4;
+    }
+
+    if (RM || !dt) {
+      CAM.x = targetX;
+      CAM.y = targetY;
+      CAM.scale = targetScale;
+      CAM.rot = targetRot;
+      CAM.vx = CAM.vy = CAM.vs = CAM.vr = 0;
+    } else {
+      var omega = 10.5;
+      var rx = stepSpring(CAM.x, CAM.vx, targetX, omega, dt);
+      var ry = stepSpring(CAM.y, CAM.vy, targetY, omega, dt);
+      var rs = stepSpring(CAM.scale, CAM.vs, targetScale, omega, dt);
+      var rr = stepSpring(CAM.rot, CAM.vr, targetRot, omega, dt);
+      CAM.x = clamp(rx[0], -48, 48); CAM.vx = rx[1];
+      CAM.y = clamp(ry[0], -36, 36); CAM.vy = ry[1];
+      CAM.scale = clamp(rs[0], 0.84, 1.22); CAM.vs = rs[1];
+      CAM.rot = clamp(rr[0], -6, 6); CAM.vr = rr[1];
+    }
+
+    cameraRig.style.transform =
+      'translate3d(' + CAM.x.toFixed(2) + 'px,' + CAM.y.toFixed(2) + 'px,0) scale(' + CAM.scale.toFixed(4) + ') rotate(' + CAM.rot.toFixed(2) + 'deg)';
+
+    updateLeavingShots();
+  }
+
+  function stepWorld(dt) {
+    if (S.lines.length) {
+      var last = S.lines[S.lines.length - 1];
+      if (S.t > last.t + last.dur + 1.4) {
+        if (!S.endFade) {
+          S.endFade = true;
+          mountLine(-1, S.seek);
+        }
+      } else if (S.endFade) {
+        S.endFade = false;
+      }
+    }
+
+    var wasSeek = S.seek;
+    S.seek = false;
+    var ti = targetIdxAt(S.t);
+    if (ti !== S.idx && !S.endFade) {
+      mountLine(ti, wasSeek);
+    }
+
+    if (CFG.shake && window.__liziShake !== false && !RM && S.beat > 0.001) {
+      S.beat *= Math.exp(-dt * 9.0);
+      if (S.beat < 0.002) S.beat = 0;
+    } else {
+      S.beat = 0;
+    }
+
+    renderCurrentFrame(dt);
+  }
+
+  /* ---------- 7) 主循环 ---------- */
+  function frame(now) {
+    if (stopped) return;
+    if (!readySent) sendReady();
+
+    if (!lastFrameMs) lastFrameMs = now;
+    var dt = (now - lastFrameMs) / 1000;
+    lastFrameMs = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+
+    if (S.playing && lastTickAt > 0 && (now - lastTickAt) < 400) {
+      S.t += dt;
+    }
+
+    stepWorld(dt);
+    S.frames++;
+
+    if (!stopped) rafId = requestAnimationFrame(frame);
+  }
+
+  /* ---------- 8) 宿主通信协议 ---------- */
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    clearTimeout(readyTimer);
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+  }
+
+  function handleInit(p) {
+    var song = p.song || {};
+    var id = song.id == null ? '' : String(song.id);
+    var nm = song.name != null ? String(song.name) : (song.title != null ? String(song.title) : '');
+    var ar = song.artists;
+    if (Array.isArray(ar)) ar = ar.join(' / ');
+    else ar = (ar == null) ? '' : String(ar);
+
+    S.song = { id: id, name: nm, artists: ar };
+    S.duration = num(p.duration, 0);
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    loadCover(song.cover, p.accent, S.song);
+
+    S.rawLines = parseLines(p.lines);
+    S.didInit = true;
+    var at = num(p.time, NaN);
+    if (isFinite(at)) S.t = at;
+    else if (!isFinite(S.t)) S.t = 0;
+
+    lastTickAt = nowMs();
+    lastTickT = S.t;
+    S.seek = false;
+    S.endFade = false;
+    S.beat = 0;
+
+    CAM.x = 0; CAM.y = 0; CAM.scale = 1; CAM.rot = 0;
+    CAM.vx = 0; CAM.vy = 0; CAM.vs = 0; CAM.vr = 0;
+
+    rebuildActiveLines(false);
+    clearShotLayer();
+    S.idx = -1;
+    mountLine(targetIdxAt(S.t), true);
+    renderCurrentFrame(0);
+    updateSr(true);
+  }
+
+  function handleTick(p) {
+    var t = num(p.time, num(p.t, NaN));
+    if (!isFinite(t)) return;
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    var now = nowMs();
+    var jumped = lastTickAt > 0 && Math.abs(t - lastTickT) > 0.5;
+    lastTickT = t;
+    lastTickAt = now;
+
+    if (jumped) {
+      S.t = t;
+      S.seek = true;
+      lastFrameMs = now;
+    } else if (!S.playing) {
+      S.t = t;
+    } else {
+      var diff = t - S.t;
+      if (Math.abs(diff) > 0.45) S.t = t;
+      else if (Math.abs(diff) > 0.10) S.t += diff * 0.55;
+    }
+  }
+
+  function applySetting(key, value) {
+    if (!key) return;
+    if (key !== 'primaryColor') lastOtherSettingAt = nowMs();
+    switch (key) {
+      case 'bgImg':
+        /* 2026-11-16：空串 = 关闭并 100% 还原原形态 */
+        CFG.bgImg = (typeof value === 'string') ? value : '';
+        applyCustomBg();
+        break;
+      /* 2026-11-16 伴随键：kind 缺省 image，crop 缺省整幅；重复值不重建 */
+      case 'bgImgKind':
+        CFG.bgImgKind = (value === 'video') ? 'video' : 'image';
+        applyCustomBg();
+        break;
+      case 'bgImgCrop':
+        CFG.bgImgCrop = normCrop(value);
+        bgCrop = CFG.bgImgCrop;
+        applyBgCrop();
+        break;
+      case 'quality':
+        CFG.quality = (value === 'low' || value === 'mid' || value === 'high') ? value : autoQuality();
+        applyVisualSettings();
+        break;
+      case 'bgMode':
+        CFG.bgMode = (value === 'black' || value === 'green') ? value : 'black';
+        applyVisualSettings();
+        break;
+      case 'accentMode':
+        CFG.accentMode = (value === 'cover' || value === 'custom' || value === 'red' || value === 'white') ? value : 'cover';
+        applyVisualSettings();
+        break;
+      case 'primaryColor':
+        var newHex = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value).toUpperCase() : '#FF1A1A';
+        /* 若用户直接在色板调色（非启动/重置 pushAll 同批推送），立即切到自定义主色生效 */
+        if (newHex !== CFG.primaryColor && nowMs() - lastOtherSettingAt > 120 && S.frames > 8) {
+          CFG.accentMode = 'custom';
+        }
+        CFG.primaryColor = newHex;
+        applyVisualSettings();
+        break;
+      case 'segMode':
+        var nextSeg = (value === 'seg1' || value === 'seg2' || value === 'seg3' || value === 'line') ? value : 'seg2';
+        if (nextSeg !== CFG.segMode) {
+          CFG.segMode = nextSeg;
+          if (S.didInit) rebuildActiveLines(true);
+        }
+        break;
+      case 'shotMode':
+        CFG.shotMode = (value === 'all' || value === 'classic' || value === 'shuffle') ? value : 'all';
+        relayoutCurrentLine();
+        break;
+      case 'yrcMode':
+        CFG.yrcMode = (value === undefined) ? true : !!value;
+        renderCurrentFrame(0);
+        break;
+      case 'shake':
+        CFG.shake = (value === undefined) ? true : !!value;
+        if (!CFG.shake) S.beat = 0;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onMessage(ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') {
+        handleInit(p);
+      } else if (d.type === 'tick') {
+        handleTick(p);
+      } else if (d.type === 'beat') {
+        if (p.playing !== undefined) S.playing = !!p.playing;
+        var lv = clamp(num(p.level, 0), 0, 1);
+        if (lv > 0 && CFG.shake && window.__liziShake !== false && !RM) {
+          S.beat = Math.max(S.beat, lv);
+        } else if (lv === 0) {
+          S.beat = 0;
+        }
+      } else if (d.type === 'live') {
+        S.live.bpm = num(p.bpm, 0);
+        S.live.level = clamp(num(p.level, 0), 0, 1);
+        S.live.bass = clamp(num(p.bass, 0), 0, 1);
+        S.live.mid = clamp(num(p.mid, 0), 0, 1);
+        S.live.treble = clamp(num(p.treble, 0), 0, 1);
+        if (p.playing !== undefined) S.playing = !!p.playing;
+      } else if (d.type === 'setting') {
+        applySetting(p.key, p.value);
+      }
+    } catch (_) {}
+  }
+
+  /* ---------- 9) 交互转发、生命周期与自检口 ---------- */
+  function sendActivity() {
+    var n = nowMs();
+    if (n - lastActivityAt < 120) return;
+    lastActivityAt = n;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+  }
+
+  function onKeyDown(e) {
+    if (!e) return;
+    if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+      try { e.preventDefault(); } catch (_) {}
+    }
+  }
+
+  function onResize() {
+    if (stopped) return;
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(function () {
+      readSize();
+      /* 2026-11-16 舞台尺寸变了按新 W/H 重算取景裁切 */
+      applyBgCrop();
+      relayoutCurrentLine();
+    }, 100);
+  }
+
+  function onRMChange() {
+    RM = !!(mqRM && mqRM.matches);
+    if (RM) {
+      S.beat = 0;
+      clearLeavingShots();
+      renderCurrentFrame(0);
+    }
+  }
+
+  function onVisibility() {
+    if (!document.hidden) {
+      lastFrameMs = nowMs();
+      /* 2026-11-16 回到前台且自定义背景仍生效时续播视频 */
+      resumeBgVideo();
+    } else {
+      /* 页面隐藏时不能继续解码视频 */
+      pauseBgVideo();
+    }
+  }
+
+  function onPageHide() {
+    stopped = true;
+    /* 2026-11-16 页面切走时自定义视频必须停 */
+    pauseBgVideo();
+    if (rafId) {
+      try { cancelAnimationFrame(rafId); } catch (_) {}
+      rafId = 0;
+    }
+    clearTimeout(readyTimer);
+    clearTimeout(rzTimer);
+    readyTimer = 0;
+    rzTimer = 0;
+    unbindEvents();
+  }
+
+  function onPageShow() {
+    lastFrameMs = nowMs();
+    lastTickAt = 0;
+    if (stopped) {
+      stopped = false;
+      bindEvents(false);
+      if (!rafId) rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function bindEvents(withShow) {
+    window.addEventListener('message', onMessage);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('mousemove', sendActivity, { passive: true });
+    window.addEventListener('touchmove', sendActivity, { passive: true });
+    window.addEventListener('pointerdown', sendActivity, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    if (withShow !== false) window.addEventListener('pageshow', onPageShow);
+    if (mqRM) {
+      if (mqRM.addEventListener) mqRM.addEventListener('change', onRMChange);
+      else if (mqRM.addListener) mqRM.addListener(onRMChange);
+    }
+  }
+
+  function unbindEvents() {
+    try { window.removeEventListener('message', onMessage); } catch (_) {}
+    try { window.removeEventListener('resize', onResize); } catch (_) {}
+    try { window.removeEventListener('mousemove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('touchmove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('pointerdown', sendActivity); } catch (_) {}
+    try { window.removeEventListener('keydown', onKeyDown); } catch (_) {}
+    try { document.removeEventListener('visibilitychange', onVisibility); } catch (_) {}
+    try { window.removeEventListener('pagehide', onPageHide); } catch (_) {}
+    if (mqRM) {
+      if (mqRM.removeEventListener) { try { mqRM.removeEventListener('change', onRMChange); } catch (_) {} }
+      else if (mqRM.removeListener) { try { mqRM.removeListener(onRMChange); } catch (_) {} }
+    }
+  }
+
+  window.__stage = function () {
+    return {
+      lines: S.lines.length,
+      rawLines: S.rawLines.length,
+      idx: S.idx,
+      t: +S.t.toFixed(2),
+      playing: S.playing,
+      frames: S.frames,
+      gl: false,
+      quality: CFG.quality,
+      bgMode: CFG.bgMode,
+      accentMode: CFG.accentMode,
+      primaryColor: CFG.primaryColor,
+      segMode: CFG.segMode,
+      shotMode: CFG.shotMode,
+      yrcMode: CFG.yrcMode,
+      shake: CFG.shake,
+      shot: activeShotState ? activeShotState.shot.id : '',
+      shotsTotal: SHOTS.length,
+      leaving: leavingShots.length,
+      coverReady: COVER.state === 'ready'
+    };
+  };
+
+  /* ---------- 10) 启动 ---------- */
+  function boot() {
+    readSize();
+    applyVisualSettings();
+    loadSegDict();
+    bindEvents(true);
+    lastFrameMs = nowMs();
+    readyTimer = setTimeout(sendReady, 600);
+    rafId = requestAnimationFrame(frame);
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () {
+        if (!stopped && S.idx >= 0) relayoutCurrentLine();
+      }, function () {});
+    }
+  }
+
+  boot();
+})();
+</script>
+<script src="assets/we-bg-pick.js"></script>
+</body>
+</html>

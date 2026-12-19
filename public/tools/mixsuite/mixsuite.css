@@ -1,0 +1,1535 @@
+/* ==========================================================================
+   public/tools/mixsuite/mixsuite.css
+   LIZI 套混音台 —— PreSonus Studio One 专业 DAW 工作站界面
+   --------------------------------------------------------------------------
+   纯正 Studio One 架构与视觉语言：
+     - 统一哑光深炭灰工作站（无 AI 霓虹发光、无廉价白底套黑卡）
+     - 上部：Arrange 多轨波形时间轴（时间标尺 + Vocal / Inst / Master 真实波形轨）
+     - 中部：可拖拽高度分割条
+     - 下部：Console 竖向混音条（一轨一轨并排：Inserts 插件槽 / Sends 水平推条 / 竖向金属推子 + 双声道电平表）
+     - 浮动层：点击任意插件槽弹出独立、可拖动、可多开、各具硬件造型的浮动插件窗口
+   ========================================================================== */
+
+#lizi-mixsuite {
+  --s1-bg:        #1c1e22;
+  --s1-surface:   #24272c;
+  --s1-panel:     #2a2e34;
+  --s1-panel-hi:  #32373e;
+  --s1-well:      #17191d;
+  --s1-seam:      #111316;
+  --s1-line:      rgba(255, 255, 255, 0.075);
+  --s1-line-hi:   rgba(255, 255, 255, 0.14);
+
+  --s1-ink:       #e3e6eb;
+  --s1-ink-2:     #9ea5b0;
+  --s1-ink-3:     #69707c;
+
+  --s1-blue:      #3b82c4;
+  --s1-blue-hi:   #559de0;
+  --s1-vocal:     #4589cc;
+  --s1-inst:      #3a9d74;
+  --s1-fx:        #7b6bb8;
+  --s1-master:    #c27d38;
+  --s1-solo:      #d4a024;
+  --s1-danger:    #c94646;
+
+  --s1-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --s1-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: var(--s1-bg);
+  color: var(--s1-ink);
+  font-family: var(--s1-font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+#lizi-mixsuite[hidden] { display: none !important; }
+#lizi-mixsuite * { box-sizing: border-box; }
+#lizi-mixsuite button,
+#lizi-mixsuite select,
+#lizi-mixsuite input { font-family: inherit; }
+
+/* ==========================================================================
+   1. 顶部 DAW 走带与控制条（保留 Windows 右上角 144px 窗口按钮可点击！）
+   ========================================================================== */
+.s1-topbar {
+  position: relative;
+  flex: none;
+  height: 46px;
+  padding: 0 152px 0 14px;
+  background: linear-gradient(180deg, #30343b 0%, #26292f 100%);
+  border-bottom: 1px solid var(--s1-seam);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  -webkit-app-region: no-drag;
+}
+.s1-topbar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 144px;
+  -webkit-app-region: drag;
+  pointer-events: none;
+}
+.s1-topbar > * {
+  position: relative;
+  z-index: 1;
+  -webkit-app-region: no-drag;
+}
+
+.s1-topbar__left,
+.s1-topbar__center,
+.s1-topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.s1-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border-right: 1px solid var(--s1-line);
+}
+.s1-brand__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #4b91d4 0%, #2c679e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+.s1-brand__name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--s1-ink);
+  white-space: nowrap;
+}
+
+.s1-status-led {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--s1-well);
+  border: 1px solid var(--s1-seam);
+  font-size: 11px;
+  color: var(--s1-ink-2);
+  white-space: nowrap;
+}
+.s1-status-led i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #555c68;
+}
+.s1-status-led.is-ok i   { background: #3ab56d; }
+.s1-status-led.is-busy i { background: #d4a024; }
+.s1-status-led.is-err i  { background: #d94343; }
+
+/* Studio One 居中深色 LCD 走带显示屏 */
+.s1-transport-lcd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: #14161a;
+  border: 1px solid #0d0f12;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.s1-tbtn {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, #3a3f47 0%, #2b2f36 100%);
+  color: var(--s1-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s1-tbtn:hover { background: linear-gradient(180deg, #434953 0%, #323740 100%); }
+.s1-tbtn.is-playing {
+  background: linear-gradient(180deg, #4389cc 0%, #2f6ca6 100%);
+  border-color: #5ea4e6;
+  color: #ffffff;
+}
+.s1-lcd-time {
+  font-family: var(--s1-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: #d8e5f3;
+  letter-spacing: 0.02em;
+  min-width: 96px;
+  text-align: center;
+}
+.s1-lcd-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.s1-lcd-meta {
+  font-family: var(--s1-mono);
+  font-size: 11px;
+  color: #8ea8c3;
+  white-space: nowrap;
+}
+.s1-lcd-song {
+  max-width: 170px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--s1-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 统一工具条按钮与下拉框 */
+.s1-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid #131518;
+  background: linear-gradient(180deg, #3b4048 0%, #2e3239 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--s1-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.s1-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #454b54 0%, #363b43 100%);
+}
+.s1-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.s1-btn--primary {
+  background: linear-gradient(180deg, #4589cc 0%, #326da8 100%);
+  border-color: #1f4870;
+  color: #ffffff;
+  font-weight: 600;
+}
+.s1-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5196da 0%, #3a78b5 100%);
+}
+.s1-btn--active {
+  background: linear-gradient(180deg, #b88823 0%, #8f6715 100%);
+  border-color: #5c410b;
+  color: #ffffff;
+}
+.s1-btn--danger {
+  background: linear-gradient(180deg, #a83c3c 0%, #852b2b 100%);
+  border-color: #521818;
+  color: #ffffff;
+}
+.s1-btn--icon { width: 26px; padding: 0; display: grid; place-items: center; }
+
+.s1-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: 1px solid #131518;
+  background: #1b1d21;
+  color: var(--s1-ink);
+  font-size: 11.5px;
+  outline: none;
+  cursor: pointer;
+}
+
+/* 顶部提示 / 异常细条 */
+.s1-banner {
+  flex: none;
+  padding: 5px 14px;
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--s1-seam);
+}
+.s1-banner--info { background: #222933; color: #b7d2ed; }
+.s1-banner--err  { background: #362022; color: #f5b4b4; }
+.s1-banner--ok   { background: #1d3028; color: #9ce0be; }
+
+/* ==========================================================================
+   2. 主工作区：上部 Arrange 轨道波形区 + 中部可拖分割条 + 下部 Console 混音台
+   ========================================================================== */
+.s1-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ---- 上部：Arrange 轨道视图 ---- */
+.s1-arrange {
+  flex: 0 0 38%;
+  min-height: 150px;
+  max-height: 68%;
+  display: flex;
+  flex-direction: column;
+  background: var(--s1-surface);
+  overflow: hidden;
+}
+
+.s1-ruler-row {
+  flex: none;
+  height: 24px;
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  background: #202328;
+  border-bottom: 1px solid var(--s1-seam);
+}
+.s1-ruler-corner {
+  padding: 0 10px;
+  border-right: 1px solid var(--s1-seam);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--s1-ink-3);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.s1-ruler-track {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.s1-ruler-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.s1-tracks-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.s1-track-row {
+  flex: 1 1 0;
+  min-height: 54px;
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  border-bottom: 1px solid var(--s1-seam);
+}
+.s1-track-row.is-selected .s1-track-head {
+  background: #31363e;
+}
+
+.s1-track-head {
+  position: relative;
+  padding: 6px 10px 6px 12px;
+  background: #282c32;
+  border-right: 1px solid var(--s1-seam);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.s1-track-head::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--trk-col, var(--s1-blue));
+}
+.s1-track-head__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.s1-track-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--s1-ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.s1-track-idx {
+  font-family: var(--s1-mono);
+  font-size: 10px;
+  color: var(--s1-ink-3);
+}
+.s1-track-head__sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--s1-ink-2);
+}
+
+.s1-ms-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.s1-ms-btn {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid #14161a;
+  background: #353a42;
+  color: var(--s1-ink-2);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.s1-ms-btn:hover { color: #ffffff; }
+/* Studio One 经典 M=蓝 / S=黄 */
+.s1-ms-btn.is-mute {
+  background: var(--s1-blue);
+  border-color: #214e78;
+  color: #ffffff;
+}
+.s1-ms-btn.is-solo {
+  background: var(--s1-solo);
+  border-color: #7d5d10;
+  color: #15171a;
+}
+
+.s1-vsrc-pill {
+  display: inline-flex;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid #14161a;
+}
+.s1-vsrc-pill button {
+  height: 17px;
+  padding: 0 6px;
+  border: 0;
+  background: #1d2025;
+  color: var(--s1-ink-3);
+  font-size: 10px;
+  cursor: pointer;
+}
+.s1-vsrc-pill button.is-on {
+  background: var(--s1-blue);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* 轨道波形区 */
+.s1-track-lane {
+  position: relative;
+  background: #1d2024;
+  cursor: pointer;
+  overflow: hidden;
+}
+.s1-wave-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 全局竖向白色播放头（跨越标尺与全部轨道） */
+.s1-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: #f0f4f8;
+  pointer-events: none;
+  z-index: 6;
+}
+.s1-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  border-left: 4.5px solid transparent;
+  border-right: 4.5px solid transparent;
+  border-top: 6px solid #f0f4f8;
+}
+
+/* ---- 中部：Arrange / Console 分割栏 ---- */
+.s1-splitter {
+  flex: none;
+  height: 24px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #32363d 0%, #272b30 100%);
+  border-top: 1px solid var(--s1-seam);
+  border-bottom: 1px solid var(--s1-seam);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--s1-ink-2);
+  cursor: ns-resize;
+}
+.s1-splitter__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  color: var(--s1-ink);
+}
+.s1-splitter__hint {
+  font-size: 10.5px;
+  color: var(--s1-ink-3);
+}
+.s1-splitter__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+}
+
+/* ==========================================================================
+   3. 下部：Studio One Console 竖向混音台（一轨一轨从左到右并排！）
+   ========================================================================== */
+.s1-console {
+  flex: 1 1 0;
+  min-height: 260px;
+  background: #1b1d21;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.s1-console__channels {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: max-content;
+}
+
+.s1-console__spacer {
+  flex: 1;
+  min-width: 16px;
+  background: repeating-linear-gradient(
+    90deg,
+    #1b1d21 0px,
+    #1b1d21 1px,
+    #191b1f 1px,
+    #191b1f 136px
+  );
+  border-right: 1px solid var(--s1-seam);
+}
+
+/* 单条 Studio One 竖向混音通道条 */
+.s1-ch {
+  width: 168px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: #25282e;
+  border-right: 1px solid var(--s1-seam);
+  position: relative;
+}
+.s1-ch--master {
+  width: 196px;
+  background: #272a30;
+  border-left: 1px solid #0e1013;
+  border-right: 0;
+}
+.s1-ch.is-selected {
+  background: #2b2f36;
+}
+
+/* (A) Inserts 插入插件区（在每条混音条上部，Studio One 核心位置！） */
+.s1-ch-sec-head {
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  background: #202328;
+  border-bottom: 1px solid var(--s1-seam);
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--s1-ink-3);
+}
+.s1-ch-add-btn {
+  width: 18px;
+  height: 16px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #2d323a;
+  color: var(--s1-ink);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.s1-ch-add-btn:hover {
+  background: var(--s1-blue);
+  border-color: var(--s1-blue-hi);
+  color: #ffffff;
+}
+
+.s1-inserts {
+  flex: 0 0 116px;
+  padding: 4px;
+  background: #1b1e23;
+  border-bottom: 1px solid var(--s1-seam);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.s1-inserts::-webkit-scrollbar { width: 4px; }
+.s1-inserts::-webkit-scrollbar-thumb { background: #363c46; border-radius: 2px; }
+
+.s1-ins-slot {
+  height: 23px;
+  padding: 0 4px 0 5px;
+  border-radius: 2px;
+  background: #2d323a;
+  border: 1px solid #16181c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--s1-ink);
+  flex: none;
+}
+.s1-ins-slot:hover {
+  background: #363c46;
+}
+.s1-ins-slot.is-open {
+  background: #2b3f54;
+  border-color: var(--s1-blue);
+  color: #ffffff;
+}
+.s1-ins-slot.is-bypassed {
+  opacity: 0.5;
+}
+.s1-ins-slot.is-dragging { opacity: 0.35; }
+.s1-ins-slot.is-drag-over {
+  box-shadow: 0 -2px 0 0 var(--s1-blue-hi);
+}
+
+.s1-ins-pwr {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  background: #474d58;
+  cursor: pointer;
+}
+.s1-ins-pwr.is-on {
+  background: #4da3ff;
+  border-color: #1f558c;
+}
+.s1-ins-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.s1-ins-del {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--s1-ink-3);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+}
+.s1-ins-slot:hover .s1-ins-del { opacity: 1; }
+.s1-ins-del:hover { background: rgba(201, 70, 70, 0.25); color: #f5a3a3; }
+
+.s1-ins-empty {
+  font-size: 10.5px;
+  color: var(--s1-ink-3);
+  text-align: center;
+  padding: 8px 4px;
+}
+
+/* (B) Sends 发送区（Studio One 经典水平拖动发送条！） */
+.s1-sends {
+  flex: 0 0 54px;
+  padding: 4px;
+  background: #1f2227;
+  border-bottom: 1px solid var(--s1-seam);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+}
+.s1-send-bar {
+  position: relative;
+  height: 20px;
+  border-radius: 2px;
+  background: #15171b;
+  border: 1px solid #0f1114;
+  overflow: hidden;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  font-size: 10.5px;
+  touch-action: none;
+}
+.s1-send-bar__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(59, 130, 196, 0.45);
+  border-right: 1px solid #63a9eb;
+  pointer-events: none;
+}
+.s1-send-bar__name,
+.s1-send-bar__val {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.s1-send-bar__name { color: var(--s1-ink); font-weight: 500; }
+.s1-send-bar__val  { font-family: var(--s1-mono); font-size: 10px; color: var(--s1-ink-2); }
+
+.s1-fx-info {
+  padding: 4px 6px;
+  font-size: 10.5px;
+  color: var(--s1-ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.s1-fx-info b { color: var(--s1-ink); font-weight: 600; font-family: var(--s1-mono); font-size: 10.5px; }
+
+/* (C) 竖向长推子 + dB 标尺 + 竖向双声道电平表区 */
+.s1-fader-zone {
+  flex: 1;
+  min-height: 118px;
+  padding: 8px 10px 6px;
+  background: linear-gradient(180deg, #24282e 0%, #202328 100%);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+}
+
+.s1-db-scale {
+  width: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 4px 0;
+  font-family: var(--s1-mono);
+  font-size: 9px;
+  color: var(--s1-ink-3);
+  line-height: 1;
+}
+
+/* 真实 Studio One 竖向金属推子槽与铝帽 */
+.s1-vfader {
+  position: relative;
+  width: 34px;
+  display: flex;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.s1-vfader__slot {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 5px;
+  border-radius: 2px;
+  background: #111316;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8), 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+.s1-vfader__zero {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+.s1-vfader__cap {
+  position: absolute;
+  left: 50%;
+  width: 28px;
+  height: 36px;
+  margin-left: -14px;
+  margin-top: -18px;
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    #88909c 0%,
+    #b6bec9 14%,
+    #7e8692 44%,
+    #1b1e22 48%,
+    #1b1e22 52%,
+    #7e8692 56%,
+    #b6bec9 86%,
+    #666e7a 100%
+  );
+  border: 1px solid #121418;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+.s1-vfader:hover .s1-vfader__cap,
+.s1-vfader.is-dragging .s1-vfader__cap {
+  filter: brightness(1.08);
+}
+
+/* 竖向立体声双列分段式电平表（L / R） */
+.s1-vmeter {
+  display: flex;
+  gap: 2px;
+  padding: 4px 3px;
+  border-radius: 2px;
+  background: #121417;
+  border: 1px solid #0b0d0f;
+}
+.s1-vmeter__col {
+  position: relative;
+  width: 7px;
+  height: 100%;
+  background: #1a1d22;
+  overflow: hidden;
+}
+.s1-ch--master .s1-vmeter__col { width: 10px; }
+.s1-vmeter__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(0deg, #32a866 0%, #3ab56d 62%, #d4b128 84%, #d94343 100%);
+  transition: height 45ms linear;
+}
+.s1-vmeter__col::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0px,
+    transparent 3px,
+    rgba(16, 18, 22, 0.72) 3px,
+    rgba(16, 18, 22, 0.72) 4.5px
+  );
+  pointer-events: none;
+}
+
+/* (D) 通道底部：读数 + M/S + 底部轨道色条与名称 */
+.s1-ch-ctrl {
+  flex: none;
+  padding: 5px 8px;
+  background: #23262c;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.s1-ch-db {
+  font-family: var(--s1-mono);
+  font-size: 11px;
+  color: var(--s1-ink);
+  background: #17191d;
+  border: 1px solid #101215;
+  border-radius: 2px;
+  padding: 2px 6px;
+  min-width: 58px;
+  text-align: center;
+}
+.s1-ch-foot {
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  background: #2c3037;
+  border-top: 3px solid var(--ch-col, var(--s1-blue));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.s1-ch-foot small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--s1-ink-2);
+  text-transform: uppercase;
+}
+
+/* 浮动添加插件菜单（点击通道 Inserts + 弹出） */
+.s1-add-popover {
+  position: fixed;
+  z-index: 260;
+  width: 244px;
+  max-height: 360px;
+  overflow-y: auto;
+  background: #272b31;
+  border: 1px solid #0e1013;
+  border-radius: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 4px;
+}
+.s1-add-popover__grp {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--s1-ink-3);
+  padding: 6px 8px 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.s1-add-popover__item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--s1-ink);
+  font-size: 11.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.s1-add-popover__item:hover {
+  background: var(--s1-blue);
+  color: #ffffff;
+}
+.s1-add-popover__item span {
+  font-size: 10.5px;
+  color: var(--s1-ink-2);
+}
+.s1-add-popover__item:hover span { color: rgba(255, 255, 255, 0.85); }
+
+/* ==========================================================================
+   4. 独立浮动插件窗口层（点击任意插件槽独立弹出，可拖动、可多开、独立硬件造型）
+   ========================================================================== */
+.s1-windows-layer {
+  position: fixed;
+  inset: 46px 0 0 0;
+  pointer-events: none;
+  z-index: 180;
+}
+
+.s1-pwin {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 5px;
+  background: #272b31;
+  border: 1px solid #0d0f12;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 480px;
+}
+.s1-pwin.is-bypassed .s1-pwin__body {
+  opacity: 0.5;
+  filter: grayscale(0.45);
+}
+
+/* Studio One 插件窗口标题栏（可拖动窗口） */
+.s1-pwin__bar {
+  height: 32px;
+  padding: 0 10px;
+  background: linear-gradient(180deg, #353a42 0%, #2a2e35 100%);
+  border-bottom: 1px solid #131518;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: move;
+}
+.s1-pwin__bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.s1-pwin__pwr {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  border: 1px solid #15181c;
+  background: #22252a;
+  color: #6b7280;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.s1-pwin__pwr.is-on {
+  background: #2c6296;
+  border-color: #4f94d6;
+  color: #ffffff;
+}
+.s1-pwin__pwr svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; }
+
+.s1-pwin__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.s1-pwin__bus-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: #1b1e23;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--s1-ink-2);
+}
+.s1-pwin__bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.s1-pwin__live {
+  font-family: var(--s1-mono);
+  font-size: 10.5px;
+  color: #a9c5e0;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: #17191d;
+  border: 1px solid #101215;
+}
+.s1-pwin__close {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--s1-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.s1-pwin__close:hover { background: rgba(201, 70, 70, 0.3); color: #ffffff; }
+
+.s1-pwin__body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+}
+
+/* 独立硬件面板质感（2U 机架金属拉丝、四角螺丝、各插件不同材质） */
+.s1-pwin--comp .s1-pwin__body {
+  background: linear-gradient(180deg, #323438 0%, #24262a 100%);
+  padding: 16px 22px;
+}
+.s1-pwin--color .s1-pwin__body {
+  background: linear-gradient(180deg, #312c28 0%, #231f1c 100%);
+}
+.s1-pwin--vinyl .s1-pwin__body {
+  background: linear-gradient(180deg, #2d2b26 0%, #201f1b 100%);
+}
+.s1-pwin--eq .s1-pwin__body {
+  background: #23262b;
+}
+
+/* 机架四角真实一字螺丝 */
+.s1-rack-screw {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #8c929c 0%, #3b4048 70%, #1d2024 100%);
+  border: 1px solid #121417;
+  pointer-events: none;
+}
+.s1-rack-screw::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 1px;
+  right: 1px;
+  height: 1px;
+  background: #141619;
+  transform: rotate(-30deg);
+}
+.s1-rack-screw--tl { top: 8px; left: 8px; }
+.s1-rack-screw--tr { top: 8px; right: 8px; }
+.s1-rack-screw--bl { bottom: 8px; left: 8px; }
+.s1-rack-screw--br { bottom: 8px; right: 8px; }
+
+/* 插件内嵌精密显示窗（哑光深板，无霓虹光晕） */
+.s1-pwin-screen {
+  border-radius: 3px;
+  background: #16181c;
+  border: 1px solid #0d0f12;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.s1-pwin-canvas {
+  display: block;
+  width: 100%;
+  height: 176px;
+}
+.s1-pwin-canvas--eq {
+  height: 230px;
+  cursor: crosshair;
+}
+.s1-pwin-canvas--vu {
+  height: 142px;
+}
+
+/* LIZI Comp 2U 复古硬件左右分栏布局（左暖米黄 VU 表 + 右旋钮矩阵） */
+.s1-comp-rack {
+  display: grid;
+  grid-template-columns: 238px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+.s1-comp-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* LIZI EQ Pro EQ³ 底部 7 列频段条 + 旋钮区 */
+.s1-eq-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.s1-eq-col {
+  padding: 6px 4px;
+  border-radius: 3px;
+  background: #1d2025;
+  border: 1px solid #131518;
+  color: var(--s1-ink-2);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.s1-eq-col.is-on {
+  background: #232830;
+  color: var(--s1-ink);
+}
+.s1-eq-col.is-selected {
+  border-color: var(--s1-blue-hi);
+  background: #273240;
+}
+.s1-eq-col__top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.s1-eq-col__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #474e59;
+}
+.s1-eq-col.is-on .s1-eq-col__dot { background: #4da3ff; }
+.s1-eq-col__val {
+  font-family: var(--s1-mono);
+  font-size: 10px;
+  color: var(--s1-ink-2);
+}
+
+.s1-eq-controls {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: #1d2025;
+  border: 1px solid #131518;
+}
+
+/* 机械拨动 / 互锁按钮条 */
+.s1-hw-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 3px;
+  background: #1e2126;
+  border: 1px solid #131518;
+}
+.s1-hw-bar__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--s1-ink-2);
+}
+.s1-hw-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.s1-hw-switch {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 2px;
+  border: 1px solid #121417;
+  background: linear-gradient(180deg, #3a3f47 0%, #2a2e35 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--s1-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s1-hw-switch:hover { color: #ffffff; }
+.s1-hw-switch.is-on {
+  background: linear-gradient(180deg, #4384c2 0%, #2d6296 100%);
+  border-color: #1c4166;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   5. Studio One 物理拟态旋钮（带金属车削纹理 + 外圈机械刻度 + 沉稳指示弧）
+   ========================================================================== */
+.s1-knobs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-evenly;
+  gap: 14px 12px;
+  padding: 12px 10px 10px;
+  border-radius: 3px;
+  background: #1e2126;
+  border: 1px solid #131518;
+}
+.s1-pwin--comp .s1-knobs-row {
+  background: rgba(0, 0, 0, 0.22);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.s1-knob-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 72px;
+  user-select: none;
+}
+.s1-knob-unit.is-disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.s1-knob-unit__lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--s1-ink-2);
+  white-space: nowrap;
+}
+
+.s1-knob {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.s1-knob__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.s1-knob__tick {
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1.2;
+}
+.s1-knob__track {
+  fill: none;
+  stroke: #131519;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+.s1-knob__arc {
+  fill: none;
+  stroke: var(--knob-col, #559de0);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+/* 真实金属拉丝旋钮帽（无 AI 发光，只有实体机械高光与阴影） */
+.s1-knob__cap {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.2) 0%, transparent 48%),
+    conic-gradient(from 0deg, #40454e 0deg, #5a606c 65deg, #2d3138 140deg, #4d535e 225deg, #2b2f36 305deg, #40454e 360deg);
+  border: 1.5px solid #121417;
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.55);
+}
+/* 复古胶木/花纹旋钮变体（用于 Comp / Color / Vinyl 硬件机架） */
+.s1-knob--vintage .s1-knob__cap {
+  background:
+    radial-gradient(circle at 38% 32%, #4a4d54 0%, #222428 55%, #15171a 100%);
+  border: 2px solid #0e1012;
+  box-shadow:
+    0 5px 10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+}
+.s1-knob:hover .s1-knob__cap,
+.s1-knob.is-dragging .s1-knob__cap {
+  border-color: #6b7380;
+}
+.s1-knob__ptr {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 2.5px;
+  height: 12px;
+  margin-left: -1.25px;
+  border-radius: 1.5px;
+  background: #e9eef5;
+}
+.s1-knob--vintage .s1-knob__ptr {
+  background: #e6d7b8;
+  height: 13px;
+}
+
+.s1-knob-unit__val {
+  min-width: 58px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: #14161a;
+  border: 1px solid #0e1013;
+  font-family: var(--s1-mono);
+  font-size: 10.5px;
+  color: #cfd6e0;
+  text-align: center;
+}
+
+/* ==========================================================================
+   6. 专业 DAW 进阶细节：Loop 区间循环 / Pan 声像条 / Clip 红灯 / Peak Hold / 插件 A-B / EQ Solo
+   ========================================================================== */
+.s1-playhead {
+  will-change: transform;
+}
+
+/* 时间标尺与轨道上的 A-B Loop 区间 */
+.s1-loop-bar {
+  position: absolute;
+  top: 0;
+  height: 9px;
+  background: rgba(69, 137, 204, 0.42);
+  border-bottom: 2px solid #5ea4e6;
+  pointer-events: none;
+  z-index: 4;
+}
+.s1-loop-bar.is-on {
+  background: rgba(69, 137, 204, 0.72);
+  border-bottom-color: #8cc4ff;
+}
+.s1-loop-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(69, 137, 204, 0.07);
+  border-left: 1px dashed rgba(94, 164, 230, 0.48);
+  border-right: 1px dashed rgba(94, 164, 230, 0.48);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.s1-tbtn.is-loop {
+  background: linear-gradient(180deg, #3c7ab8 0%, #2a5a8a 100%);
+  border-color: #63a9eb;
+  color: #ffffff;
+}
+
+/* Studio One 通道 Pan 水平声像条（位于推子上方，双击居中 C） */
+.s1-pan-wrap {
+  flex: none;
+  padding: 4px 8px 2px;
+  background: #23262c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.s1-pan-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 2px;
+  background: #15171b;
+  border: 1px solid #0e1013;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.s1-pan-bar__mid {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.s1-pan-bar__fill {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  background: rgba(85, 157, 224, 0.55);
+  pointer-events: none;
+}
+.s1-pan-bar__lbl {
+  position: relative;
+  z-index: 1;
+  font-family: var(--s1-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--s1-ink-2);
+  pointer-events: none;
+}
+
+/* 竖向双表顶部的 Clip 红色削波灯（点击复位） + Peak Hold 峰值停留线 */
+.s1-vmeter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.s1-clip-led {
+  height: 7px;
+  border-radius: 1px;
+  background: #25282e;
+  border: 1px solid #0e1013;
+  cursor: pointer;
+  flex: none;
+}
+.s1-clip-led.is-clipped {
+  background: #e03e3e;
+  border-color: #ff7a7a;
+}
+.s1-vmeter {
+  flex: 1;
+}
+.s1-vmeter__hold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0%;
+  height: 2px;
+  background: #e5ebf2;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.s1-vmeter__hold.is-vis { opacity: 0.92; }
+.s1-vmeter__hold.is-hot { background: #ff5c5c; }
+
+/* Master 通道 Mono 单声道监听检查键 */
+.s1-mono-btn {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 2px;
+  border: 1px solid #14161a;
+  background: #353a42;
+  color: var(--s1-ink-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.s1-mono-btn:hover { color: #ffffff; }
+.s1-mono-btn.is-on {
+  background: #c27d38;
+  border-color: #7d4e1f;
+  color: #ffffff;
+}
+
+/* 插件窗口标题栏 A/B 对比按钮 */
+.s1-pwin__ab-grp {
+  display: inline-flex;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid #131518;
+}
+.s1-pwin__ab {
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  background: #22252b;
+  color: var(--s1-ink-2);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.s1-pwin__ab:hover { color: #ffffff; }
+.s1-pwin__ab.is-on {
+  background: var(--s1-blue);
+  color: #ffffff;
+}
+.s1-pwin__ab--cp {
+  border-left: 1px solid #131518;
+  font-weight: 500;
+  font-size: 9.5px;
+  padding: 0 5px;
+}
+
+/* EQ 频段 Solo 监听激活态（Studio One 琥珀黄） */
+.s1-hw-switch.is-solo-on {
+  background: linear-gradient(180deg, #deb035 0%, #b88a1c 100%);
+  border-color: #6b4e0b;
+  color: #141619;
+}

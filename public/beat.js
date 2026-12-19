@@ -37,6 +37,7 @@ const Beat = (() => {
   let audio = null;                 // 当前活动元素（节拍时钟读它的 currentTime）
   let ctx = null, analyser = null;
   let outSink = null;               // ctx.destination 或静默测试汇点
+  let postNode = null;              // 可选后级音频节点（如实时变调 Worklet）
   let muffleNodes = null;           // { hp, lp1, lp2, gain } 潜水电话闷音链（仅互动工具启用时接入）
   let muffleRouted = false;
   let muffleActive = false;
@@ -150,7 +151,7 @@ const Beat = (() => {
         } else {
           outSink = ctx.destination;
         }
-        analyser.connect(outSink);
+        wirePostChain();
         if (muffleActive) {
           ensureMuffleNodes();
           wireMuffle(true);
@@ -229,25 +230,45 @@ const Beat = (() => {
     return muffleNodes;
   }
 
+  function wirePostChain() {
+    if (!ctx || !analyser || !outSink) return;
+    try { analyser.disconnect(); } catch { /* ignore */ }
+    if (postNode) { try { postNode.disconnect(); } catch { /* ignore */ } }
+    if (muffleNodes && muffleNodes.gain) { try { muffleNodes.gain.disconnect(); } catch { /* ignore */ } }
+
+    let tail = analyser;
+    if (postNode) {
+      try {
+        tail.connect(postNode);
+        tail = postNode;
+      } catch { /* ignore */ }
+    }
+    if (muffleRouted && muffleNodes) {
+      try {
+        tail.connect(muffleNodes.hp);
+        tail = muffleNodes.gain;
+      } catch { muffleRouted = false; }
+    }
+    try { tail.connect(outSink); } catch { /* ignore */ }
+  }
+
+  function setPostNode(node) {
+    if (postNode === node) return;
+    if (postNode) { try { postNode.disconnect(); } catch { /* ignore */ } }
+    postNode = node || null;
+    wirePostChain();
+  }
+
   function wireMuffle(on) {
     if (!ctx || !analyser || !outSink) return;
     if (on) {
       if (muffleRouted || !muffleNodes) return;
-      try { analyser.disconnect(outSink); } catch { /* ignore */ }
-      try {
-        analyser.connect(muffleNodes.hp);
-        muffleNodes.gain.connect(outSink);
-        muffleRouted = true;
-      } catch {
-        try { analyser.connect(outSink); } catch { /* ignore */ }
-        muffleRouted = false;
-      }
+      muffleRouted = true;
+      wirePostChain();
     } else {
       if (!muffleRouted || !muffleNodes) return;
-      try { analyser.disconnect(muffleNodes.hp); } catch { /* ignore */ }
-      try { muffleNodes.gain.disconnect(outSink); } catch { /* ignore */ }
-      try { analyser.connect(outSink); } catch { /* ignore */ }
       muffleRouted = false;
+      wirePostChain();
     }
   }
 
@@ -764,7 +785,7 @@ const Beat = (() => {
 
   return {
     attach, start, stop, reset, resume, on, scaleTempo, lockTempo, unlockTempo, onGraph,
-    deckGain, deckSource, setClock, setMuffle, clearMuffle,
+    deckGain, deckSource, setClock, setPostNode, setMuffle, clearMuffle,
     state,
     get available() { return !failed && !!analyser; },
     get audioFailed() { return failed; },

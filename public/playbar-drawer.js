@@ -26,6 +26,7 @@
     'imm-play-subbtn': '形态字幕',
     'imm-play-queue': '播放队列',
     'imm-play-timer': '定时播放',
+    'imm-play-pitch': '变调变速',
     'imm-play-mini': '迷你窗',
     'imm-play-sing': '人声跟唱',
     'imm-play-mute': '音量',

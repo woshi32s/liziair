@@ -100,6 +100,10 @@
 
   function paint(liked) {
     for (const b of buttons) {
+      const likeNext = window.__liziCaps ? window.__liziCaps.likeImmediate() : document.body.dataset.liziUi === 'next';
+      if (!liked && b.classList.contains('is-liked') && b.id === 'ntr-like' && likeNext) {
+        b.dispatchEvent(new Event('lizi:like-reset', { bubbles: true }));
+      }
       b.classList.toggle('is-liked', !!liked);
       b.setAttribute('aria-pressed', liked ? 'true' : 'false');
       b.title = liked ? '取消喜欢' : '喜欢';
@@ -233,6 +237,7 @@
   }
 
   async function onLikeClick(e) {
+    const sourceButton = e?.currentTarget;
     if (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -258,6 +263,11 @@
     abortState();
     paint(next);
     setBusy(true);
+    // 点击通过校验就反馈，网络只负责确认或回滚状态。
+    const likeNext = window.__liziCaps ? window.__liziCaps.likeImmediate() : document.body.dataset.liziUi === 'next';
+    if (sourceButton?.id === 'ntr-like' && likeNext) {
+      sourceButton.dispatchEvent(new Event('lizi:like-toggle', { bubbles: true }));
+    }
 
     try {
       const res = await fetch('/api/like', {

@@ -1685,8 +1685,86 @@ const Player = (() => {
      用户点播放 / 下一首时才由 load() 按 id 重新解析播放地址。 */
   restoreQueue();
 
+  // 音源、元数据和歌词可按任意顺序到达。只升级当前版本的整句歌词。
+  let aiLyrics;
+  if (window.__desktop?.alignLyrics) {
+    const key = 'lizi.lyric.ai';
+    let source, job, original, enabled = true;
+    try { enabled = localStorage.getItem(key) !== '0'; } catch {}
+    function cancelAlignment() {
+      if (!job) return;
+      job.abort();
+      job = null;
+      window.__desktop.alignLyrics(null).catch(()=>{});
+    }
+    function scheduleAlignment() {
+      const lines = state.lyric, deck = audio;
+      if (!enabled || !source || job || !lines.length || state.lyricFormat !== 'lrc' ||
+          lines.some(line => line.chars?.length) || !deck.readyState ||
+          !(deck.duration > 0 && deck.duration <= 900)) return;
+      const token = state.token, track = source.track;
+      const controller = job = new AbortController();
+      const {signal} = controller;
+      const current = () => !signal.aborted && state.token === token && state.lyric === lines && deck === audio;
+      const params = {track,lines,url:deck.src,duration:deck.duration,offset:state.clipStartMs/1000,signal};
+      const timer = setTimeout(async () => {
+        try {
+          if (!current()) return;
+          const {generate} = await import('./auto-lyrics.js');
+          if (!current()) return;
+          const upgraded = await generate(params);
+          if (!upgraded || !current()) return;
+          original = lines;
+          state.lyric = upgraded;
+          state.lyricFormat = 'yrc';
+          state.aiLyric = true;
+          state.lyricIndex = -2;
+          Player.lyricAt(deck.currentTime || 0);
+        } catch {
+          // 网络、解码或推理不可用时继续播放原始 LRC。
+        } finally {
+          if (job === controller) job = null;
+        }
+      },650);
+      signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    }
+    aiLyrics = {
+      get enabled() { return enabled; },
+      setEnabled(value) {
+        enabled = !!value;
+        try { localStorage.setItem(key,enabled ? '1' : '0'); } catch {}
+        if (enabled) return scheduleAlignment();
+        cancelAlignment();
+        if (!state.aiLyric || !original) return;
+        state.lyric = original;
+        original = null;
+        state.lyricFormat = 'lrc';
+        state.aiLyric = false;
+        state.lyricIndex = -2;
+        Player.lyricAt(audio.currentTime || 0);
+      }
+    };
+    on('trackchange',()=>{
+      cancelAlignment();
+      source = original = null;
+      state.aiLyric = false;
+      state.lyricFormat = 'none';
+    });
+    on('source',data=>{
+      cancelAlignment();
+      source = null;
+      if (data.empty || data.demo) return;
+      source = data;
+      scheduleAlignment();
+    });
+    on('lyric',({active,format})=>{ if (active === -1 && format === 'lrc') scheduleAlignment(); });
+    for (const deck of [deckA,deckB]) deck.addEventListener('loadedmetadata',()=>{
+      if (deck === audio) scheduleAlignment();
+    });
+  }
+
   return {
-    state, on,
+    state, on, aiLyrics,
     /* 对外仍然只有一个 audio：始终指向当前活动元素。
        app.js 里读 Player.audio.currentTime / duration / paused / muted 的地方不用改。 */
     get audio() { return audio; },

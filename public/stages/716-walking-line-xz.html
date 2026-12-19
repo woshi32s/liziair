@@ -1,0 +1,4086 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>716 · 空间游走之线</title>
+  <link rel="stylesheet" href="../assets/fonts/ref-fonts.css" />
+  <link rel="stylesheet" href="../assets/fonts/lizi-fonts.css" />
+  <style>
+    @font-face {
+      font-family: 'Noto Serif SC';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('../assets/fonts/noto-serif-sc-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Noto Serif SC';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('../assets/fonts/noto-serif-sc-700.woff2') format('woff2');
+    }
+
+    :root {
+      --bg-white: #fafbfa;
+      --ink: #0b0d0c;
+      --ink-muted: rgba(11, 13, 12, 0.44);
+      --accent: #7eff4d;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-white);
+      color: var(--ink);
+      font-family: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 1. Soft-focus luminous ambient aura layer (drawn on low-res canvas, no CSS blur) */
+    #aura-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* 2. Ultra-subtle pre-baked procedural film grain */
+    .film-grain {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0.028;
+      mix-blend-mode: multiply;
+      background-repeat: repeat;
+      background-size: 128px 128px;
+    }
+
+    /* 3. High-DPI 3D Kinetic Canvas */
+    #stage-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 10;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+      outline: none;
+    }
+
+    #stage-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* 4. Top-Left Minimal Gallery Telemetry HUD */
+    .hud-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: max(18px, env(safe-area-inset-top)) 22px 12px;
+      pointer-events: none;
+    }
+
+    @media (min-width: 640px) {
+      .hud-header {
+        padding: max(20px, env(safe-area-inset-top)) 32px 16px;
+      }
+    }
+
+    .hud-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hud-sub {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: rgba(11, 13, 12, 0.42);
+    }
+
+    .hud-mono {
+      font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-weight: 400;
+    }
+
+    .hud-title {
+      font-weight: 500;
+      color: rgba(11, 13, 12, 0.82);
+    }
+
+    .hud-mode-text {
+      color: rgba(11, 13, 12, 0.34);
+    }
+
+    @media (max-width: 639px) {
+      .hud-mode-text {
+        display: none;
+      }
+    }
+
+    .axis-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      border: 1px solid rgba(11, 13, 12, 0.11);
+      background: rgba(255, 255, 255, 0.7);
+      color: rgba(11, 13, 12, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .axis-pill.turning {
+      border-color: rgba(11, 13, 12, 0.42);
+    }
+
+    .axis-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <!-- 1. Soft Luminous Ambient Aura -->
+  <canvas id="aura-canvas"></canvas>
+
+  <!-- 2. Ultra-Subtle Pre-Baked Procedural Film Grain -->
+  <div id="film-grain" class="film-grain" aria-hidden="true"></div>
+
+  <!-- 3. High-DPI 3D Kinetic Typography Canvas -->
+  <canvas id="stage-canvas" aria-label="WALKING LINE // XZ — 空间游走之线"></canvas>
+
+  <!-- 4. Top-Left Minimal Gallery Telemetry HUD -->
+  <header id="hud-header" class="hud-header">
+    <div class="hud-stack">
+      <div class="hud-row">
+        <span id="hud-title" class="hud-mono hud-title">WALKING LINE // XZ</span>
+        <span id="axis-badge" class="axis-pill hud-mono">
+          <span id="axis-dot" class="axis-dot"></span>
+          <span id="axis-text">AXIS: +X</span>
+        </span>
+      </div>
+      <div id="hud-sub" class="hud-sub hud-mono">
+        <span id="hud-shot">SHOT 01</span>
+        <span id="hud-coords">X+0000 Z+0000</span>
+        <span id="hud-mode" class="hud-mode-text">· THREE-QUARTER LOW</span>
+      </div>
+    </div>
+  </header>
+
+  <script id="stage-src">
+  (function () {
+    'use strict';
+
+    /* ========================================================================
+       716 · 空间游走之线 / WALKING LINE // XZ
+       白昼美术馆空间里的 3D 单线游走排字：歌词化作立在 XZ 平面之上的几何单线
+       立体笔画，随歌声由发光笔尖在三维空间一笔一划向前绘出，句尾经 90° 圆角导轨
+       无缝转弯衔接下一句；地面同步投射彩色淡影与无限坐标网格，支持无限折线/
+       方形回廊/纵深走廊三种拓扑、四套转角导演运镜与自由环绕。
+       ======================================================================== */
+
+    /* ---------- 1) 宿主面板定义与配置 ---------- */
+    window.__stagePanel = {
+      title: "空间游走之线",
+      hint: "白昼美术馆空间里的 3D 单线游走排字：歌词化作立在 XZ 平面之上的几何单线立体笔画，随歌声由发光笔尖在三维空间一笔一划向前绘出，句尾经 90° 圆角导轨无缝转弯衔接下一句；地面同步投射彩色淡影与无限坐标网格，支持无限折线/方形回廊/纵深走廊三种拓扑、四套转角导演运镜与自由环绕。",
+      items: [
+        { key: "layout", label: "空间拓扑", type: "segment", def: "zigzag",
+          options: [
+            { v: "zigzag", t: "无限折线" },
+            { v: "courtyard", t: "方形回廊" },
+            { v: "corridor", t: "纵深走廊" }
+          ] },
+        { key: "palette", label: "氛围光晕", type: "select", def: "accent",
+          options: [
+            { v: "accent", t: "跟随封面主色（默认）" },
+            { v: "neon", t: "荧光绿" },
+            { v: "ice", t: "冰蓝" },
+            { v: "peach", t: "暖桃" },
+            { v: "mono", t: "极简灰" }
+          ] },
+        { key: "fontStyle", label: "中文字体", type: "select", def: "square",
+          options: [
+            { v: "square", t: "方正几何（默认）" },
+            { v: "sans", t: "黑体现代轮廓" },
+            { v: "natural", t: "楷意舒展笔顺" },
+            { v: "serif", t: "宋体建筑轮廓" },
+            { v: "geometric", t: "原版宽扁几何" }
+          ] },
+        { key: "camMode", label: "运镜模式", type: "segment", def: "auto",
+          options: [
+            { v: "auto", t: "导演" },
+            { v: "plan", t: "俯瞰" },
+            { v: "orbit", t: "自由环绕" }
+          ] },
+        { key: "syncMode", label: "书写节奏", type: "segment", def: "yrc",
+          options: [
+            { v: "yrc", t: "逐字追踪" },
+            { v: "line", t: "整句匀速" }
+          ] },
+        { key: "ghost", label: "蓝图残影", type: "switch", def: false },
+        { key: "showHud", label: "空间遥测角标", type: "switch", def: true },
+        { key: "speed", label: "巡航倍率", type: "range", min: 0.3, max: 2.4, step: 0.1, def: 1.0 },
+        { key: "trailLength", label: "丝带长度", type: "range", min: 900, max: 5400, step: 100, def: 2600 },
+        { key: "whipIntensity", label: "转角甩镜强度", type: "range", min: 0, max: 1.6, step: 0.1, def: 1.0 },
+        { key: "motionBlur", label: "动态模糊", type: "range", min: 0, max: 1.5, step: 0.1, def: 0.8 },
+        { key: "quality", label: "画质", type: "segment", def: "auto",
+          options: [
+            { v: "auto", t: "自动" },
+            { v: "high", t: "高" },
+            { v: "mid", t: "中" },
+            { v: "low", t: "低" }
+          ] },
+        { key: "shake", label: "节拍微震", type: "switch", def: false }
+      ]
+    };
+
+    window.__liziShake = false;
+
+    function fin(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+    function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+    const QCFG = {
+      high: { maxDpr: 2.0, gridRadius: 1600, cornerSteps: 6, blurSamples: 6 },
+      mid:  { maxDpr: 1.5, gridRadius: 1200, cornerSteps: 4, blurSamples: 4 },
+      low:  { maxDpr: 1.0, gridRadius: 800,  cornerSteps: 3, blurSamples: 2 }
+    };
+
+    function autoQuality() { return "high"; }
+
+    const CFG = {
+      layout: "zigzag",
+      palette: "accent",
+      fontStyle: "square",
+      camMode: "auto",
+      syncMode: "yrc",
+      ghost: false,
+      showHud: true,
+      speed: 1.0,
+      trailLength: 2600,
+      whipIntensity: 1.0,
+      motionBlur: 0.8,
+      quality: "auto",
+      shake: false
+    };
+
+    function effectiveQuality() {
+      const q = (CFG.quality === "auto" || !QCFG[CFG.quality]) ? autoQuality() : CFG.quality;
+      return QCFG[q] ? q : "high";
+    }
+    function qCfg() { return QCFG[effectiveQuality()]; }
+
+    /* ---------- 2) LIZI 宿主运行时状态 ---------- */
+    const S = { lines: [], idx: -1, t: 0, playing: true, duration: 0, frames: 0, js: 0, err: "" };
+    let RM = false;
+    try { RM = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (_) {}
+
+    window.__stage = function () {
+      const i = (typeof S.idx === "number" && isFinite(S.idx)) ? S.idx : -1;
+      const ln = (i >= 0 && S.lines && S.lines[i]) ? S.lines[i] : null;
+      return {
+        lines: (S.lines && S.lines.length) ? S.lines.length : 0,
+        idx: i,
+        t: fin(S.t, 0),
+        playing: !!S.playing,
+        frames: S.frames | 0,
+        js: Math.round(fin(S.js, 0) * 100) / 100,
+        err: S.err || "",
+        text: (ln && ln.text) ? String(ln.text) : "",
+        rm: RM,
+        quality: effectiveQuality()
+      };
+    };
+
+    let readySent = false;
+    function sendReady() {
+      if (readySent) return;
+      readySent = true;
+      try { parent.postMessage({ __c100: 1, type: "ready", payload: {} }, "*"); } catch (_) {}
+    }
+    setTimeout(sendReady, 1400);
+
+    let lastErrAt = -1;
+    function errOnce(e) {
+      const m = String((e && e.message) || e);
+      S.err = m;
+      const now = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (now - lastErrAt > 1200) {
+        lastErrAt = now;
+        try { console.error(e); } catch (_) {}
+      }
+    }
+
+    const LIVE = { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 };
+    let SONG = { name: "", artists: "", cover: "" };
+    let ACCENT = [126, 255, 77];
+    let beatPulse = 0;
+
+    /* ---------- 3) 预设、调色板与 3D 世界状态 ---------- */
+    const PRESETS = {
+      turn: [
+        '光在视线尽头转弯',
+        '穿过白昼霓虹频率',
+        '向前延伸没有终点',
+        '声音沿着空间游走'
+      ]
+    };
+
+    const PALETTES = {
+      neon: {
+        bg: '#fafbfa',
+        ink: '#0b0d0c',
+        inkRgb: '11, 13, 12',
+        accent: '#7eff4d',
+        accentRgb: '126, 255, 77',
+        shadowRgb: '86, 212, 36',
+        blobs: [
+          { r: 126, g: 255, b: 77, a: 0.40 },
+          { r: 166, g: 255, b: 110, a: 0.50 },
+          { r: 96, g: 235, b: 42, a: 0.28 },
+          { r: 208, g: 255, b: 158, a: 0.46 }
+        ]
+      },
+      ice: {
+        bg: '#f9fcfd',
+        ink: '#0a1014',
+        inkRgb: '10, 16, 20',
+        accent: '#5ef2ff',
+        accentRgb: '94, 242, 255',
+        shadowRgb: '32, 184, 212',
+        blobs: [
+          { r: 94, g: 242, b: 255, a: 0.36 },
+          { r: 168, g: 248, b: 255, a: 0.46 },
+          { r: 62, g: 210, b: 246, a: 0.25 },
+          { r: 212, g: 252, b: 255, a: 0.52 }
+        ]
+      },
+      peach: {
+        bg: '#fdfbf9',
+        ink: '#140c0a',
+        inkRgb: '20, 12, 10',
+        accent: '#ff9478',
+        accentRgb: '255, 148, 120',
+        shadowRgb: '224, 114, 86',
+        blobs: [
+          { r: 255, g: 154, b: 130, a: 0.34 },
+          { r: 255, g: 204, b: 184, a: 0.46 },
+          { r: 255, g: 132, b: 104, a: 0.22 },
+          { r: 255, g: 232, b: 220, a: 0.52 }
+        ]
+      },
+      mono: {
+        bg: '#fbfbfb',
+        ink: '#0b0d0c',
+        inkRgb: '11, 13, 12',
+        accent: '#9aa09d',
+        accentRgb: '154, 160, 157',
+        shadowRgb: '122, 126, 124',
+        blobs: [
+          { r: 212, g: 216, b: 214, a: 0.32 },
+          { r: 228, g: 232, b: 230, a: 0.42 },
+          { r: 196, g: 200, b: 198, a: 0.22 },
+          { r: 240, g: 242, b: 241, a: 0.48 }
+        ]
+      }
+    };
+
+    function liftColorForLuminous(r, g, b, targetLum) {
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum >= targetLum) return [r, g, b];
+      const maxC = Math.max(r, g, b);
+      if (maxC < 8) return [126, 255, 77];
+      const scale = Math.min(255 / maxC, targetLum / Math.max(lum, 1));
+      let lr = r * scale, lg = g * scale, lb = b * scale;
+      const newLum = 0.299 * lr + 0.587 * lg + 0.114 * lb;
+      if (newLum < targetLum) {
+        const w = clamp((targetLum - newLum) / Math.max(1, 245 - newLum), 0, 0.65);
+        lr = lr * (1 - w) + 250 * w;
+        lg = lg * (1 - w) + 250 * w;
+        lb = lb * (1 - w) + 250 * w;
+      }
+      return [clamp(Math.round(lr), 0, 255), clamp(Math.round(lg), 0, 255), clamp(Math.round(lb), 0, 255)];
+    }
+
+    function buildAccentPalette() {
+      const r = ACCENT[0], g = ACCENT[1], b = ACCENT[2];
+      const mix = (c, w) => Math.round(c * (1 - w) + 250 * w);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b);
+      // Preserve cover hue; if cover color is too dark (lum < 75), lift aura & pen highlight so they stay luminous
+      const [ar, ag, ab] = lum < 75 ? liftColorForLuminous(r, g, b, 112) : [r, g, b];
+      // Keep daylight-gallery paper bright & shadow legible across dark and light cover colors
+      const shScale = lum > 205 ? 0.68 : (lum < 75 ? 0.86 : 0.84);
+      const sr = clamp(Math.round(ar * shScale), 28, 220);
+      const sg = clamp(Math.round(ag * shScale), 28, 220);
+      const sb = clamp(Math.round(ab * shScale), 28, 220);
+      return {
+        bg: `rgb(${mix(ar, 0.968)}, ${mix(ag, 0.968)}, ${mix(ab, 0.968)})`,
+        ink: '#0b0d0c',
+        inkRgb: '11, 13, 12',
+        accent: `rgb(${ar}, ${ag}, ${ab})`,
+        accentRgb: `${ar}, ${ag}, ${ab}`,
+        shadowRgb: `${sr}, ${sg}, ${sb}`,
+        blobs: [
+          { r: ar, g: ag, b: ab, a: 0.34 },
+          { r: mix(ar, 0.36), g: mix(ag, 0.36), b: mix(ab, 0.36), a: 0.44 },
+          { r: clamp(Math.round(ar * 0.92), 0, 255), g: clamp(Math.round(ag * 0.92), 0, 255), b: clamp(Math.round(ab * 0.92), 0, 255), a: 0.25 },
+          { r: mix(ar, 0.60), g: mix(ag, 0.60), b: mix(ab, 0.60), a: 0.48 }
+        ]
+      };
+    }
+
+    function getActivePalette() {
+      if (CFG.palette === 'accent') return buildAccentPalette();
+      return PALETTES[CFG.palette] || PALETTES.neon;
+    }
+
+    function syncThemeCssVars() {
+      const pal = getActivePalette();
+      document.documentElement.style.setProperty('--bg-white', pal.bg);
+      document.documentElement.style.setProperty('--ink', pal.ink);
+      document.documentElement.style.setProperty('--accent', pal.accent);
+      document.body.style.backgroundColor = pal.bg;
+    }
+
+    // 4 horizontal cardinal directions in XZ plane
+    const DIRS = [
+      { dx: 1, dz: 0, label: '+X', yaw: 0 },
+      { dx: 0, dz: -1, label: '-Z', yaw: Math.PI * 0.5 },
+      { dx: -1, dz: 0, label: '-X', yaw: Math.PI },
+      { dx: 0, dz: 1, label: '+Z', yaw: Math.PI * 1.5 }
+    ];
+
+    const SHOT_NAMES = [
+      'HEROIC LOW SWEEP',
+      'CRASH DOLLY ZOOM',
+      'CRANE DIVE',
+      'TIGHT PEN MACRO',
+      'DUTCH GLIDE',
+      'GALLERY PULLBACK'
+    ];
+
+    const state = {
+      baseWeight: 2.35,
+      cornerR: 5.0,
+      connectorLen: 230,
+
+      // Monotonically increasing arc-length cursor
+      headS: 160,
+      smoothVelMult: 1.0,
+
+      // Active Chunk Queue & Courtyard State
+      chunks: [],
+      nextChunkIdx: 0,
+      cursorPos: { x: 0, y: 18, z: 0 },
+      cursorDirIdx: 0,
+      cursorS: 0,
+      courtyardTotalS: 2000,
+      courtyardBlockIdx: -1,
+      courtyardWrapped: false,
+      cornerNodes: [],
+
+      // Lyric world state
+      mode: 'cruise', // 'cruise' | 'lyric'
+      lyricNextLineIdx: 0,
+      introLinesUsed: 0,
+      prevEntryInfo: null, // { startS, fusedEndS }
+
+      // Multi-Null 3D Camera Rig (Unwrapped continuous yaw, zero snapback)
+      camTarget: { x: 0, y: 52, z: 0 },
+      camYaw: 0.36,
+      camPitch: -0.18,
+      camDist: 460,
+      camFov: 48,
+      camRoll: 0,
+      autoDistOffset: 0,
+      smoothSpeedCalm: 0,
+      smoothLatinPull: 0,
+
+      // Rig_Impulse state
+      lastTurnChunkIdx: -1,
+      impulseAge: 10,
+      impulseRollSign: 1,
+      shotIdx: 0,
+      smoothPhraseU: 0.5,
+
+      // Free Orbit & drag handoff
+      orbitOverride: false,
+      orbitYaw: 0.36,
+      orbitPitch: -0.24,
+      orbitDist: 480,
+      planDist: 920,
+      isDragging: false,
+      dragStarted: false,
+      dragLastX: 0,
+      dragLastY: 0,
+
+      // Subtle pointer parallax
+      mouseX: 0,
+      mouseY: 0,
+      smoothMouseX: 0,
+      smoothMouseY: 0,
+
+      // True 3D Shutter Motion Blur history
+      prevPose: { targetX: 0, targetY: 52, targetZ: 0, yaw: 0.36, pitch: -0.18, dist: 460, fov: 48, roll: 0 },
+      prevQueryS: 0,
+      prevPenPt: { x: 0, y: 52, z: 0 },
+      hasPrevPose: false
+    };
+
+    function effectiveCamMode() {
+      return state.orbitOverride ? 'orbit' : CFG.camMode;
+    }
+
+    /* ---------- 4) CURATED MONOLINE GEOMETRIC GLYPH DICTIONARY (88 x 56) ---------- */
+    const CURATED_GLYPHS = {
+      '光': { w: 88, strokes: [[[44, 6], [44, 25]], [[20, 10], [27, 20]], [[68, 10], [61, 20]], [[6, 25], [82, 25]], [[34, 25], [34, 39], [8, 50]], [[54, 25], [54, 50], [82, 50]]], entry: { strokeIdx: 3, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '在': { w: 88, strokes: [[[8, 14], [80, 14]], [[40, 6], [25, 27], [8, 39]], [[21, 27], [21, 50]], [[34, 33], [76, 33]], [[54, 21], [54, 50]], [[27, 50], [82, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '视': { w: 88, strokes: [[[14, 8], [22, 14]], [[8, 22], [28, 22], [8, 38]], [[19, 28], [19, 50]], [[20, 30], [29, 36]], [[38, 10], [78, 10], [78, 32], [38, 32], [38, 10]], [[50, 20], [50, 38], [32, 50]], [[62, 20], [62, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '线': { w: 88, strokes: [[[21, 6], [8, 23], [25, 23]], [[27, 17], [10, 35], [27, 35]], [[8, 48], [29, 44]], [[38, 20], [80, 16]], [[38, 35], [82, 31]], [[52, 6], [56, 37], [73, 50], [82, 50]], [[77, 37], [46, 50]], [[67, 8], [75, 13]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '尽': { w: 88, strokes: [[[14, 8], [76, 8], [76, 20], [14, 20]], [[14, 8], [14, 34], [6, 48]], [[34, 20], [16, 32]], [[50, 20], [80, 34]], [[36, 36], [54, 41]], [[32, 46], [62, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '头': { w: 88, strokes: [[[20, 10], [32, 18]], [[14, 22], [28, 28]], [[6, 34], [82, 34]], [[46, 6], [44, 34], [10, 50]], [[48, 34], [74, 50], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '转': { w: 88, strokes: [[[8, 14], [38, 14]], [[21, 6], [10, 31], [38, 31]], [[25, 18], [25, 50]], [[8, 42], [38, 38]], [[46, 16], [78, 16]], [[42, 29], [82, 29]], [[61, 6], [50, 39], [75, 39], [63, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '弯': { w: 88, strokes: [[[44, 5], [44, 11]], [[8, 12], [80, 12]], [[36, 12], [36, 24]], [[52, 12], [52, 24]], [[23, 16], [10, 24]], [[65, 16], [78, 24]], [[16, 31], [72, 31], [72, 39], [16, 39], [16, 50], [72, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '穿': { w: 88, strokes: [[[44, 5], [44, 11]], [[10, 18], [10, 11], [78, 11], [78, 18]], [[32, 16], [14, 24]], [[56, 16], [74, 24]], [[14, 29], [76, 29]], [[25, 29], [20, 39], [82, 39]], [[61, 29], [61, 50], [46, 50]], [[48, 39], [14, 50]]], entry: { strokeIdx: 5, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '过': { w: 88, strokes: [[[10, 10], [19, 16]], [[6, 27], [19, 27], [19, 43]], [[6, 46], [21, 44], [48, 50], [82, 50]], [[32, 21], [80, 21]], [[67, 6], [67, 43], [52, 43]], [[40, 29], [50, 37]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '白': { w: 88, strokes: [[[44, 5], [34, 15]], [[12, 15], [12, 50]], [[12, 15], [76, 15], [76, 50]], [[12, 33], [76, 33]], [[12, 50], [76, 50]]], entry: { strokeIdx: 4, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '昼': { w: 88, strokes: [[[14, 7], [76, 7], [76, 18], [14, 18]], [[14, 7], [14, 31], [6, 42]], [[36, 18], [12, 31]], [[52, 18], [80, 31]], [[20, 31], [70, 31], [70, 44], [20, 44], [20, 31]], [[20, 37], [70, 37]], [[8, 50], [82, 50]]], entry: { strokeIdx: 6, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '霓': { w: 88, strokes: [[[12, 8], [76, 8]], [[10, 16], [78, 16]], [[44, 8], [44, 24]], [[14, 28], [74, 28], [74, 38], [14, 38], [14, 28]], [[34, 38], [34, 44], [10, 50]], [[54, 38], [54, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '虹': { w: 88, strokes: [[[8, 16], [34, 16], [34, 30], [8, 30], [8, 16]], [[21, 8], [21, 46]], [[8, 48], [36, 42]], [[32, 36], [38, 46]], [[44, 14], [80, 14]], [[62, 14], [62, 48]], [[42, 48], [82, 48]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '频': { w: 88, strokes: [[[24, 6], [24, 24]], [[24, 15], [38, 15]], [[12, 14], [12, 24]], [[6, 24], [40, 24]], [[24, 24], [24, 40]], [[14, 30], [8, 44]], [[36, 30], [18, 50]], [[46, 10], [82, 10]], [[64, 10], [58, 18]], [[48, 18], [78, 18], [78, 38], [48, 38], [48, 18]], [[58, 38], [44, 50]], [[68, 38], [82, 50]]], entry: { strokeIdx: 3, end: 'start' }, exit: { strokeIdx: 11, end: 'end' } },
+      '率': { w: 88, strokes: [[[44, 5], [44, 11]], [[8, 11], [80, 11]], [[42, 12], [28, 22], [58, 22]], [[56, 18], [28, 32], [62, 32]], [[10, 20], [20, 26]], [[78, 20], [68, 26]], [[6, 40], [82, 40]], [[44, 32], [44, 50]]], entry: { strokeIdx: 6, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '向': { w: 88, strokes: [[[44, 6], [34, 14]], [[10, 14], [10, 50]], [[10, 14], [78, 14], [78, 50]], [[28, 27], [60, 27], [60, 41], [28, 41], [28, 27]]], entry: { strokeIdx: 1, end: 'end' }, exit: { strokeIdx: 2, end: 'end' } },
+      '前': { w: 88, strokes: [[[24, 6], [32, 13]], [[64, 6], [56, 13]], [[6, 15], [82, 15]], [[12, 23], [38, 23], [38, 50], [28, 50]], [[12, 23], [12, 50]], [[12, 35], [38, 35]], [[56, 24], [56, 42]], [[74, 20], [74, 50], [62, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '延': { w: 88, strokes: [[[8, 14], [23, 14], [12, 29], [25, 29], [10, 50]], [[8, 39], [25, 44], [50, 50], [82, 50]], [[76, 8], [40, 14]], [[40, 25], [78, 25]], [[58, 12], [58, 42]], [[44, 23], [44, 42]], [[36, 42], [82, 42]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '伸': { w: 88, strokes: [[[23, 6], [8, 27]], [[17, 19], [17, 50]], [[34, 14], [80, 14], [80, 38], [34, 38], [34, 14]], [[34, 26], [80, 26]], [[57, 6], [57, 50]]], entry: { strokeIdx: 1, end: 'end' }, exit: { strokeIdx: 3, end: 'end' } },
+      '没': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[40, 8], [40, 22], [30, 28]], [[40, 8], [68, 8], [68, 22], [82, 22]], [[34, 30], [72, 30], [32, 50]], [[38, 30], [72, 50], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '有': { w: 88, strokes: [[[6, 16], [82, 16]], [[42, 6], [28, 28], [8, 42]], [[28, 26], [74, 26], [74, 50], [60, 50]], [[28, 26], [28, 50]], [[28, 38], [74, 38]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '终': { w: 88, strokes: [[[21, 6], [8, 23], [25, 23]], [[27, 17], [10, 35], [27, 35]], [[8, 48], [29, 44]], [[52, 6], [36, 22]], [[48, 14], [74, 14], [36, 36]], [[44, 20], [82, 36]], [[50, 39], [66, 44]], [[46, 47], [76, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 7, end: 'end' } },
+      '点': { w: 88, strokes: [[[44, 6], [44, 22]], [[44, 14], [74, 14]], [[16, 22], [72, 22], [72, 38], [16, 38], [16, 22]], [[12, 44], [8, 50]], [[34, 44], [36, 50]], [[56, 44], [58, 50]], [[76, 44], [82, 50]]], entry: { strokeIdx: 3, end: 'end' }, exit: { strokeIdx: 6, end: 'end' } },
+      '声': { w: 88, strokes: [[[8, 12], [80, 12]], [[44, 6], [44, 21]], [[16, 21], [72, 21]], [[14, 29], [76, 29], [76, 41], [14, 41]], [[44, 29], [44, 41]], [[14, 29], [14, 44], [8, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '音': { w: 88, strokes: [[[44, 5], [44, 11]], [[12, 11], [76, 11]], [[25, 13], [31, 23]], [[63, 13], [57, 23]], [[6, 23], [82, 23]], [[16, 31], [72, 31], [72, 50], [16, 50], [16, 31]], [[16, 40], [72, 40]]], entry: { strokeIdx: 4, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '沿': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[44, 8], [32, 24]], [[58, 8], [62, 22], [82, 24]], [[36, 32], [78, 32], [78, 50], [36, 50], [36, 32]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '着': { w: 88, strokes: [[[24, 5], [32, 11]], [[64, 5], [56, 11]], [[12, 12], [76, 12]], [[18, 20], [70, 20]], [[6, 28], [82, 28]], [[44, 12], [44, 28]], [[34, 28], [10, 48]], [[28, 34], [74, 34], [74, 50], [28, 50], [28, 34]], [[28, 42], [74, 42]]], entry: { strokeIdx: 4, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '空': { w: 88, strokes: [[[44, 5], [44, 12]], [[8, 20], [8, 12], [80, 12], [80, 20]], [[31, 18], [12, 29]], [[57, 18], [76, 29]], [[16, 36], [72, 36]], [[44, 36], [44, 50]], [[8, 50], [82, 50]]], entry: { strokeIdx: 6, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '间': { w: 88, strokes: [[[8, 8], [8, 50]], [[21, 8], [29, 14]], [[36, 8], [80, 8], [80, 50]], [[27, 23], [27, 42], [61, 42], [61, 23], [27, 23]], [[27, 32], [61, 32]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 2, end: 'end' } },
+      '游': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[36, 6], [36, 14]], [[24, 16], [48, 16]], [[34, 16], [24, 48]], [[32, 28], [46, 28], [42, 48]], [[56, 8], [52, 20]], [[54, 16], [80, 16]], [[56, 26], [78, 26], [68, 34], [68, 50], [58, 50]], [[50, 38], [82, 38]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 10, end: 'end' } },
+      '走': { w: 88, strokes: [[[14, 14], [74, 14]], [[44, 6], [44, 25]], [[6, 25], [82, 25]], [[44, 25], [44, 46]], [[44, 35], [74, 35]], [[23, 31], [8, 50]], [[19, 39], [52, 50], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '夜': { w: 88, strokes: [[[44, 5], [44, 11]], [[6, 12], [82, 12]], [[27, 16], [8, 35]], [[21, 27], [21, 50]], [[54, 16], [36, 33]], [[50, 23], [76, 23], [40, 50]], [[46, 31], [74, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '风': { w: 88, strokes: [[[12, 8], [12, 38], [6, 50]], [[12, 8], [76, 8], [76, 46], [82, 50]], [[57, 19], [27, 44]], [[29, 21], [59, 44]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 1, end: 'end' } },
+      '漂': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[30, 10], [80, 10]], [[32, 18], [78, 18], [78, 28], [32, 28], [32, 18]], [[48, 10], [48, 28]], [[62, 10], [62, 28]], [[34, 34], [76, 34]], [[28, 41], [82, 41]], [[55, 41], [55, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 8, end: 'end' } },
+      '浮': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[76, 8], [34, 13]], [[36, 18], [42, 24]], [[54, 16], [58, 23]], [[76, 16], [70, 24]], [[36, 28], [76, 28], [58, 36], [58, 50], [48, 50]], [[28, 39], [82, 39]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 8, end: 'end' } },
+      '城': { w: 88, strokes: [[[8, 22], [30, 22]], [[19, 8], [19, 44]], [[8, 46], [32, 38]], [[36, 16], [80, 16]], [[38, 16], [38, 48]], [[38, 28], [56, 28], [52, 48]], [[58, 6], [66, 38], [76, 50], [82, 50]], [[78, 26], [58, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '市': { w: 88, strokes: [[[44, 5], [44, 12]], [[6, 14], [82, 14]], [[16, 26], [72, 26], [72, 46], [60, 46]], [[16, 26], [16, 46]], [[44, 16], [44, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '边': { w: 88, strokes: [[[10, 10], [19, 16]], [[6, 27], [19, 27], [19, 43]], [[6, 46], [21, 44], [48, 50], [82, 50]], [[36, 16], [78, 16], [74, 44], [61, 44]], [[57, 6], [50, 33], [34, 44]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '缘': { w: 88, strokes: [[[21, 6], [8, 23], [25, 23]], [[27, 17], [10, 35], [27, 35]], [[8, 48], [29, 44]], [[42, 10], [72, 10], [66, 22]], [[36, 22], [80, 22]], [[58, 22], [38, 34]], [[54, 28], [62, 50], [50, 50]], [[58, 34], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 7, end: 'end' } },
+      '轨': { w: 88, strokes: [[[8, 14], [38, 14]], [[20, 6], [10, 31], [38, 31]], [[24, 18], [24, 50]], [[8, 42], [38, 38]], [[54, 6], [50, 36], [36, 50]], [[42, 20], [72, 20], [72, 50], [82, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '道': { w: 88, strokes: [[[10, 10], [19, 16]], [[6, 27], [19, 27], [19, 43]], [[6, 46], [21, 44], [48, 50], [82, 50]], [[34, 14], [78, 14]], [[38, 22], [74, 22], [74, 42], [38, 42], [38, 22]], [[38, 32], [74, 32]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '星': { w: 88, strokes: [[[16, 6], [72, 6], [72, 22], [16, 22], [16, 6]], [[16, 14], [72, 14]], [[23, 27], [14, 37]], [[19, 33], [76, 33]], [[16, 41], [74, 41]], [[44, 24], [44, 50]], [[8, 50], [82, 50]]], entry: { strokeIdx: 6, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '辰': { w: 88, strokes: [[[12, 10], [80, 10]], [[14, 10], [14, 38], [6, 50]], [[24, 21], [72, 21]], [[18, 31], [80, 31]], [[32, 31], [32, 50], [50, 44]], [[46, 31], [74, 50], [82, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '折': { w: 88, strokes: [[[8, 19], [34, 19]], [[21, 6], [21, 50], [12, 50]], [[8, 35], [34, 29]], [[78, 8], [44, 14]], [[44, 14], [44, 37], [36, 50]], [[44, 25], [82, 25]], [[65, 25], [65, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '射': { w: 88, strokes: [[[12, 12], [36, 12], [36, 48], [26, 48]], [[12, 12], [12, 38]], [[12, 24], [36, 24]], [[8, 38], [40, 32]], [[44, 22], [82, 22]], [[70, 6], [70, 50], [56, 50]], [[48, 32], [58, 40]]], entry: { strokeIdx: 3, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '镜': { w: 88, strokes: [[[20, 6], [8, 22]], [[14, 16], [32, 16]], [[8, 27], [34, 27]], [[21, 16], [21, 48], [34, 42]], [[40, 14], [80, 14]], [[44, 22], [76, 22], [76, 36], [44, 36], [44, 22]], [[54, 36], [40, 50]], [[66, 36], [66, 50], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 7, end: 'end' } },
+      '脉': { w: 88, strokes: [[[10, 10], [10, 48]], [[10, 10], [32, 10], [32, 48]], [[10, 26], [32, 26]], [[58, 6], [62, 12]], [[42, 18], [62, 18], [62, 50], [50, 50]], [[40, 28], [52, 28], [38, 46]], [[78, 20], [64, 30], [82, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 6, end: 'end' } },
+      '冲': { w: 88, strokes: [[[10, 14], [20, 20]], [[8, 44], [22, 34]], [[34, 16], [80, 16], [80, 36], [34, 36], [34, 16]], [[57, 6], [57, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '呼': { w: 88, strokes: [[[8, 16], [28, 16], [28, 38], [8, 38], [8, 16]], [[74, 8], [38, 14]], [[42, 18], [48, 26]], [[76, 16], [68, 26]], [[34, 30], [82, 30]], [[58, 12], [58, 50], [44, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '吸': { w: 88, strokes: [[[8, 16], [28, 16], [28, 38], [8, 38], [8, 16]], [[46, 12], [42, 36], [30, 50]], [[36, 12], [72, 12], [62, 26], [76, 26], [42, 50]], [[46, 26], [74, 50], [82, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 3, end: 'end' } },
+      '记': { w: 88, strokes: [[[14, 8], [22, 14]], [[8, 22], [24, 22], [24, 48], [34, 42]], [[40, 12], [76, 12], [76, 28], [42, 28], [42, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 2, end: 'end' } },
+      '忆': { w: 88, strokes: [[[10, 22], [8, 36]], [[22, 6], [22, 50]], [[26, 20], [34, 28]], [[38, 14], [76, 14], [52, 46], [52, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'end' }, exit: { strokeIdx: 3, end: 'end' } },
+      '碎': { w: 88, strokes: [[[8, 14], [34, 14]], [[20, 14], [8, 38]], [[16, 28], [34, 28], [34, 46], [16, 46], [16, 28]], [[40, 14], [80, 14]], [[38, 36], [82, 36]], [[60, 16], [60, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '片': { w: 88, strokes: [[[22, 8], [22, 36], [8, 50]], [[46, 6], [46, 20]], [[22, 20], [78, 20]], [[22, 34], [74, 34], [74, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 3, end: 'end' } },
+      '银': { w: 88, strokes: [[[20, 6], [8, 22]], [[14, 16], [32, 16]], [[8, 27], [34, 27]], [[21, 16], [21, 48], [34, 42]], [[42, 10], [76, 10], [76, 28], [42, 28]], [[42, 19], [76, 19]], [[42, 10], [42, 50], [58, 44]], [[58, 28], [76, 50], [82, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 7, end: 'end' } },
+      '河': { w: 88, strokes: [[[10, 10], [18, 15]], [[6, 26], [16, 30]], [[8, 48], [18, 39]], [[28, 12], [82, 12]], [[34, 24], [58, 24], [58, 38], [34, 38], [34, 24]], [[72, 12], [72, 50], [58, 50]]], entry: { strokeIdx: 2, end: 'start' }, exit: { strokeIdx: 3, end: 'end' } },
+      '静': { w: 88, strokes: [[[8, 12], [38, 12]], [[8, 22], [38, 22]], [[23, 6], [23, 22]], [[12, 28], [34, 28], [34, 50]], [[12, 28], [12, 50]], [[46, 14], [78, 14], [78, 34], [46, 34]], [[42, 24], [82, 24]], [[62, 14], [62, 50], [52, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '止': { w: 88, strokes: [[[44, 6], [44, 50]], [[44, 26], [76, 26]], [[20, 20], [20, 50]], [[6, 50], [82, 50]]], entry: { strokeIdx: 3, end: 'start' }, exit: { strokeIdx: 3, end: 'end' } },
+      '跃': { w: 88, strokes: [[[8, 10], [32, 10], [32, 22], [8, 22], [8, 10]], [[20, 22], [20, 44]], [[10, 30], [10, 48]], [[6, 48], [34, 42]], [[40, 26], [82, 26]], [[60, 6], [56, 34], [38, 50]], [[58, 26], [76, 50], [82, 50]]], entry: { strokeIdx: 3, end: 'start' }, exit: { strokeIdx: 6, end: 'end' } },
+      '动': { w: 88, strokes: [[[10, 14], [40, 14]], [[6, 27], [42, 27]], [[23, 27], [10, 46], [42, 42]], [[36, 37], [44, 48]], [[48, 20], [80, 20], [76, 50], [61, 50]], [[63, 8], [59, 35], [46, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 4, end: 'end' } },
+      '序': { w: 88, strokes: [[[46, 5], [46, 11]], [[12, 11], [82, 11]], [[14, 11], [14, 38], [6, 50]], [[28, 20], [72, 20], [52, 30]], [[24, 32], [78, 32], [68, 40]], [[52, 32], [52, 50], [40, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '列': { w: 88, strokes: [[[8, 12], [46, 12]], [[24, 12], [8, 34]], [[18, 24], [44, 24], [12, 50]], [[18, 32], [32, 40]], [[60, 16], [60, 40]], [[78, 8], [78, 50], [64, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 5, end: 'end' } },
+      '无': { w: 88, strokes: [[[12, 10], [76, 10]], [[6, 27], [82, 27]], [[40, 10], [36, 35], [8, 50]], [[50, 27], [50, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 3, end: 'end' } },
+      '限': { w: 88, strokes: [[[8, 10], [28, 10], [20, 24], [28, 36], [16, 36]], [[10, 10], [10, 50]], [[40, 10], [76, 10], [76, 28], [40, 28]], [[40, 19], [76, 19]], [[40, 10], [40, 50], [56, 44]], [[56, 28], [76, 50], [82, 50]]], entry: { strokeIdx: 1, end: 'end' }, exit: { strokeIdx: 5, end: 'end' } },
+      '一': { w: 88, strokes: [[[6, 28], [82, 28]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '回': { w: 88, strokes: [[[10, 8], [78, 8], [78, 50], [10, 50], [10, 8]], [[27, 21], [61, 21], [61, 37], [27, 37], [27, 21]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '田': { w: 88, strokes: [[[12, 10], [76, 10], [76, 48], [12, 48], [12, 10]], [[12, 29], [76, 29]], [[44, 10], [44, 48]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+
+      // --- NEO-Y2K WIDE GEOMETRIC LATIN A-Z (72 x 56) ---
+      'A': { w: 72, strokes: [[[6, 50], [6, 8], [66, 8], [66, 50]], [[6, 29], [66, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'B': { w: 72, strokes: [[[6, 50], [6, 8], [60, 8], [60, 28], [6, 28]], [[60, 28], [66, 28], [66, 50], [6, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      'C': { w: 72, strokes: [[[66, 8], [6, 8], [6, 50], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'D': { w: 72, strokes: [[[6, 50], [6, 8], [58, 8], [66, 16], [66, 42], [58, 50], [6, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'E': { w: 72, strokes: [[[66, 8], [6, 8], [6, 50], [66, 50]], [[6, 29], [56, 29]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'F': { w: 72, strokes: [[[6, 50], [6, 8], [66, 8]], [[6, 29], [54, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'G': { w: 72, strokes: [[[66, 8], [6, 8], [6, 50], [66, 50], [66, 29], [36, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'H': { w: 72, strokes: [[[6, 8], [6, 50]], [[66, 8], [66, 50]], [[6, 29], [66, 29]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 1, end: 'end' } },
+      'I': { w: 28, strokes: [[[14, 8], [14, 25]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'J': { w: 72, strokes: [[[66, 8], [66, 50], [6, 50], [6, 37]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      'K': { w: 72, strokes: [[[6, 8], [6, 50]], [[66, 8], [6, 29], [66, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 1, end: 'end' } },
+      'L': { w: 72, strokes: [[[6, 8], [6, 50], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'M': { w: 72, strokes: [[[6, 50], [6, 8], [36, 8], [36, 35], [36, 8], [66, 8], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'N': { w: 72, strokes: [[[6, 50], [6, 8], [66, 8], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'O': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50], [6, 50], [6, 8]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'P': { w: 72, strokes: [[[6, 50], [6, 8], [66, 8], [66, 29], [6, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'Q': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50], [6, 50], [6, 8]], [[45, 35], [68, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      'R': { w: 72, strokes: [[[6, 50], [6, 8], [66, 8], [66, 29], [6, 29]], [[43, 29], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      'S': { w: 72, strokes: [[[66, 8], [6, 8], [6, 29], [66, 29], [66, 50], [6, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      'T': { w: 72, strokes: [[[4, 8], [68, 8]], [[36, 8], [36, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'U': { w: 72, strokes: [[[6, 8], [6, 50], [66, 50], [66, 8]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'V': { w: 72, strokes: [[[6, 8], [36, 50], [66, 8]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'W': { w: 72, strokes: [[[6, 8], [6, 50], [36, 50], [36, 22], [36, 50], [66, 50], [66, 8]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'X': { w: 72, strokes: [[[6, 8], [66, 50]], [[66, 8], [6, 50]]], entry: { strokeIdx: 1, end: 'end' }, exit: { strokeIdx: 0, end: 'end' } },
+      'Y': { w: 72, strokes: [[[6, 8], [36, 29], [66, 8]], [[36, 29], [36, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      'Z': { w: 72, strokes: [[[6, 8], [66, 8], [6, 50], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+
+      // --- DIGITS 0-9 & PUNCTUATION ---
+      '0': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50], [6, 50], [6, 8]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '1': { w: 50, strokes: [[[6, 16], [26, 8], [26, 50], [46, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '2': { w: 72, strokes: [[[6, 8], [66, 8], [66, 29], [6, 29], [6, 50], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '3': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50], [6, 50]], [[18, 29], [66, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '4': { w: 72, strokes: [[[6, 8], [6, 30], [66, 30]], [[66, 8], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '5': { w: 72, strokes: [[[66, 8], [6, 8], [6, 29], [66, 29], [66, 50], [6, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      '6': { w: 72, strokes: [[[66, 8], [6, 8], [6, 50], [66, 50], [66, 29], [6, 29]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      '7': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '8': { w: 72, strokes: [[[6, 8], [66, 8], [66, 50], [6, 50], [6, 8]], [[6, 29], [66, 29]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '9': { w: 72, strokes: [[[66, 29], [6, 29], [6, 8], [66, 8], [66, 50], [6, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      ':': { w: 24, strokes: [[[12, 18], [12, 21]], [[12, 37], [12, 40]]], entry: { strokeIdx: 1, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '.': { w: 22, strokes: [[[11, 47], [11, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '-': { w: 42, strokes: [[[6, 29], [36, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '/': { w: 38, strokes: [[[30, 8], [8, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 0, end: 'start' } },
+      ' ': { w: 44, strokes: [], entry: null, exit: null },
+      '\u3000': { w: 44, strokes: [], entry: null, exit: null },
+      ',': { w: 24, strokes: [[[14, 42], [14, 46], [9, 51]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '，': { w: 28, strokes: [[[16, 40], [16, 45], [10, 51]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '。': { w: 30, strokes: [[[10, 41], [20, 41], [20, 50], [10, 50], [10, 41]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '、': { w: 28, strokes: [[[10, 41], [18, 49]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '!': { w: 24, strokes: [[[12, 8], [12, 36]], [[12, 46], [12, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 1, end: 'end' } },
+      '！': { w: 28, strokes: [[[14, 8], [14, 36]], [[14, 46], [14, 50]]], entry: { strokeIdx: 0, end: 'end' }, exit: { strokeIdx: 1, end: 'end' } },
+      '?': { w: 46, strokes: [[[8, 12], [38, 12], [38, 28], [23, 28], [23, 38]], [[23, 46], [23, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      '？': { w: 50, strokes: [[[10, 12], [40, 12], [40, 28], [25, 28], [25, 38]], [[25, 46], [25, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 1, end: 'end' } },
+      "'": { w: 22, strokes: [[[12, 8], [10, 18]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '’': { w: 22, strokes: [[[12, 8], [10, 18]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '｜': { w: 32, strokes: [[[16, 8], [16, 50]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '~': { w: 52, strokes: [[[6, 30], [18, 22], [34, 34], [46, 26]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } },
+      '—': { w: 56, strokes: [[[6, 29], [50, 29]]], entry: { strokeIdx: 0, end: 'start' }, exit: { strokeIdx: 0, end: 'end' } }
+    };
+
+    /* ---------- 5) 汉字多 CDN 拉取 + 多字体轮廓/骨架提取引擎 ---------- */
+    const GLYPH_H = 68;
+    const hanziMedianCache = new Map();
+    const hanziStyledCache = new Map();
+    const inFlightHanzi = new Map();
+    const contourCache = new Map();
+    const fallbackContourCache = new Map();
+    const skeletonCache = new Map();
+    const fallbackSkeletonCache = new Map();
+    const scaledCuratedCache = new Map();
+    const loadedFontAttempted = new Set();
+
+    function setBoundedCache(map, max, k, v) {
+      if (map.has(k)) map.delete(k);
+      map.set(k, v);
+      if (map.size > max) {
+        const oldest = map.keys().next().value;
+        map.delete(oldest);
+      }
+    }
+
+    function clearExtractedGlyphCaches() {
+      contourCache.clear();
+      fallbackContourCache.clear();
+      skeletonCache.clear();
+      fallbackSkeletonCache.clear();
+      hanziStyledCache.clear();
+    }
+
+    function isLatinChar(ch) {
+      return /^[\u0021-\u007e\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00b7]$/.test(ch);
+    }
+
+    function isFontCharReady(fontFamily, char, weight) {
+      try {
+        if (document.fonts && typeof document.fonts.check === 'function') {
+          return document.fonts.check(`${weight} 64px "${fontFamily}"`, char);
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function requestFontLoad(fontFamily, text, weight) {
+      if (!document.fonts || typeof document.fonts.load !== 'function' || !text) return;
+      const prefix = `${fontFamily}|${weight}`;
+      let missing = '';
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const k = `${prefix}|${ch}`;
+        if (!loadedFontAttempted.has(k)) {
+          if (loadedFontAttempted.size > 2400) loadedFontAttempted.clear();
+          loadedFontAttempted.add(k);
+          missing += ch;
+        }
+      }
+      if (!missing) return;
+      document.fonts.load(`${weight} 64px "${fontFamily}"`, missing).then((faces) => {
+        if (faces && faces.length > 0) {
+          clearExtractedGlyphCaches();
+          scheduleGentleRebuild();
+        }
+      }, () => {});
+    }
+
+    function getScaledCuratedGlyph(key) {
+      const base = CURATED_GLYPHS[key];
+      if (!base) return null;
+      if (scaledCuratedCache.has(key)) return scaledCuratedCache.get(key);
+      const isLatin = isLatinChar(key);
+      const scale = isLatin ? 0.82 : 1.08;
+      const offsetY = (GLYPH_H - 56 * scale) * (isLatin ? 0.62 : 0.5);
+      const scaled = {
+        w: Math.round(base.w * scale),
+        strokes: base.strokes.map((st) => st.map(([x, y]) => [x * scale, y * scale + offsetY])),
+        entry: base.entry,
+        exit: base.exit
+      };
+      scaledCuratedCache.set(key, scaled);
+      return scaled;
+    }
+
+    function pointLineDist2D(p, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lenSq));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    }
+
+    function douglasPeucker(pts, eps) {
+      if (pts.length <= 2) return pts;
+      let maxD = 0, idx = 0;
+      const end = pts.length - 1;
+      for (let i = 1; i < end; i++) {
+        const d = pointLineDist2D(pts[i], pts[0], pts[end]);
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > eps) {
+        return douglasPeucker(pts.slice(0, idx + 1), eps).slice(0, -1).concat(douglasPeucker(pts.slice(idx), eps));
+      }
+      return [pts[0], pts[end]];
+    }
+
+    function chaikinSmooth2D(pts, closed) {
+      if (!pts || pts.length < 3) return pts;
+      const out = [];
+      const n = pts.length;
+      if (!closed) out.push(pts[0]);
+      const count = closed ? n : n - 1;
+      for (let i = 0; i < count; i++) {
+        const p0 = pts[i];
+        const p1 = pts[(i + 1) % n];
+        out.push([p0[0] * 0.75 + p1[0] * 0.25, p0[1] * 0.75 + p1[1] * 0.25]);
+        out.push([p0[0] * 0.25 + p1[0] * 0.75, p0[1] * 0.25 + p1[1] * 0.75]);
+      }
+      if (!closed) out.push(pts[n - 1]);
+      return out;
+    }
+
+    function resamplePolyline2D(pts, spacing) {
+      if (!pts || pts.length < 2) return { pts: [], len: 0 };
+      const sp = spacing || 1.6;
+      const out = [[pts[0][0], pts[0][1]]];
+      let accum = 0;
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) {
+        let x0 = pts[i - 1][0], y0 = pts[i - 1][1];
+        const x1 = pts[i][0], y1 = pts[i][1];
+        let segLen = Math.hypot(x1 - x0, y1 - y0);
+        if (segLen < 1e-4) continue;
+        while (accum + segLen >= sp) {
+          const t = (sp - accum) / segLen;
+          const nx = x0 + (x1 - x0) * t;
+          const ny = y0 + (y1 - y0) * t;
+          total += Math.hypot(nx - out[out.length - 1][0], ny - out[out.length - 1][1]);
+          out.push([nx, ny]);
+          x0 = nx; y0 = ny;
+          segLen = Math.hypot(x1 - x0, y1 - y0);
+          accum = 0;
+        }
+        accum += segLen;
+      }
+      const last = pts[pts.length - 1];
+      const prev = out[out.length - 1];
+      const tailD = Math.hypot(last[0] - prev[0], last[1] - prev[1]);
+      if (tailD > 0.6) {
+        total += tailD;
+        out.push([last[0], last[1]]);
+      }
+      return { pts: out, len: total };
+    }
+
+    function snapAndSelectEntryExit(strokes, w, extraFlags) {
+      if (!strokes.length) return { w: 44, strokes: [], entry: null, exit: null };
+      let bestExitIdx = 0, bestExitScore = -Infinity;
+      let bestEntryIdx = 0, bestEntryEnd = 'start', bestEntryScore = Infinity;
+      for (let idx = 0; idx < strokes.length; idx++) {
+        const st = strokes[idx];
+        let minSx = Infinity, maxSx = -Infinity;
+        for (let k = 0; k < st.length; k++) {
+          if (st[k][0] < minSx) minSx = st[k][0];
+          if (st[k][0] > maxSx) maxSx = st[k][0];
+        }
+        const p0 = st[0], p1 = st[st.length - 1];
+        const isClosed = Math.hypot(p0[0] - p1[0], p0[1] - p1[1]) < 2.2;
+        const exitScore = isClosed
+          ? maxSx
+          : p1[0] + (p1[0] - p0[0] > 10 && Math.abs(p1[1] - p0[1]) < 14 ? 14 : 0);
+        if (exitScore > bestExitScore) { bestExitScore = exitScore; bestExitIdx = idx; }
+        if (isClosed) {
+          if (minSx < bestEntryScore) { bestEntryScore = minSx; bestEntryIdx = idx; bestEntryEnd = 'start'; }
+        } else {
+          if (p0[0] < bestEntryScore) { bestEntryScore = p0[0]; bestEntryIdx = idx; bestEntryEnd = 'start'; }
+          if (p1[0] < bestEntryScore - 4) { bestEntryScore = p1[0]; bestEntryIdx = idx; bestEntryEnd = 'end'; }
+        }
+      }
+      return Object.assign({
+        w,
+        strokes,
+        entry: { strokeIdx: bestEntryIdx, end: bestEntryEnd },
+        exit: { strokeIdx: bestExitIdx, end: 'end' }
+      }, extraFlags || null);
+    }
+
+    function simplifyAndOrthoSnap(mappedStrokes, eps, minSeg, hardSnap) {
+      const orthoRad = ((hardSnap ? 20 : 22) * Math.PI) / 180;
+      const strokes = [];
+      for (let s = 0; s < mappedStrokes.length; s++) {
+        const mapped = mappedStrokes[s];
+        if (!mapped || mapped.length < 2) continue;
+        const simp = douglasPeucker(mapped, eps);
+        const snapped = [simp[0].slice()];
+        for (let i = 1; i < simp.length; i++) {
+          const prev = snapped[snapped.length - 1];
+          const cur = simp[i].slice();
+          const dx = cur[0] - prev[0], dy = cur[1] - prev[1];
+          const ang = Math.abs(Math.atan2(dy, dx));
+          if (Math.min(ang, Math.abs(Math.PI - ang)) < orthoRad) {
+            cur[1] = hardSnap ? prev[1] : prev[1] + (cur[1] - prev[1]) * 0.2;
+          } else if (Math.abs(ang - Math.PI / 2) < orthoRad) {
+            cur[0] = hardSnap ? prev[0] : prev[0] + (cur[0] - prev[0]) * 0.2;
+          }
+          if (Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > minSeg) snapped.push(cur);
+        }
+        if (snapped.length >= 2) strokes.push(snapped);
+      }
+      return strokes;
+    }
+
+    function buildSquareMediansGlyph(medians) {
+      const mapped = [];
+      for (let i = 0; i < medians.length; i++) {
+        const raw = medians[i];
+        if (!raw || raw.length < 2) continue;
+        mapped.push(raw.map(([x, y]) => [4 + (x / 1024) * 58, 4 + ((900 - y) / 1024) * 58]));
+      }
+      const strokes = simplifyAndOrthoSnap(mapped, 2.3, 1.4, true);
+      if (!strokes.length) return null;
+      return snapAndSelectEntryExit(strokes, 66);
+    }
+
+    function buildNaturalMediansGlyph(medians) {
+      const strokes = [];
+      for (let i = 0; i < medians.length; i++) {
+        const raw = medians[i];
+        if (!raw || raw.length < 2) continue;
+        const mapped = raw.map(([x, y]) => [3 + (x / 1024) * 60, 4 + ((900 - y) / 1024) * 60]);
+        const simp = douglasPeucker(mapped, 1.35);
+        const smoothed = chaikinSmooth2D(simp, false);
+        if (smoothed.length >= 2) strokes.push(smoothed);
+      }
+      if (!strokes.length) return null;
+      return snapAndSelectEntryExit(strokes, 66);
+    }
+
+    function buildGeometricMediansGlyph(medians) {
+      const mapped = [];
+      for (let i = 0; i < medians.length; i++) {
+        const raw = medians[i];
+        if (!raw || raw.length < 2) continue;
+        mapped.push(raw.map(([x, y]) => [6 + (x / 1024) * 76, 6 + ((900 - y) / 1024) * 56]));
+      }
+      const strokes = simplifyAndOrthoSnap(mapped, 3.6, 1.5);
+      if (!strokes.length) return getScaledCuratedGlyph('一');
+      return snapAndSelectEntryExit(strokes, 88);
+    }
+
+    // Shared Offscreen Canvas for Skeleton Thinning & Marching Squares Contour Extraction
+    const offGlyphCanvas = document.createElement('canvas');
+    offGlyphCanvas.width = 160;
+    offGlyphCanvas.height = 160;
+    const offGlyphCtx = offGlyphCanvas.getContext('2d', { willReadFrequently: true });
+
+    const MS_TABLE = {
+      1: [[3, 2]],
+      2: [[2, 1]],
+      3: [[3, 1]],
+      4: [[0, 1]],
+      5: [[3, 0], [2, 1]],
+      6: [[0, 2]],
+      7: [[3, 0]],
+      8: [[0, 3]],
+      9: [[0, 2]],
+      10: [[0, 1], [3, 2]],
+      11: [[0, 1]],
+      12: [[1, 3]],
+      13: [[1, 2]],
+      14: [[2, 3]]
+    };
+
+    function extractContourGlyph(ch, fontFamily, fontWeight, canvasSize, styleTag) {
+      if (!ch || !ch.trim()) return { w: 44, strokes: [], entry: null, exit: null };
+      const ready = isFontCharReady(fontFamily, ch, fontWeight);
+      const cacheKey = `${styleTag}|${fontFamily}|${fontWeight}|${canvasSize}|${ch}`;
+      if (contourCache.has(cacheKey)) {
+        const v = contourCache.get(cacheKey);
+        contourCache.delete(cacheKey);
+        contourCache.set(cacheKey, v);
+        return v;
+      }
+      if (!ready) {
+        requestFontLoad(fontFamily, ch, fontWeight);
+        if (fallbackContourCache.has(cacheKey)) {
+          const fv = fallbackContourCache.get(cacheKey);
+          fallbackContourCache.delete(cacheKey);
+          fallbackContourCache.set(cacheKey, fv);
+          return fv;
+        }
+      }
+
+      const size = canvasSize || 160;
+      if (offGlyphCanvas.width !== size || offGlyphCanvas.height !== size) {
+        offGlyphCanvas.width = size;
+        offGlyphCanvas.height = size;
+      }
+
+      const latin = isLatinChar(ch);
+      const isNarrowPunct = /^[.,!:;'’]$/.test(ch);
+      offGlyphCtx.clearRect(0, 0, size, size);
+      offGlyphCtx.fillStyle = '#000000';
+      offGlyphCtx.textAlign = 'center';
+
+      let glyphW = 66;
+      let mapX, mapY;
+
+      if (latin) {
+        const fontSize = Math.round(size * 0.60);
+        offGlyphCtx.font = `${fontWeight} ${fontSize}px "${fontFamily}", "Space Grotesk", sans-serif`;
+        offGlyphCtx.textBaseline = 'alphabetic';
+        const baseY = Math.round(size * 0.68);
+        offGlyphCtx.fillText(ch, size * 0.5, baseY);
+        const mw = offGlyphCtx.measureText(ch).width || fontSize * 0.52;
+        const scale = 58 / (fontSize * 1.06);
+        glyphW = isNarrowPunct
+          ? clamp(Math.round(mw * scale + 4), 18, 44)
+          : clamp(Math.round(mw * scale + 4), 22, 56);
+        const cx = size * 0.5;
+        mapX = (px) => glyphW * 0.5 + (px - cx) * scale;
+        mapY = (py) => 50 + (py - baseY) * scale;
+      } else {
+        const fontSize = Math.round(size * 0.70);
+        offGlyphCtx.font = `${fontWeight} ${fontSize}px "${fontFamily}", "Noto Sans SC", serif`;
+        offGlyphCtx.textBaseline = 'middle';
+        const cy = size * 0.52;
+        offGlyphCtx.fillText(ch, size * 0.5, cy);
+        const scale = 60 / (fontSize * 1.06);
+        glyphW = 66;
+        const cx = size * 0.5;
+        mapX = (px) => 33 + (px - cx) * scale;
+        mapY = (py) => 34 + (py - cy) * scale;
+      }
+
+      const imgData = offGlyphCtx.getImageData(0, 0, size, size).data;
+      const step = 1;
+      const cols = size;
+      const rows = size;
+      const thresh = latin ? 96 : 108;
+
+      function alphaAt(gx, gy) {
+        return imgData[(gy * size + gx) * 4 + 3];
+      }
+      function interp(v1, v2) {
+        const denom = v2 - v1;
+        if (Math.abs(denom) < 1e-4) return 0.5;
+        return Math.max(0.05, Math.min(0.95, (thresh - v1) / denom));
+      }
+
+      const segments = [];
+      for (let gy = 0; gy < rows - 1; gy++) {
+        for (let gx = 0; gx < cols - 1; gx++) {
+          const tl = alphaAt(gx, gy);
+          const tr = alphaAt(gx + 1, gy);
+          const br = alphaAt(gx + 1, gy + 1);
+          const bl = alphaAt(gx, gy + 1);
+
+          let code = 0;
+          if (tl >= thresh) code |= 8;
+          if (tr >= thresh) code |= 4;
+          if (br >= thresh) code |= 2;
+          if (bl >= thresh) code |= 1;
+
+          const pairs = MS_TABLE[code];
+          if (!pairs) continue;
+
+          for (let pi = 0; pi < pairs.length; pi++) {
+            const e1 = pairs[pi][0], e2 = pairs[pi][1];
+            const p1 = e1 === 0 ? { x: (gx + interp(tl, tr)) * step, y: gy * step }
+                   : e1 === 1 ? { x: (gx + 1) * step, y: (gy + interp(tr, br)) * step }
+                   : e1 === 2 ? { x: (gx + interp(bl, br)) * step, y: (gy + 1) * step }
+                   :            { x: gx * step, y: (gy + interp(tl, bl)) * step };
+            const p2 = e2 === 0 ? { x: (gx + interp(tl, tr)) * step, y: gy * step }
+                   : e2 === 1 ? { x: (gx + 1) * step, y: (gy + interp(tr, br)) * step }
+                   : e2 === 2 ? { x: (gx + interp(bl, br)) * step, y: (gy + 1) * step }
+                   :            { x: gx * step, y: (gy + interp(tl, bl)) * step };
+            segments.push([p1, p2]);
+          }
+        }
+      }
+
+      const keyOf = (p) => ((Math.round(p.x * 5) + 1024) * 8192) + (Math.round(p.y * 5) + 1024);
+      const adj = new Map();
+      for (let si = 0; si < segments.length; si++) {
+        const seg = segments[si];
+        const k1 = keyOf(seg[0]);
+        const k2 = keyOf(seg[1]);
+        if (!adj.has(k1)) adj.set(k1, []);
+        if (!adj.has(k2)) adj.set(k2, []);
+        adj.get(k1).push({ idx: si, pt: seg[1] });
+        adj.get(k2).push({ idx: si, pt: seg[0] });
+      }
+
+      const used = new Uint8Array(segments.length);
+      const rawPolylines = [];
+      for (let i = 0; i < segments.length; i++) {
+        if (used[i]) continue;
+        used[i] = 1;
+        const poly = [segments[i][0], segments[i][1]];
+
+        let curr = segments[i][1];
+        while (true) {
+          const list = adj.get(keyOf(curr));
+          if (!list) break;
+          let nextEdge = null;
+          for (let li = 0; li < list.length; li++) {
+            if (!used[list[li].idx]) { nextEdge = list[li]; break; }
+          }
+          if (!nextEdge) break;
+          used[nextEdge.idx] = 1;
+          poly.push(nextEdge.pt);
+          curr = nextEdge.pt;
+        }
+
+        curr = segments[i][0];
+        while (true) {
+          const list2 = adj.get(keyOf(curr));
+          if (!list2) break;
+          let prevEdge = null;
+          for (let l2 = 0; l2 < list2.length; l2++) {
+            if (!used[list2[l2].idx]) { prevEdge = list2[l2]; break; }
+          }
+          if (!prevEdge) break;
+          used[prevEdge.idx] = 1;
+          poly.unshift(prevEdge.pt);
+          curr = prevEdge.pt;
+        }
+
+        if (poly.length >= 5) rawPolylines.push(poly);
+      }
+
+      const strokes = [];
+      const minPts = latin ? 3 : 4;
+      const minLen = latin ? 2.5 : 6.0;
+      const resampleSp = latin ? 1.35 : 1.55;
+
+      for (let rpi = 0; rpi < rawPolylines.length; rpi++) {
+        const rPoly = rawPolylines[rpi];
+        const isClosed = Math.hypot(
+          rPoly[0].x - rPoly[rPoly.length - 1].x,
+          rPoly[0].y - rPoly[rPoly.length - 1].y
+        ) < 3.5;
+
+        const mapped = rPoly.map((p) => [mapX(p.x), mapY(p.y)]);
+        const smoothed = chaikinSmooth2D(mapped, isClosed);
+        if (isClosed && smoothed.length > 2) {
+          smoothed.push([smoothed[0][0], smoothed[0][1]]);
+        }
+        const resampled = resamplePolyline2D(smoothed, resampleSp);
+        if (resampled.pts.length >= minPts && resampled.len >= minLen) {
+          strokes.push(resampled.pts);
+        }
+      }
+
+      if (!strokes.length) {
+        const fallback = getScaledCuratedGlyph(ch) || getScaledCuratedGlyph(ch.toUpperCase()) || getScaledCuratedGlyph('-');
+        const targetMap = ready ? contourCache : fallbackContourCache;
+        setBoundedCache(targetMap, ready ? 700 : 300, cacheKey, fallback);
+        return fallback;
+      }
+
+      strokes.sort((a, b) => (a[0][1] * 0.7 + a[0][0] * 0.3) - (b[0][1] * 0.7 + b[0][0] * 0.3));
+      const glyph = snapAndSelectEntryExit(strokes, glyphW, { isContour: true });
+      const targetMap = ready ? contourCache : fallbackContourCache;
+      setBoundedCache(targetMap, ready ? 700 : 300, cacheKey, glyph);
+      return glyph;
+    }
+
+    function extractSkeletonGlyph(ch, opts) {
+      if (!ch || !ch.trim()) return { w: 44, strokes: [], entry: null, exit: null };
+      const size = opts.size;
+      const step = opts.step;
+      const fontFamily = opts.fontFamily;
+      const fontWeight = opts.fontWeight;
+      const fontPx = opts.fontPx;
+      const ready = isFontCharReady(fontFamily, ch, fontWeight);
+      const cacheKey = `${opts.tag}|${fontFamily}|${ch}`;
+
+      if (skeletonCache.has(cacheKey)) {
+        const v = skeletonCache.get(cacheKey);
+        skeletonCache.delete(cacheKey);
+        skeletonCache.set(cacheKey, v);
+        return v;
+      }
+      if (!ready) {
+        requestFontLoad(fontFamily, ch, fontWeight);
+        if (fallbackSkeletonCache.has(cacheKey)) {
+          const fv = fallbackSkeletonCache.get(cacheKey);
+          fallbackSkeletonCache.delete(cacheKey);
+          fallbackSkeletonCache.set(cacheKey, fv);
+          return fv;
+        }
+      }
+
+      if (offGlyphCanvas.width !== size || offGlyphCanvas.height !== size) {
+        offGlyphCanvas.width = size;
+        offGlyphCanvas.height = size;
+      }
+
+      const isWide = /[\u2e80-\u9fff\uac00-\ud7af\u3040-\u30ff\uff00-\uffef]/.test(ch);
+      const targetW = opts.square66 ? 66 : (isWide ? 88 : 68);
+      offGlyphCtx.clearRect(0, 0, size, size);
+      offGlyphCtx.fillStyle = '#000000';
+      offGlyphCtx.textAlign = 'center';
+      offGlyphCtx.textBaseline = 'middle';
+      offGlyphCtx.font = `${fontWeight} ${fontPx}px "${fontFamily}", "Noto Sans SC", "Space Grotesk", sans-serif`;
+      offGlyphCtx.fillText(ch, size * 0.5, size * 0.5 + 2);
+
+      const imgData = offGlyphCtx.getImageData(0, 0, size, size).data;
+      const cols = Math.floor(size / step);
+      const rows = Math.floor(size / step);
+      const grid = new Uint8Array(cols * rows);
+      let minX = cols, minY = rows, maxX = -1, maxY = -1;
+
+      for (let gy = 0; gy < rows; gy++) {
+        const py = gy * step;
+        for (let gx = 0; gx < cols; gx++) {
+          const px = gx * step;
+          if (imgData[(py * size + px) * 4 + 3] >= 88) {
+            grid[gy * cols + gx] = 1;
+            if (gx < minX) minX = gx;
+            if (gx > maxX) maxX = gx;
+            if (gy < minY) minY = gy;
+            if (gy > maxY) maxY = gy;
+          }
+        }
+      }
+
+      if (maxX < minX || maxY < minY) {
+        const fb = getScaledCuratedGlyph('-');
+        setBoundedCache(ready ? skeletonCache : fallbackSkeletonCache, 600, cacheKey, fb);
+        return fb;
+      }
+
+      minX = Math.max(1, minX - 1);
+      minY = Math.max(1, minY - 1);
+      maxX = Math.min(cols - 2, maxX + 1);
+      maxY = Math.min(rows - 2, maxY + 1);
+
+      // Zhang-Suen 2-sub-iteration thinning
+      const toDelete = [];
+      const maxIter = step === 1 ? 26 : 20;
+      for (let iter = 0; iter < maxIter; iter++) {
+        let changed = false;
+        for (let sub = 0; sub < 2; sub++) {
+          toDelete.length = 0;
+          for (let y = minY; y <= maxY; y++) {
+            const rowOff = y * cols;
+            for (let x = minX; x <= maxX; x++) {
+              const idx = rowOff + x;
+              if (!grid[idx]) continue;
+              const p2 = grid[idx - cols];
+              const p3 = grid[idx - cols + 1];
+              const p4 = grid[idx + 1];
+              const p5 = grid[idx + cols + 1];
+              const p6 = grid[idx + cols];
+              const p7 = grid[idx + cols - 1];
+              const p8 = grid[idx - 1];
+              const p9 = grid[idx - cols - 1];
+              const b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+              if (b < 2 || b > 6) continue;
+              const a =
+                (!p2 && p3 ? 1 : 0) + (!p3 && p4 ? 1 : 0) +
+                (!p4 && p5 ? 1 : 0) + (!p5 && p6 ? 1 : 0) +
+                (!p6 && p7 ? 1 : 0) + (!p7 && p8 ? 1 : 0) +
+                (!p8 && p9 ? 1 : 0) + (!p9 && p2 ? 1 : 0);
+              if (a !== 1) continue;
+              if (sub === 0) {
+                if (p2 * p4 * p6 !== 0 || p4 * p6 * p8 !== 0) continue;
+              } else {
+                if (p2 * p4 * p8 !== 0 || p2 * p6 * p8 !== 0) continue;
+              }
+              toDelete.push(idx);
+            }
+          }
+          if (toDelete.length) {
+            changed = true;
+            for (let di = 0; di < toDelete.length; di++) grid[toDelete[di]] = 0;
+          }
+        }
+        if (!changed) break;
+      }
+
+      // Prune 1-cell T-junction spurs
+      const spurs = [];
+      for (let sy = minY; sy <= maxY; sy++) {
+        for (let sx = minX; sx <= maxX; sx++) {
+          const sIdx = sy * cols + sx;
+          if (!grid[sIdx]) continue;
+          let nCount = 0, snx = -1, sny = -1;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dy) continue;
+              if (grid[(sy + dy) * cols + (sx + dx)]) {
+                nCount++; snx = sx + dx; sny = sy + dy;
+              }
+            }
+          }
+          if (nCount === 1 && snx >= 1 && snx <= cols - 2 && sny >= 1 && sny <= rows - 2) {
+            let qCount = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                if (!dx && !dy) continue;
+                if (grid[(sny + dy) * cols + (snx + dx)]) qCount++;
+              }
+            }
+            if (qCount >= 3) spurs.push(sIdx);
+          }
+        }
+      }
+      for (let si = 0; si < spurs.length; si++) grid[spurs[si]] = 0;
+
+      // Build planar skeleton adjacency graph
+      const fgNodes = [];
+      const adj = new Map();
+      let edgeCount = 0;
+      const addSkelEdge = (u, v) => {
+        const eid = edgeCount++;
+        adj.get(u).push({ to: v, edgeId: eid });
+        adj.get(v).push({ to: u, edgeId: eid });
+      };
+
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const u = y * cols + x;
+          if (!grid[u]) continue;
+          fgNodes.push(u);
+          adj.set(u, []);
+        }
+      }
+
+      for (let i = 0; i < fgNodes.length; i++) {
+        const u = fgNodes[i];
+        const ux = u % cols, uy = (u - ux) / cols;
+        if (ux + 1 < cols && grid[u + 1]) addSkelEdge(u, u + 1);
+        if (uy + 1 < rows && grid[u + cols]) addSkelEdge(u, u + cols);
+        if (ux + 1 < cols && uy + 1 < rows && grid[u + cols + 1] && !grid[u + 1] && !grid[u + cols]) addSkelEdge(u, u + cols + 1);
+        if (ux - 1 >= 0 && uy + 1 < rows && grid[u + cols - 1] && !grid[u - 1] && !grid[u + cols]) addSkelEdge(u, u + cols - 1);
+      }
+
+      const edgeUsed = new Uint8Array(edgeCount);
+      const rawChains = [];
+      for (let i = 0; i < fgNodes.length; i++) {
+        const zn = fgNodes[i];
+        if (adj.get(zn).length === 0) rawChains.push([zn, zn]);
+      }
+
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < fgNodes.length; i++) {
+          const startNode = fgNodes[i];
+          const startAdj = adj.get(startNode);
+          if (!startAdj.length) continue;
+          if (pass === 0 && startAdj.length === 2) continue;
+          if (pass === 1 && startAdj.length !== 2) continue;
+
+          for (let ei = 0; ei < startAdj.length; ei++) {
+            const firstEdge = startAdj[ei];
+            if (edgeUsed[firstEdge.edgeId]) continue;
+            edgeUsed[firstEdge.edgeId] = 1;
+            let curr = firstEdge.to;
+            const chain = [startNode, curr];
+            while (adj.get(curr).length === 2) {
+              const cAdj = adj.get(curr);
+              let nextEdge = null;
+              for (let ci = 0; ci < cAdj.length; ci++) {
+                if (!edgeUsed[cAdj[ci].edgeId]) { nextEdge = cAdj[ci]; break; }
+              }
+              if (!nextEdge) break;
+              edgeUsed[nextEdge.edgeId] = 1;
+              curr = nextEdge.to;
+              chain.push(curr);
+              if (curr === startNode) break;
+            }
+            rawChains.push(chain);
+          }
+        }
+      }
+
+      const padX = opts.square66 ? 3 : 6;
+      const padYTop = opts.square66 ? 4 : 6;
+      const spanOutH = opts.square66 ? 60 : (GLYPH_H - 12);
+      const boxMinX = isWide ? Math.round(cols * 0.08) : Math.max(Math.round(cols * 0.08), minX - 1);
+      const boxMaxX = isWide ? cols - Math.round(cols * 0.08) - 1 : Math.min(cols - Math.round(cols * 0.08) - 1, maxX + 1);
+      const spanX = Math.max(6, boxMaxX - boxMinX);
+      const boxMinY = Math.round(rows * 0.08);
+      const boxMaxY = rows - Math.round(rows * 0.08) - 1;
+      const spanY = Math.max(6, boxMaxY - boxMinY);
+
+      const mappedStrokes = [];
+      for (let r = 0; r < rawChains.length; r++) {
+        const chIds = rawChains[r];
+        if (chIds.length === 2 && chIds[0] === chIds[1]) {
+          const gx = chIds[0] % cols, gy = (chIds[0] - gx) / cols;
+          const mx = padX + clamp((gx - boxMinX) / spanX, 0, 1) * (targetW - padX * 2);
+          const my = padYTop + clamp((gy - boxMinY) / spanY, 0, 1) * spanOutH;
+          mappedStrokes.push([[mx - 2, my], [mx + 2, my]]);
+          continue;
+        }
+        const pts = [];
+        for (let k = 0; k < chIds.length; k++) {
+          const nid = chIds[k];
+          const gx = nid % cols, gy = (nid - gx) / cols;
+          pts.push([
+            padX + clamp((gx - boxMinX) / spanX, 0, 1) * (targetW - padX * 2),
+            padYTop + clamp((gy - boxMinY) / spanY, 0, 1) * spanOutH
+          ]);
+        }
+        if (pts.length >= 2) mappedStrokes.push(pts);
+      }
+
+      let strokes;
+      if (opts.orthoSnap || opts.hardOrthoSnap) {
+        strokes = simplifyAndOrthoSnap(mappedStrokes, opts.eps, 1.4, !!opts.hardOrthoSnap);
+      } else {
+        strokes = [];
+        for (let s = 0; s < mappedStrokes.length; s++) {
+          const simp = douglasPeucker(mappedStrokes[s], opts.eps);
+          const finalPts = opts.smooth ? chaikinSmooth2D(simp, false) : simp;
+          if (finalPts.length >= 2) strokes.push(finalPts);
+        }
+      }
+
+      if (!strokes.length) {
+        const fallback = getScaledCuratedGlyph('-');
+        setBoundedCache(ready ? skeletonCache : fallbackSkeletonCache, 600, cacheKey, fallback);
+        return fallback;
+      }
+
+      strokes.sort((a, b) => (a[0][1] * 0.65 + a[0][0] * 0.35) - (b[0][1] * 0.65 + b[0][0] * 0.35));
+      const glyphW = isWide
+        ? targetW
+        : clamp(Math.round(((maxX - minX + 4) / spanX) * (targetW - padX * 2)) + padX * 2, 24, 64);
+      const glyph = snapAndSelectEntryExit(strokes, glyphW);
+      setBoundedCache(ready ? skeletonCache : fallbackSkeletonCache, 600, cacheKey, glyph);
+      return glyph;
+    }
+
+    let gentleRebuildTimer = 0;
+    function scheduleGentleRebuild() {
+      if (gentleRebuildTimer) return;
+      gentleRebuildTimer = setTimeout(() => {
+        gentleRebuildTimer = 0;
+        gentleRefreshCurrentWorld();
+      }, 110);
+    }
+
+    function fetchHanziMedians(char) {
+      if (!/[\u4e00-\u9fff]/.test(char)) return Promise.resolve(null);
+      if (CFG.fontStyle === 'geometric' && CURATED_GLYPHS[char]) {
+        return Promise.resolve(getScaledCuratedGlyph(char));
+      }
+      if (hanziMedianCache.has(char)) return Promise.resolve(hanziMedianCache.get(char));
+      if (inFlightHanzi.has(char)) return inFlightHanzi.get(char);
+
+      const encoded = encodeURIComponent(char);
+      const urls = [
+        "https://fastly.jsdelivr.net/npm/hanzi-writer-data@2.0.1/" + encoded + ".json",
+        "https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0.1/" + encoded + ".json",
+        "https://unpkg.com/hanzi-writer-data@2.0.1/" + encoded + ".json"
+      ];
+
+      const task = (async function () {
+        for (let i = 0; i < urls.length; i++) {
+          const url = urls[i];
+          try {
+            const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => { controller.abort(); }, 3200) : null;
+            const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+            if (timer) clearTimeout(timer);
+            if (res && res.ok) {
+              const data = await res.json();
+              if (data && Array.isArray(data.medians)) {
+                setBoundedCache(hanziMedianCache, 900, char, data.medians);
+                hanziStyledCache.delete(`square|${char}`);
+                hanziStyledCache.delete(`natural|${char}`);
+                hanziStyledCache.delete(`geometric|${char}`);
+                scheduleGentleRebuild();
+                return data.medians;
+              }
+            }
+          } catch (_) {
+            // Try next CDN
+          }
+        }
+        setBoundedCache(hanziMedianCache, 900, char, null);
+        return null;
+      })();
+
+      inFlightHanzi.set(char, task);
+      task.then(() => { inFlightHanzi.delete(char); }, () => { inFlightHanzi.delete(char); });
+      return task;
+    }
+
+    let preloadGen = 0;
+    let preloadTimer = 0;
+
+    function cancelHanziPreload() {
+      preloadGen++;
+      if (preloadTimer) {
+        clearTimeout(preloadTimer);
+        preloadTimer = 0;
+      }
+    }
+
+    function scheduleHanziPreload(lines) {
+      cancelHanziPreload();
+      if (!lines || !lines.length) return;
+      if (CFG.fontStyle === 'serif' || CFG.fontStyle === 'sans') return;
+      const gen = preloadGen;
+      const seen = new Set();
+      const queue = [];
+
+      // Collect unique CJK chars in lyric order
+      for (let li = 0; li < lines.length; li++) {
+        const arr = lines[li].chars || Array.from(lines[li].text || '');
+        for (let ci = 0; ci < arr.length; ci++) {
+          const ch = arr[ci];
+          if (!/[\u4e00-\u9fff]/.test(ch)) continue;
+          if (CFG.fontStyle === 'geometric' && CURATED_GLYPHS[ch]) continue;
+          if (hanziMedianCache.has(ch) || seen.has(ch)) continue;
+          seen.add(ch);
+          queue.push(ch);
+        }
+      }
+      if (!queue.length) return;
+
+      let cursor = 0;
+      const batchSize = 4;
+      function pump() {
+        preloadTimer = 0;
+        if (gen !== preloadGen || cursor >= queue.length) return;
+        const tasks = [];
+        for (let b = 0; b < batchSize && cursor < queue.length; b++) {
+          tasks.push(fetchHanziMedians(queue[cursor++]));
+        }
+        Promise.all(tasks).then(() => {
+          if (gen === preloadGen && cursor < queue.length) {
+            preloadTimer = setTimeout(pump, 36);
+          }
+        });
+      }
+      pump();
+    }
+
+    function getStyledHanziFromCache(rawChar, style) {
+      const sk = `${style}|${rawChar}`;
+      if (hanziStyledCache.has(sk)) return hanziStyledCache.get(sk);
+      const medians = hanziMedianCache.get(rawChar);
+      if (!medians) return null;
+      const built = style === 'geometric'
+        ? buildGeometricMediansGlyph(medians)
+        : (style === 'square' ? buildSquareMediansGlyph(medians) : buildNaturalMediansGlyph(medians));
+      if (built) setBoundedCache(hanziStyledCache, 900, sk, built);
+      return built;
+    }
+
+    function getGlyph(rawChar) {
+      if (!rawChar || !rawChar.trim()) return { w: rawChar === '\u3000' ? 44 : 36, strokes: [], entry: null, exit: null };
+      const style = CFG.fontStyle;
+
+      // Latin characters & ASCII symbols: always use crisp Neo-Y2K monoline geometric glyphs
+      // (with Space Grotesk single-line skeleton fallback for unlisted rare symbols like @ # &)
+      if (isLatinChar(rawChar)) {
+        if (CURATED_GLYPHS[rawChar]) return getScaledCuratedGlyph(rawChar);
+        const up = rawChar.toUpperCase();
+        if (CURATED_GLYPHS[up]) return getScaledCuratedGlyph(up);
+        return extractSkeletonGlyph(rawChar, {
+          tag: style === 'geometric' ? 'latin-geo' : 'latin-skel',
+          size: 128,
+          step: 1,
+          fontFamily: 'Space Grotesk',
+          fontWeight: '500',
+          fontPx: 88,
+          square66: false,
+          orthoSnap: style === 'geometric',
+          eps: style === 'geometric' ? 2.4 : 1.4,
+          smooth: style !== 'geometric'
+        });
+      }
+
+      if (style === 'geometric') {
+        if (CURATED_GLYPHS[rawChar]) return getScaledCuratedGlyph(rawChar);
+        if (/[\u4e00-\u9fff]/.test(rawChar)) {
+          if (hanziMedianCache.has(rawChar)) {
+            const g = getStyledHanziFromCache(rawChar, 'geometric');
+            if (g) return g;
+          } else {
+            fetchHanziMedians(rawChar);
+          }
+        }
+        return extractSkeletonGlyph(rawChar, {
+          tag: 'geo',
+          size: 96,
+          step: 2,
+          fontFamily: 'Noto Sans SC',
+          fontWeight: '400',
+          fontPx: 72,
+          square66: false,
+          orthoSnap: true,
+          eps: 2.8,
+          smooth: false
+        });
+      }
+
+      if (style === 'serif') {
+        return extractContourGlyph(rawChar, 'Noto Serif SC', '700', 160, 'serif');
+      }
+
+      if (style === 'sans') {
+        return extractContourGlyph(rawChar, 'Noto Sans SC', '400', 160, 'sans');
+      }
+
+      if (style === 'natural') {
+        if (/[\u4e00-\u9fff]/.test(rawChar)) {
+          if (hanziMedianCache.has(rawChar)) {
+            const g = getStyledHanziFromCache(rawChar, 'natural');
+            if (g) return g;
+          } else {
+            fetchHanziMedians(rawChar);
+          }
+          return extractSkeletonGlyph(rawChar, {
+            tag: 'nat-cjk',
+            size: 128,
+            step: 1,
+            fontFamily: 'Noto Serif SC',
+            fontWeight: '400',
+            fontPx: 94,
+            square66: true,
+            orthoSnap: false,
+            eps: 1.35,
+            smooth: true
+          });
+        }
+        if (/^[，。、！？]$/.test(rawChar) && CURATED_GLYPHS[rawChar]) {
+          return getScaledCuratedGlyph(rawChar);
+        }
+        return extractSkeletonGlyph(rawChar, {
+          tag: 'nat-other',
+          size: 128,
+          step: 1,
+          fontFamily: 'Noto Serif SC',
+          fontWeight: '400',
+          fontPx: 94,
+          square66: true,
+          orthoSnap: false,
+          eps: 1.35,
+          smooth: true
+        });
+      }
+
+      // Default: 'square' (方正几何单线)
+      if (/[\u4e00-\u9fff]/.test(rawChar)) {
+        if (hanziMedianCache.has(rawChar)) {
+          const g = getStyledHanziFromCache(rawChar, 'square');
+          if (g) return g;
+        } else {
+          fetchHanziMedians(rawChar);
+        }
+        return extractSkeletonGlyph(rawChar, {
+          tag: 'sq-cjk',
+          size: 128,
+          step: 1,
+          fontFamily: 'Noto Sans SC',
+          fontWeight: '400',
+          fontPx: 92,
+          square66: true,
+          hardOrthoSnap: true,
+          eps: 2.2,
+          smooth: false
+        });
+      }
+
+      // CJK punctuation / Kana / Hangul in square mode
+      if (/^[，。、！？]$/.test(rawChar) && CURATED_GLYPHS[rawChar]) {
+        return getScaledCuratedGlyph(rawChar);
+      }
+      return extractSkeletonGlyph(rawChar, {
+        tag: 'sq-other',
+        size: 128,
+        step: 1,
+        fontFamily: 'Noto Sans SC',
+        fontWeight: '400',
+        fontPx: 92,
+        square66: true,
+        hardOrthoSnap: true,
+        eps: 2.2,
+        smooth: false
+      });
+    }
+
+    /* ---------- 6) 3D ROUNDED POLYLINE & ARC-LENGTH PARAMETERIZATION ---------- */
+    function buildSampledPolyline3D(rawPts, radius) {
+      if (!rawPts || rawPts.length < 2) return null;
+      const clean = [rawPts[0]];
+      for (let i = 1; i < rawPts.length; i++) {
+        const p = clean[clean.length - 1], c = rawPts[i];
+        if (Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]) > 0.25) clean.push(c);
+      }
+      if (clean.length < 2) return null;
+
+      const sampled = [];
+      const pushPt = (x, y, z) => {
+        if (!sampled.length) sampled.push({ x, y, z, s: 0 });
+        else {
+          const p = sampled[sampled.length - 1];
+          const d = Math.hypot(x - p.x, y - p.y, z - p.z);
+          if (d > 0.05) sampled.push({ x, y, z, s: p.s + d });
+        }
+      };
+
+      pushPt(clean[0][0], clean[0][1], clean[0][2]);
+      const r = Math.max(0, radius);
+      const steps = qCfg().cornerSteps;
+
+      for (let i = 1; i < clean.length - 1; i++) {
+        const p0 = clean[i - 1], p1 = clean[i], p2 = clean[i + 1];
+        const v1x = p0[0] - p1[0], v1y = p0[1] - p1[1], v1z = p0[2] - p1[2];
+        const v2x = p2[0] - p1[0], v2y = p2[1] - p1[1], v2z = p2[2] - p1[2];
+        const len1 = Math.hypot(v1x, v1y, v1z), len2 = Math.hypot(v2x, v2y, v2z);
+        const cr = Math.min(r, len1 * 0.45, len2 * 0.45);
+        if (cr < 0.3) { pushPt(p1[0], p1[1], p1[2]); continue; }
+
+        const ax = p1[0] + (v1x / len1) * cr, ay = p1[1] + (v1y / len1) * cr, az = p1[2] + (v1z / len1) * cr;
+        const bx = p1[0] + (v2x / len2) * cr, by = p1[1] + (v2y / len2) * cr, bz = p1[2] + (v2z / len2) * cr;
+        pushPt(ax, ay, az);
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps, mt = 1 - t;
+          pushPt(
+            mt * mt * ax + 2 * mt * t * p1[0] + t * t * bx,
+            mt * mt * ay + 2 * mt * t * p1[1] + t * t * by,
+            mt * mt * az + 2 * mt * t * p1[2] + t * t * bz
+          );
+        }
+      }
+      const last = clean[clean.length - 1];
+      pushPt(last[0], last[1], last[2]);
+      if (sampled.length < 2) return null;
+      return { pts: sampled, length: sampled[sampled.length - 1].s };
+    }
+
+    function samplePoint3D(poly, dist) {
+      const pts = poly.pts;
+      if (dist <= 0) return pts[0];
+      if (dist >= poly.length) return pts[pts.length - 1];
+      let lo = 0, hi = pts.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].s <= dist) lo = mid; else hi = mid;
+      }
+      const a = pts[lo], b = pts[hi];
+      const t = b.s > a.s ? (dist - a.s) / (b.s - a.s) : 0;
+      return {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t
+      };
+    }
+
+    /* ---------- 7) PHRASE LAYOUT & STREAM / COURTYARD CHUNK BUILDERS ---------- */
+    function isLatinWordChar(ch) {
+      return /[A-Za-z0-9'’.,!?:;\-\/]/.test(ch);
+    }
+
+    function pairGapFor(c1, c2) {
+      const s1 = !c1 || !c1.trim();
+      const s2 = !c2 || !c2.trim();
+      if (!s1 && !s2) {
+        const l1 = isLatinWordChar(c1);
+        const l2 = isLatinWordChar(c2);
+        if (l1 && l2) return 8;
+        if (!l1 && !l2) return 15;
+        return 12;
+      }
+      return 12;
+    }
+
+    function layoutPhrase(text) {
+      const trimmed = String(text || '').trim();
+      const chars = Array.from(trimmed.length ? trimmed : '-');
+      const glyphs = [];
+      let cursor = 0;
+      let latinCount = 0;
+      let nonSpaceCount = 0;
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        if (ch && ch.trim()) {
+          nonSpaceCount++;
+          if (/[A-Za-z0-9]/.test(ch)) latinCount++;
+        }
+        const g = getGlyph(ch);
+        glyphs.push({ char: ch, glyph: g, offset: cursor });
+        cursor += g.w + (i < chars.length - 1 ? pairGapFor(ch, chars[i + 1]) : 0);
+      }
+      let firstIdx = glyphs.findIndex((it) => it.glyph.strokes.length > 0);
+      let lastIdx = -1;
+      for (let i = glyphs.length - 1; i >= 0; i--) {
+        if (glyphs[i].glyph.strokes.length > 0) { lastIdx = i; break; }
+      }
+      if (firstIdx < 0) {
+        const g = getScaledCuratedGlyph('-');
+        glyphs.splice(0, glyphs.length, { char: '-', glyph: g, offset: 0 });
+        cursor = g.w;
+        firstIdx = 0;
+        lastIdx = 0;
+      }
+      const latinRatio = nonSpaceCount > 0 ? (latinCount / nonSpaceCount) : 0;
+      return {
+        text: trimmed,
+        glyphs,
+        width: cursor,
+        firstIdx,
+        lastIdx,
+        latinRatio,
+        isLatinHeavy: latinRatio >= 0.55,
+        charCount: nonSpaceCount || chars.length
+      };
+    }
+
+    function toWorld3D(origin, dir, u, v) {
+      return [
+        origin.x + dir.dx * u,
+        origin.y + (GLYPH_H - v),
+        origin.z + dir.dz * u
+      ];
+    }
+
+    function getOrientedPts3D(gItem, strokeIdx, end, wantAtEnd, origin, dir) {
+      let raw = gItem.glyph.strokes[strokeIdx];
+      if (!raw || !raw.length) return [];
+      const isClosed = raw.length >= 4 &&
+        Math.hypot(raw[0][0] - raw[raw.length - 1][0], raw[0][1] - raw[raw.length - 1][1]) < 2.2;
+      if (isClosed) {
+        let bestIdx = 0;
+        let bestX = raw[0][0];
+        const ringLen = raw.length - 1;
+        for (let i = 1; i < ringLen; i++) {
+          const x = raw[i][0];
+          if (wantAtEnd ? (x > bestX) : (x < bestX)) {
+            bestX = x;
+            bestIdx = i;
+          }
+        }
+        const rotated = raw.slice(bestIdx, ringLen).concat(raw.slice(0, bestIdx));
+        rotated.push(rotated[0]);
+        return rotated.map(([px, py]) => toWorld3D(origin, dir, gItem.offset + px, py));
+      }
+      const pts = raw.map(([px, py]) => toWorld3D(origin, dir, gItem.offset + px, py));
+      const rev = wantAtEnd ? (end === 'start') : (end === 'end');
+      return rev ? pts.reverse() : pts;
+    }
+
+    function buildFusedBridgePolyline3D(exitPts, bridge, entryPts, includeEntry, exitCornerR, entryCornerR) {
+      const exitPoly = buildSampledPolyline3D(exitPts, exitCornerR);
+      const pOut = exitPts[exitPts.length - 1];
+      const pIn = entryPts[0];
+      const railPoly = buildSampledPolyline3D([pOut, ...bridge, pIn], 18);
+      const entryPoly = includeEntry ? buildSampledPolyline3D(entryPts, entryCornerR) : null;
+
+      const parts = [];
+      if (exitPoly) parts.push(exitPoly);
+      if (railPoly) parts.push(railPoly);
+      if (entryPoly) parts.push(entryPoly);
+      if (!parts.length) return null;
+
+      const merged = [];
+      let accLen = 0;
+      for (let p = 0; p < parts.length; p++) {
+        const partPts = parts[p].pts;
+        for (let j = 0; j < partPts.length; j++) {
+          const pt = partPts[j];
+          if (merged.length) {
+            const prev = merged[merged.length - 1];
+            const d = Math.hypot(pt.x - prev.x, pt.y - prev.y, pt.z - prev.z);
+            if (d <= 0.05) continue;
+            accLen += d;
+          }
+          merged.push({ x: pt.x, y: pt.y, z: pt.z, s: accLen });
+        }
+      }
+      if (merged.length < 2) return null;
+      return {
+        fusedPoly: { pts: merged, length: merged[merged.length - 1].s },
+        exitLen: exitPoly ? exitPoly.length : 0,
+        entryLen: entryPoly ? entryPoly.length : 0
+      };
+    }
+
+    // Build a single stream chunk (ZIGZAG or CORRIDOR) from explicit text & nextText
+    function appendStreamChunkInternal(text, nextText, meta) {
+      const lay = layoutPhrase(text);
+      const nextLay = layoutPhrase(nextText);
+
+      const chunkIdx = state.nextChunkIdx++;
+      const dirIdx = state.cursorDirIdx;
+      const dir = DIRS[dirIdx];
+      const origin = { ...state.cursorPos };
+
+      let nextDirIdx = 0;
+      let cornerPt = null;
+      let nextOrigin = null;
+
+      if (CFG.layout === 'corridor') {
+        nextDirIdx = 1; // always -Z
+        const stepX = (chunkIdx % 2 === 0 ? 1 : -1) * 140;
+        const elevLevels = [18, 52, 28, 60];
+        const nextY = elevLevels[(chunkIdx + 1) % elevLevels.length];
+        const midZ = origin.z - (lay.width + state.connectorLen * 0.5);
+        cornerPt = { x: origin.x, y: origin.y + 34, z: midZ };
+        nextOrigin = {
+          x: origin.x + stepX,
+          y: nextY,
+          z: midZ - state.connectorLen * 0.5
+        };
+      } else {
+        // ZIGZAG: strictly alternate +X (0) <-> -Z (1)
+        nextDirIdx = dirIdx === 0 ? 1 : 0;
+        const nextDir = DIRS[nextDirIdx];
+        const turnDist = state.connectorLen * 0.52;
+        const leadInDist = state.connectorLen * 0.48;
+        const cx = origin.x + dir.dx * (lay.width + turnDist);
+        const cz = origin.z + dir.dz * (lay.width + turnDist);
+        cornerPt = { x: cx, y: origin.y + 34, z: cz };
+        nextOrigin = {
+          x: cx + nextDir.dx * leadInDist,
+          y: 18,
+          z: cz + nextDir.dz * leadInDist
+        };
+      }
+
+      const nextDir = DIRS[nextDirIdx];
+      let curS = state.cursorS;
+      const chunkStartS = curS;
+      const hasPrevEntry = !!(state.chunks.length > 0 && state.prevEntryInfo);
+      const lineStartS = hasPrevEntry ? state.prevEntryInfo.startS : chunkStartS;
+      const segments = [];
+      const charRanges = [];
+
+      const glyphCornerR = CFG.fontStyle === 'square' ? 2.0 : state.cornerR;
+
+      // 1. Interior strokes of current phrase
+      for (let gIdx = 0; gIdx < lay.glyphs.length; gIdx++) {
+        const gItem = lay.glyphs[gIdx];
+        const g = gItem.glyph;
+        const isFirst = gIdx === lay.firstIdx;
+        const isLast = gIdx === lay.lastIdx;
+
+        let cStart = (isFirst && hasPrevEntry) ? state.prevEntryInfo.startS : curS;
+        if (gIdx < lay.firstIdx && hasPrevEntry) cStart = state.prevEntryInfo.startS;
+        let cEnd = (isFirst && hasPrevEntry) ? state.prevEntryInfo.fusedEndS : curS;
+
+        const strokeCornerR = g.isContour ? 0 : glyphCornerR;
+        for (let sIdx = 0; sIdx < g.strokes.length; sIdx++) {
+          const isEntry = isFirst && g.entry && g.entry.strokeIdx === sIdx;
+          const isExit = isLast && g.exit && g.exit.strokeIdx === sIdx;
+          if (isEntry && hasPrevEntry) continue;
+          if (isExit) continue;
+
+          const pts3D = g.strokes[sIdx].map(([px, py]) => toWorld3D(origin, dir, gItem.offset + px, py));
+          const poly = buildSampledPolyline3D(pts3D, strokeCornerR);
+          if (!poly) continue;
+          const segEnd = curS + poly.length;
+          segments.push({ poly, startS: curS, endS: segEnd, type: 'glyph', dirIdx, chunkIdx });
+          if (segEnd > cEnd) cEnd = segEnd;
+          curS += poly.length * 0.76;
+        }
+        curS += 14;
+        if (cEnd <= cStart) cEnd = curS;
+        charRanges.push({ startS: cStart, endS: cEnd });
+      }
+
+      const maxGlyphEnd = segments.reduce((m, s) => Math.max(m, s.endS), curS);
+      curS = Math.max(curS, maxGlyphEnd - 16);
+
+      // 2. Zero-Seam Fused Connector
+      const lastG = lay.lastIdx >= 0 ? lay.glyphs[lay.lastIdx] : null;
+      const nextFirstG = nextLay.firstIdx >= 0 ? nextLay.glyphs[nextLay.firstIdx] : null;
+      let turnS = curS + 80;
+      let textEndS = maxGlyphEnd;
+      let bridgeEndS = curS + 160;
+      let nextEntryInfo = null;
+
+      if (lastG && lastG.glyph.exit && nextFirstG && nextFirstG.glyph.entry) {
+        const exitPts = getOrientedPts3D(lastG, lastG.glyph.exit.strokeIdx, lastG.glyph.exit.end, true, origin, dir);
+        const entryPts = getOrientedPts3D(nextFirstG, nextFirstG.glyph.entry.strokeIdx, nextFirstG.glyph.entry.end, false, nextOrigin, nextDir);
+
+        if (exitPts.length && entryPts.length) {
+          const pOut = exitPts[exitPts.length - 1];
+          const pIn = entryPts[0];
+          const bridge = [];
+
+          if (CFG.layout === 'corridor') {
+            bridge.push([origin.x, pOut[1], cornerPt.z]);
+            bridge.push([nextOrigin.x, pOut[1], cornerPt.z]);
+            if (Math.abs(pIn[1] - pOut[1]) >= 2.0) {
+              bridge.push([nextOrigin.x, pIn[1], cornerPt.z]);
+            }
+          } else {
+            bridge.push([cornerPt.x, pOut[1], cornerPt.z]);
+            if (Math.abs(pIn[1] - pOut[1]) >= 2.0) {
+              const sx = cornerPt.x + nextDir.dx * (state.connectorLen * 0.22);
+              const sz = cornerPt.z + nextDir.dz * (state.connectorLen * 0.22);
+              bridge.push([sx, pOut[1], sz], [sx, pIn[1], sz]);
+            }
+          }
+
+          const fusedRes = buildFusedBridgePolyline3D(
+            exitPts,
+            bridge,
+            entryPts,
+            true,
+            lastG.glyph.isContour ? 0 : glyphCornerR,
+            nextFirstG.glyph.isContour ? 0 : glyphCornerR
+          );
+
+          if (fusedRes) {
+            const { fusedPoly, exitLen, entryLen } = fusedRes;
+            const railStartS = curS + exitLen;
+            const railEndS = Math.max(railStartS, curS + fusedPoly.length - entryLen);
+            const fusedEndS = curS + fusedPoly.length;
+            turnS = railStartS + (railEndS - railStartS) * 0.48;
+            textEndS = railStartS;
+            bridgeEndS = railEndS;
+
+            if (lay.lastIdx >= 0 && charRanges[lay.lastIdx]) {
+              charRanges[lay.lastIdx].endS = Math.max(charRanges[lay.lastIdx].endS, railStartS);
+            }
+
+            segments.push({
+              poly: fusedPoly,
+              startS: curS,
+              endS: fusedEndS,
+              type: 'fused',
+              railStartS,
+              railEndS,
+              turnS,
+              dirIdx,
+              nextDirIdx,
+              chunkIdx
+            });
+            state.cornerNodes.push({ x: cornerPt.x, y: pOut[1], z: cornerPt.z, s: turnS });
+            nextEntryInfo = { startS: railEndS, fusedEndS };
+            curS += fusedPoly.length * 0.94;
+          }
+        }
+      }
+
+      // Ensure monotonic charRanges within the line
+      let prevEnd = lineStartS;
+      for (let i = 0; i < charRanges.length; i++) {
+        if (charRanges[i].startS < prevEnd && i > lay.firstIdx) {
+          charRanges[i].startS = prevEnd;
+        }
+        if (charRanges[i].endS < charRanges[i].startS) {
+          charRanges[i].endS = charRanges[i].startS;
+        }
+        prevEnd = charRanges[i].endS;
+      }
+      textEndS = Math.max(textEndS, prevEnd);
+      bridgeEndS = Math.max(bridgeEndS, textEndS + 20);
+
+      // 3. Strictly Monotonic Macro-Spine for Camera Tracking
+      const spinePts = CFG.layout === 'corridor'
+        ? [
+            [origin.x, origin.y + 34, origin.z],
+            [origin.x, origin.y + 34, cornerPt.z],
+            [nextOrigin.x, nextOrigin.y + 34, cornerPt.z],
+            [nextOrigin.x, nextOrigin.y + 34, nextOrigin.z]
+          ]
+        : [
+            [origin.x, origin.y + 34, origin.z],
+            [cornerPt.x, origin.y + 34, cornerPt.z],
+            [nextOrigin.x, nextOrigin.y + 34, nextOrigin.z]
+          ];
+      const spine = buildSampledPolyline3D(spinePts, 36);
+
+      const chunk = {
+        chunkIdx,
+        dirIdx,
+        nextDirIdx,
+        origin,
+        endPos: nextOrigin,
+        endDirIdx: nextDirIdx,
+        text,
+        width: lay.width,
+        latinRatio: lay.latinRatio,
+        isLatinHeavy: lay.isLatinHeavy,
+        charCount: lay.charCount,
+        prevEntrySnapshot: hasPrevEntry ? { ...state.prevEntryInfo } : null,
+        endEntryInfo: nextEntryInfo,
+        startS: chunkStartS,
+        lineStartS,
+        textEndS,
+        bridgeEndS,
+        endS: curS,
+        turnS,
+        spine,
+        segments,
+        charRanges,
+        kind: meta.kind,
+        lineIdx: meta.lineIdx
+      };
+
+      state.chunks.push(chunk);
+      state.cursorPos = nextOrigin;
+      state.cursorDirIdx = nextDirIdx;
+      state.cursorS = curS;
+      state.prevEntryInfo = nextEntryInfo;
+      return chunk;
+    }
+
+    function appendCruiseChunk() {
+      const valid = PRESETS.turn;
+      const pIdx = state.introLinesUsed % valid.length;
+      const nextPIdx = (pIdx + 1) % valid.length;
+      state.introLinesUsed++;
+      return appendStreamChunkInternal(valid[pIdx], valid[nextPIdx], { kind: 'cruise', lineIdx: -1 });
+    }
+
+    function appendLyricChunk(lineIdx) {
+      const lines = S.lines;
+      const text = lines[lineIdx].text;
+      const nextText = (lineIdx + 1 < lines.length)
+        ? lines[lineIdx + 1].text
+        : PRESETS.turn[0];
+      return appendStreamChunkInternal(text, nextText, { kind: 'lyric', lineIdx });
+    }
+
+    // Build Closed 4-Side Architectural Courtyard Loop (+X -> -Z -> -X -> +Z)
+    function buildCourtyardLoop(phrasesArr, lineIndices, isLyricBlock, preserveTurnState) {
+      state.chunks = [];
+      state.cornerNodes = [];
+      if (!preserveTurnState) state.lastTurnChunkIdx = -1;
+      const glyphCornerR = CFG.fontStyle === 'square' ? 2.0 : state.cornerR;
+
+      const layouts = phrasesArr.map(layoutPhrase);
+      const maxSideW = Math.max(...layouts.map((l) => l.width), 340);
+      const sideLen = maxSideW + state.connectorLen;
+      const half = sideLen * 0.5;
+
+      const origins = [
+        { x: -half + state.connectorLen * 0.5, y: 18, z: half },   // +X
+        { x: half, y: 18, z: half - state.connectorLen * 0.5 },    // -Z
+        { x: half - state.connectorLen * 0.5, y: 18, z: -half },   // -X
+        { x: -half, y: 18, z: -half + state.connectorLen * 0.5 }   // +Z
+      ];
+      const corners = [
+        { x: half, z: half },
+        { x: half, z: -half },
+        { x: -half, z: -half },
+        { x: -half, z: half }
+      ];
+
+      let curS = 0;
+      let prevEntryInfo = null;
+
+      for (let i = 0; i < 4; i++) {
+        const lay = layouts[i];
+        const nextLay = layouts[(i + 1) % 4];
+        const dirIdx = i;
+        const nextDirIdx = (i + 1) % 4;
+        const dir = DIRS[dirIdx];
+        const nextDir = DIRS[nextDirIdx];
+        const origin = origins[i];
+        const nextOrigin = origins[nextDirIdx];
+        const corner = corners[i];
+
+        const chunkStartS = curS;
+        const hasPrevEntry = !!(i > 0 && prevEntryInfo);
+        const lineStartS = hasPrevEntry ? prevEntryInfo.startS : chunkStartS;
+        const segments = [];
+        const charRanges = [];
+
+        for (let gIdx = 0; gIdx < lay.glyphs.length; gIdx++) {
+          const gItem = lay.glyphs[gIdx];
+          const g = gItem.glyph;
+          const isFirst = gIdx === lay.firstIdx;
+          const isLast = gIdx === lay.lastIdx;
+
+          let cStart = (isFirst && hasPrevEntry) ? prevEntryInfo.startS : curS;
+          if (gIdx < lay.firstIdx && hasPrevEntry) cStart = prevEntryInfo.startS;
+          let cEnd = (isFirst && hasPrevEntry) ? prevEntryInfo.fusedEndS : curS;
+
+          const strokeCornerR = g.isContour ? 0 : glyphCornerR;
+          for (let sIdx = 0; sIdx < g.strokes.length; sIdx++) {
+            const isEntry = isFirst && g.entry && g.entry.strokeIdx === sIdx;
+            const isExit = isLast && g.exit && g.exit.strokeIdx === sIdx;
+            // In lyric mode, chunk 0 draws its own entry stroke from s=0 so char 0 doesn't straddle totalS wrap
+            if (isEntry && (hasPrevEntry || !isLyricBlock)) continue;
+            if (isExit) continue;
+
+            const pts3D = g.strokes[sIdx].map(([px, py]) => toWorld3D(origin, dir, gItem.offset + px, py));
+            const poly = buildSampledPolyline3D(pts3D, strokeCornerR);
+            if (!poly) continue;
+            const segEnd = curS + poly.length;
+            segments.push({ poly, startS: curS, endS: segEnd, type: 'glyph', dirIdx, chunkIdx: i });
+            if (segEnd > cEnd) cEnd = segEnd;
+            curS += poly.length * 0.76;
+          }
+          curS += 14;
+          if (cEnd <= cStart) cEnd = curS;
+          charRanges.push({ startS: cStart, endS: cEnd });
+        }
+
+        const maxEnd = segments.reduce((m, s) => Math.max(m, s.endS), curS);
+        curS = Math.max(curS, maxEnd - 16);
+
+        const lastG = lay.lastIdx >= 0 ? lay.glyphs[lay.lastIdx] : null;
+        const nextFirstG = nextLay.firstIdx >= 0 ? nextLay.glyphs[nextLay.firstIdx] : null;
+        let turnS = curS + 80;
+        let textEndS = maxEnd;
+        let bridgeEndS = curS + 160;
+        let nextEntryInfo = null;
+
+        if (lastG && lastG.glyph.exit && nextFirstG && nextFirstG.glyph.entry) {
+          const exitPts = getOrientedPts3D(lastG, lastG.glyph.exit.strokeIdx, lastG.glyph.exit.end, true, origin, dir);
+          const entryPts = getOrientedPts3D(nextFirstG, nextFirstG.glyph.entry.strokeIdx, nextFirstG.glyph.entry.end, false, nextOrigin, nextDir);
+
+          if (exitPts.length && entryPts.length) {
+            const pOut = exitPts[exitPts.length - 1];
+            const pIn = entryPts[0];
+            const bridge = [[corner.x, pOut[1], corner.z]];
+            if (Math.abs(pIn[1] - pOut[1]) >= 2.0) {
+              const mx = corner.x + nextDir.dx * 55;
+              const mz = corner.z + nextDir.dz * 55;
+              bridge.push([mx, pOut[1], mz], [mx, pIn[1], mz]);
+            }
+
+            const includeNextEntry = !(isLyricBlock && i === 3);
+            const fusedRes = buildFusedBridgePolyline3D(
+              exitPts,
+              bridge,
+              entryPts,
+              includeNextEntry,
+              lastG.glyph.isContour ? 0 : glyphCornerR,
+              nextFirstG.glyph.isContour ? 0 : glyphCornerR
+            );
+
+            if (fusedRes) {
+              const { fusedPoly, exitLen, entryLen } = fusedRes;
+              const railStartS = curS + exitLen;
+              const railEndS = Math.max(railStartS, curS + fusedPoly.length - entryLen);
+              const fusedEndS = curS + fusedPoly.length;
+              turnS = railStartS + (railEndS - railStartS) * 0.5;
+              textEndS = railStartS;
+              bridgeEndS = railEndS;
+
+              if (lay.lastIdx >= 0 && charRanges[lay.lastIdx]) {
+                charRanges[lay.lastIdx].endS = Math.max(charRanges[lay.lastIdx].endS, railStartS);
+              }
+
+              segments.push({
+                poly: fusedPoly,
+                startS: curS,
+                endS: fusedEndS,
+                type: 'fused',
+                railStartS,
+                railEndS,
+                turnS,
+                dirIdx,
+                nextDirIdx,
+                chunkIdx: i
+              });
+              state.cornerNodes.push({ x: corner.x, y: pOut[1], z: corner.z, s: turnS });
+              nextEntryInfo = { startS: railEndS, fusedEndS };
+              curS += includeNextEntry ? fusedPoly.length * 0.94 : fusedPoly.length;
+            }
+          }
+        }
+
+        let prevEnd = lineStartS;
+        for (let k = 0; k < charRanges.length; k++) {
+          if (charRanges[k].startS < prevEnd && k > lay.firstIdx) charRanges[k].startS = prevEnd;
+          if (charRanges[k].endS < charRanges[k].startS) charRanges[k].endS = charRanges[k].startS;
+          prevEnd = charRanges[k].endS;
+        }
+        textEndS = Math.max(textEndS, prevEnd);
+        bridgeEndS = Math.max(bridgeEndS, textEndS + 20);
+
+        const spine = buildSampledPolyline3D([
+          [origin.x, origin.y + 34, origin.z],
+          [corner.x, origin.y + 34, corner.z],
+          [nextOrigin.x, nextOrigin.y + 34, nextOrigin.z]
+        ], 36);
+
+        state.chunks.push({
+          chunkIdx: i,
+          dirIdx,
+          nextDirIdx,
+          origin,
+          width: lay.width,
+          latinRatio: lay.latinRatio,
+          isLatinHeavy: lay.isLatinHeavy,
+          charCount: lay.charCount,
+          startS: chunkStartS,
+          lineStartS,
+          textEndS,
+          bridgeEndS,
+          endS: curS,
+          turnS,
+          spine,
+          segments,
+          charRanges,
+          kind: isLyricBlock ? 'lyric' : 'cruise',
+          lineIdx: lineIndices ? lineIndices[i] : -1
+        });
+
+        prevEntryInfo = nextEntryInfo;
+      }
+
+      state.courtyardTotalS = Math.max(curS, 800);
+    }
+
+    function buildLyricCourtyardBlock(blockIdx, snapCamera, preserveTurnState) {
+      state.hasPrevPose = false;
+      const lines = S.lines;
+      const n = lines.length;
+      const base = blockIdx * 4;
+      const phrases = [];
+      const lineIndices = [];
+      for (let s = 0; s < 4; s++) {
+        const li = base + s;
+        if (li < n) {
+          phrases.push(lines[li].text);
+          lineIndices.push(li);
+        } else {
+          phrases.push(lines[li % n].text);
+          lineIndices.push(-1);
+        }
+      }
+      state.mode = 'lyric';
+      state.courtyardBlockIdx = blockIdx;
+      state.courtyardWrapped = false;
+      buildCourtyardLoop(phrases, lineIndices, true, preserveTurnState);
+
+      const targetS = computeLyricTargetS(S.t);
+      state.headS = targetS != null ? targetS : 0;
+      if (snapCamera) snapCameraToHead();
+    }
+
+    function buildCruiseWorld(snapCamera) {
+      state.hasPrevPose = false;
+      state.chunks = [];
+      state.cornerNodes = [];
+      state.nextChunkIdx = 0;
+      state.introLinesUsed = 0;
+      state.lyricNextLineIdx = 0;
+      state.prevEntryInfo = null;
+      state.cursorPos = { x: 0, y: 18, z: 0 };
+      state.cursorDirIdx = CFG.layout === 'corridor' ? 1 : 0;
+      state.cursorS = 0;
+      state.lastTurnChunkIdx = -1;
+      state.courtyardBlockIdx = -1;
+      state.courtyardWrapped = false;
+      state.mode = 'cruise';
+      state.headS = 160;
+
+      if (CFG.layout === 'courtyard') {
+        buildCourtyardLoop(PRESETS.turn, null, false);
+      } else {
+        for (let i = 0; i < 6; i++) appendCruiseChunk();
+      }
+      if (snapCamera) snapCameraToHead();
+    }
+
+    function rebuildLyricWindowAt(targetLineIdx, snapCamera) {
+      const lines = S.lines;
+      if (!lines.length) {
+        buildCruiseWorld(snapCamera);
+        return;
+      }
+
+      if (CFG.layout === 'courtyard') {
+        const blockIdx = Math.floor(Math.max(0, targetLineIdx) / 4);
+        buildLyricCourtyardBlock(blockIdx, snapCamera);
+        return;
+      }
+
+      state.hasPrevPose = false;
+      state.chunks = [];
+      state.cornerNodes = [];
+      state.nextChunkIdx = 0;
+      state.prevEntryInfo = null;
+      state.cursorPos = { x: 0, y: 18, z: 0 };
+      state.cursorDirIdx = CFG.layout === 'corridor' ? 1 : 0;
+      state.cursorS = 0;
+      state.lastTurnChunkIdx = -1;
+      state.mode = 'lyric';
+
+      const winStart = Math.max(0, targetLineIdx - 4);
+      const winEnd = Math.min(lines.length - 1, targetLineIdx + 4);
+      for (let li = winStart; li <= winEnd; li++) {
+        appendLyricChunk(li);
+      }
+      state.lyricNextLineIdx = winEnd + 1;
+
+      const targetS = computeLyricTargetS(S.t);
+      if (targetS != null) state.headS = targetS;
+      else if (state.chunks.length) state.headS = state.chunks[0].lineStartS;
+
+      if (snapCamera) snapCameraToHead();
+    }
+
+    function resetWorldForCurrentTime(snapCamera) {
+      const lines = S.lines;
+      if (!lines.length) {
+        buildCruiseWorld(snapCamera);
+        return;
+      }
+      const idx = idxAt(S.t);
+      if (idx < 0) {
+        // Intro period: if first line is > 1.5s away, cruise PRESETS.turn; otherwise lead directly into line 0
+        if (lines[0].t > 1.5 && S.t < lines[0].t - 0.65) {
+          buildCruiseWorld(snapCamera);
+        } else {
+          rebuildLyricWindowAt(0, snapCamera);
+        }
+      } else {
+        rebuildLyricWindowAt(idx, snapCamera);
+      }
+    }
+
+    function gentleRefreshCurrentWorld() {
+      if (!state.chunks.length) return;
+      if (CFG.layout === 'courtyard') {
+        if (state.mode === 'cruise') {
+          const prevHead = state.headS;
+          const prevTotal = Math.max(1, state.courtyardTotalS);
+          const lap = Math.floor(prevHead / prevTotal);
+          const frac = (((prevHead % prevTotal) + prevTotal) % prevTotal) / prevTotal;
+          buildCourtyardLoop(PRESETS.turn, null, false, true);
+          state.headS = lap * state.courtyardTotalS + frac * state.courtyardTotalS;
+        } else {
+          buildLyricCourtyardBlock(Math.max(0, state.courtyardBlockIdx), false, true);
+        }
+        return;
+      }
+
+      if (state.mode === 'cruise') {
+        const firstChunk = state.chunks[0];
+        const count = state.chunks.length;
+        const prevHead = state.headS;
+        const anchorS = firstChunk.startS;
+        const anchorOrigin = { ...firstChunk.origin };
+        const anchorDirIdx = firstChunk.dirIdx;
+        const oldEnd = state.chunks[count - 1].endS;
+        const rel = oldEnd > anchorS ? clamp((prevHead - anchorS) / (oldEnd - anchorS), 0, 1) : 0;
+
+        state.chunks = [];
+        state.cornerNodes = [];
+        state.prevEntryInfo = null;
+        state.cursorPos = anchorOrigin;
+        state.cursorDirIdx = anchorDirIdx;
+        state.cursorS = anchorS;
+        state.nextChunkIdx = firstChunk.chunkIdx;
+        state.introLinesUsed = firstChunk.chunkIdx;
+        for (let i = 0; i < count; i++) appendCruiseChunk();
+        const newEnd = state.chunks[state.chunks.length - 1].endS;
+        state.headS = anchorS + (newEnd - anchorS) * rel;
+        return;
+      }
+
+      // Lyric sliding window gentle refresh
+      const firstLyric = state.chunks.find((c) => c.kind === 'lyric');
+      if (!firstLyric) return;
+      const startLine = firstLyric.lineIdx;
+      const lastLyric = state.chunks[state.chunks.length - 1];
+      const endLine = (lastLyric && lastLyric.kind === 'lyric') ? lastLyric.lineIdx : startLine;
+
+      state.chunks = [];
+      state.cornerNodes = [];
+      state.prevEntryInfo = null;
+      state.cursorPos = { ...firstLyric.origin };
+      state.cursorDirIdx = firstLyric.dirIdx;
+      state.cursorS = firstLyric.startS;
+      state.nextChunkIdx = firstLyric.chunkIdx;
+
+      for (let li = startLine; li <= endLine; li++) {
+        appendLyricChunk(li);
+      }
+      state.lyricNextLineIdx = endLine + 1;
+      const targetS = computeLyricTargetS(S.t);
+      const lastEndS = state.chunks.length ? state.chunks[state.chunks.length - 1].endS : Infinity;
+      if (targetS != null && state.headS <= lastEndS + 60) state.headS = targetS;
+    }
+
+    function findChunkForLine(lineIdx) {
+      for (let i = 0; i < state.chunks.length; i++) {
+        if (state.chunks[i].kind === 'lyric' && state.chunks[i].lineIdx === lineIdx) {
+          return state.chunks[i];
+        }
+      }
+      return null;
+    }
+
+    function computeLyricTargetS(t) {
+      const lines = S.lines;
+      if (!lines.length) return null;
+
+      let idx = idxAt(t);
+      if (idx < 0) {
+        const ch0 = findChunkForLine(0);
+        if (!ch0) return null;
+        // Lead in to line 0
+        return ch0.lineStartS;
+      }
+
+      const line = lines[idx];
+      const nextLine = (idx + 1 < lines.length) ? lines[idx + 1] : null;
+      const ch = findChunkForLine(idx);
+      if (!ch) return null;
+
+      const tStart = line.t;
+      let tEnd = line.dur > 0
+        ? line.t + line.dur
+        : (nextLine
+            ? Math.min(nextLine.t - 0.15, line.t + Math.max(1.6, line.chars.length * 0.32))
+            : line.t + Math.max(2.2, line.chars.length * 0.35));
+      if (nextLine) tEnd = Math.min(tEnd, nextLine.t - 0.04);
+      tEnd = Math.max(tStart + 0.15, tEnd);
+
+      if (t <= tEnd) {
+        if (CFG.syncMode === 'line') {
+          const u = clamp((t - tStart) / (tEnd - tStart), 0, 1);
+          return ch.lineStartS + (ch.textEndS - ch.lineStartS) * u;
+        }
+        // YRC character-by-character tracking
+        const times = line.times;
+        const ranges = ch.charRanges;
+        if (!times || !times.length || !ranges || !ranges.length) {
+          const u = clamp((t - tStart) / (tEnd - tStart), 0, 1);
+          return ch.lineStartS + (ch.textEndS - ch.lineStartS) * u;
+        }
+        if (t < times[0]) {
+          const leadDur = Math.max(0.05, times[0] - tStart);
+          const u = clamp((t - tStart) / leadDur, 0, 1);
+          return ch.lineStartS + (ranges[0].startS - ch.lineStartS) * u;
+        }
+        let k = 0;
+        for (let ci = times.length - 1; ci >= 0; ci--) {
+          if (times[ci] <= t + 0.01) { k = ci; break; }
+        }
+        const ct0 = times[k];
+        const ct1 = (k < times.length - 1) ? Math.max(ct0 + 0.04, times[k + 1]) : Math.max(ct0 + 0.06, tEnd);
+        const u = clamp((t - ct0) / (ct1 - ct0), 0, 1);
+        const cr = ranges[Math.min(k, ranges.length - 1)];
+        return cr.startS + (cr.endS - cr.startS) * u;
+      }
+
+      // Post-line gap: glide through 90° fused corner rail
+      if (nextLine && nextLine.t > tEnd) {
+        const gapTotal = nextLine.t - tEnd;
+        const effGap = Math.min(gapTotal, 2.6);
+        const rawU = clamp((t - tEnd) / Math.max(0.08, effGap), 0, 1);
+        // Smooth ease-in-out across the 90° corner rail
+        const u = rawU * rawU * (3 - 2 * rawU);
+        return ch.textEndS + (ch.bridgeEndS - ch.textEndS) * u;
+      }
+
+      // Outro after last line
+      const outroT = t - tEnd;
+      const u = clamp(outroT / 1.4, 0, 1);
+      const easeU = u * u * (3 - 2 * u);
+      return ch.textEndS + (ch.bridgeEndS - ch.textEndS) * easeU;
+    }
+
+    function resolveTurnState(queryS, isCourtyard) {
+      const chunks = state.chunks;
+      const fallbackDir = CFG.layout === 'corridor' ? 1 : 0;
+      if (!chunks.length) {
+        return { activeDirIdx: fallbackDir, turnChunk: null, rawPhraseU: 0.5, enteredTurnKey: null };
+      }
+
+      if (isCourtyard) {
+        const n = chunks.length;
+        const totalS = Math.max(1, state.courtyardTotalS);
+        const lap = Math.floor(state.headS / totalS);
+        const baseKey = state.mode === 'lyric' ? Math.max(0, state.courtyardBlockIdx) * 4 : lap * 4;
+        const lastCh = chunks[n - 1];
+        const firstCh = chunks[0];
+
+        if (queryS < firstCh.turnS) {
+          if (state.headS >= totalS) {
+            const tailLen = Math.max(0, totalS - lastCh.turnS);
+            const segLen = Math.max(1, tailLen + firstCh.turnS);
+            const prevLapBase = state.mode === 'lyric' ? Math.max(0, state.courtyardBlockIdx) * 4 : (lap - 1) * 4;
+            return {
+              activeDirIdx: firstCh.dirIdx,
+              turnChunk: firstCh,
+              rawPhraseU: clamp((tailLen + queryS) / segLen, 0, 1),
+              enteredTurnKey: prevLapBase + (n - 1)
+            };
+          }
+          const segStartS = firstCh.startS;
+          const segEndS = firstCh.turnS;
+          return {
+            activeDirIdx: firstCh.dirIdx,
+            turnChunk: firstCh,
+            rawPhraseU: clamp((queryS - segStartS) / Math.max(1, segEndS - segStartS), 0, 1),
+            enteredTurnKey: null
+          };
+        }
+
+        if (queryS >= lastCh.turnS) {
+          const tailLen = Math.max(0, totalS - lastCh.turnS);
+          const segLen = Math.max(1, tailLen + firstCh.turnS);
+          return {
+            activeDirIdx: lastCh.nextDirIdx,
+            turnChunk: firstCh,
+            rawPhraseU: clamp((queryS - lastCh.turnS) / segLen, 0, 1),
+            enteredTurnKey: baseKey + (n - 1)
+          };
+        }
+
+        for (let i = 0; i < n - 1; i++) {
+          if (queryS >= chunks[i].turnS && queryS < chunks[i + 1].turnS) {
+            const segStartS = chunks[i].turnS;
+            const segEndS = chunks[i + 1].turnS;
+            return {
+              activeDirIdx: chunks[i + 1].dirIdx,
+              turnChunk: chunks[i + 1],
+              rawPhraseU: clamp((queryS - segStartS) / Math.max(1, segEndS - segStartS), 0, 1),
+              enteredTurnKey: baseKey + i
+            };
+          }
+        }
+      }
+
+      if (queryS < chunks[0].turnS) {
+        const segStartS = chunks[0].startS;
+        const segEndS = chunks[0].turnS;
+        return {
+          activeDirIdx: chunks[0].dirIdx,
+          turnChunk: chunks[0],
+          rawPhraseU: clamp((queryS - segStartS) / Math.max(1, segEndS - segStartS), 0, 1),
+          enteredTurnKey: null
+        };
+      }
+
+      let ti = chunks.length - 1;
+      for (let i = 0; i < chunks.length - 1; i++) {
+        if (queryS >= chunks[i].turnS && queryS < chunks[i + 1].turnS) {
+          ti = i;
+          break;
+        }
+      }
+
+      if (ti + 1 < chunks.length) {
+        const segStartS = chunks[ti].turnS;
+        const segEndS = chunks[ti + 1].turnS;
+        return {
+          activeDirIdx: chunks[ti + 1].dirIdx,
+          turnChunk: chunks[ti + 1],
+          rawPhraseU: clamp((queryS - segStartS) / Math.max(1, segEndS - segStartS), 0, 1),
+          enteredTurnKey: chunks[ti].chunkIdx
+        };
+      }
+
+      const tailCh = chunks[chunks.length - 1];
+      return {
+        activeDirIdx: tailCh.nextDirIdx,
+        turnChunk: tailCh,
+        rawPhraseU: clamp((queryS - tailCh.turnS) / Math.max(1, tailCh.endS - tailCh.turnS), 0, 1),
+        enteredTurnKey: tailCh.chunkIdx
+      };
+    }
+
+    function snapCameraToHead() {
+      state.hasPrevPose = false;
+      const totalS = state.courtyardTotalS;
+      const isCourtyard = CFG.layout === 'courtyard';
+      const queryS = isCourtyard ? (((state.headS % totalS) + totalS) % totalS) : state.headS;
+      const ts = resolveTurnState(queryS, isCourtyard);
+      state.smoothPhraseU = ts.rawPhraseU;
+      if (ts.enteredTurnKey !== null) state.lastTurnChunkIdx = ts.enteredTurnKey;
+      for (let i = 0; i < state.chunks.length; i++) {
+        const ch = state.chunks[i];
+        if (queryS >= ch.startS && queryS <= ch.endS) {
+          const frac = (queryS - ch.startS) / Math.max(1, ch.endS - ch.startS);
+          if (ch.spine) {
+            const pt = samplePoint3D(ch.spine, frac * ch.spine.length);
+            state.camTarget.x = pt.x;
+            state.camTarget.y = pt.y;
+            state.camTarget.z = pt.z;
+          }
+          break;
+        }
+      }
+      if (effectiveCamMode() === 'auto') {
+        state.camYaw = DIRS[ts.activeDirIdx].yaw + 0.36;
+      }
+    }
+
+    /* ---------- 8) 3D PERSPECTIVE CAMERA & ROBUST NEAR-PLANE CLIPPING (zNear = 24) ---------- */
+    function wrapAngle(d) {
+      return Math.atan2(Math.sin(d), Math.cos(d));
+    }
+
+    function buildCameraFromPose(vw, vh, pose) {
+      const yaw = pose.yaw;
+      const pitch = pose.pitch;
+      const dist = pose.dist;
+
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+
+      const fx = -sy * cp;
+      const fy = sp;
+      const fz = -cy * cp;
+
+      const eyeX = pose.targetX - fx * dist;
+      const eyeY = pose.targetY - fy * dist;
+      const eyeZ = pose.targetZ - fz * dist;
+
+      let rx = -fz, ry = 0, rz = fx;
+      const rLen = Math.hypot(rx, rz) || 1;
+      rx /= rLen; rz /= rLen;
+
+      const ux = ry * fz - rz * fy;
+      const uy = rz * fx - rx * fz;
+      const uz = rx * fy - ry * fx;
+
+      const cr = Math.cos(pose.roll), sr = Math.sin(pose.roll);
+      const rrx = rx * cr + ux * sr, rry = ry * cr + uy * sr, rrz = rz * cr + uz * sr;
+      const uux = -rx * sr + ux * cr, uuy = -ry * sr + uy * cr, uuz = -rz * sr + uz * cr;
+
+      const fovRad = (pose.fov * Math.PI) / 180;
+      const focal = (vh * 0.5) / Math.tan(fovRad * 0.5);
+
+      return {
+        eyeX, eyeY, eyeZ,
+        rx: rrx, ry: rry, rz: rrz,
+        ux: uux, uy: uuy, uz: uuz,
+        fx, fy, fz,
+        focal,
+        cx: vw * 0.5,
+        cy: vh * 0.5,
+        near: 24
+      };
+    }
+
+    function buildCamera(vw, vh) {
+      return buildCameraFromPose(vw, vh, {
+        targetX: state.camTarget.x,
+        targetY: state.camTarget.y,
+        targetZ: state.camTarget.z,
+        yaw: state.camYaw,
+        pitch: state.camPitch,
+        dist: state.camDist,
+        fov: state.camFov,
+        roll: state.camRoll
+      });
+    }
+
+    function worldToCam(cam, x, y, z) {
+      const dx = x - cam.eyeX, dy = y - cam.eyeY, dz = z - cam.eyeZ;
+      return {
+        x: dx * cam.rx + dy * cam.ry + dz * cam.rz,
+        y: dx * cam.ux + dy * cam.uy + dz * cam.uz,
+        z: dx * cam.fx + dy * cam.fy + dz * cam.fz
+      };
+    }
+
+    function projectCamPt(cam, c) {
+      const invZ = cam.focal / c.z;
+      return { x: cam.cx + c.x * invZ, y: cam.cy - c.y * invZ, z: c.z, scale: invZ };
+    }
+
+    function projectWorldPt(cam, x, y, z) {
+      const c = worldToCam(cam, x, y, z);
+      if (c.z <= cam.near) return null;
+      return projectCamPt(cam, c);
+    }
+
+    function drawClippedLine3D(ctx, cam, x1, y1, z1, x2, y2, z2) {
+      let a = worldToCam(cam, x1, y1, z1);
+      let b = worldToCam(cam, x2, y2, z2);
+      const near = cam.near;
+      if (a.z <= near && b.z <= near) return;
+      if (a.z <= near) {
+        const t = (near - a.z) / (b.z - a.z);
+        a = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: near };
+      } else if (b.z <= near) {
+        const t = (near - b.z) / (a.z - b.z);
+        b = { x: b.x + (a.x - b.x) * t, y: b.y + (a.y - b.y) * t, z: near };
+      }
+      const pa = projectCamPt(cam, a);
+      const pb = projectCamPt(cam, b);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+
+    function strokePoly3D(ctx, cam, poly, s0, s1, projectToFloor) {
+      if (s1 <= s0 + 0.05) return;
+      const pts = poly.pts;
+      const chain = [samplePoint3D(poly, s0)];
+      let lo = 0, hi = pts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].s <= s0) lo = mid + 1; else hi = mid;
+      }
+      for (let i = lo; i < pts.length && pts[i].s < s1; i++) chain.push(pts[i]);
+      chain.push(samplePoint3D(poly, s1));
+
+      const near = cam.near;
+      ctx.beginPath();
+      let penDown = false;
+      for (let i = 0; i < chain.length - 1; i++) {
+        const pA = chain[i], pB = chain[i + 1];
+        let a = worldToCam(cam, pA.x, projectToFloor ? 0 : pA.y, pA.z);
+        let b = worldToCam(cam, pB.x, projectToFloor ? 0 : pB.y, pB.z);
+        if (a.z <= near && b.z <= near) { penDown = false; continue; }
+        if (a.z <= near) {
+          const t = (near - a.z) / (b.z - a.z);
+          a = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: near };
+          penDown = false;
+        } else if (b.z <= near) {
+          const t = (near - b.z) / (a.z - b.z);
+          b = { x: b.x + (a.x - b.x) * t, y: b.y + (a.y - b.y) * t, z: near };
+        }
+        const pa = projectCamPt(cam, a);
+        const pb = projectCamPt(cam, b);
+        if (!penDown) { ctx.moveTo(pa.x, pa.y); penDown = true; }
+        ctx.lineTo(pb.x, pb.y);
+      }
+      ctx.stroke();
+    }
+
+    /* ---------- 9) AMBIENT AURA, BAKED FILM GRAIN & 3-PLANE DEPTH RENDERING ---------- */
+    const auraCanvas = document.getElementById('aura-canvas');
+    const auraCtx = auraCanvas.getContext('2d');
+    const stageCanvas = document.getElementById('stage-canvas');
+    const stageCtx = stageCanvas.getContext('2d');
+    const filmGrainEl = document.getElementById('film-grain');
+
+    let VW = window.innerWidth || 1280;
+    let VH = window.innerHeight || 720;
+
+    function initFilmGrain() {
+      try {
+        const size = 128;
+        const gcv = document.createElement('canvas');
+        gcv.width = size;
+        gcv.height = size;
+        const gctx = gcv.getContext('2d');
+        const img = gctx.createImageData(size, size);
+        const data = img.data;
+        let seed = 0x5f3759df;
+        for (let i = 0; i < data.length; i += 4) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          const n = ((seed >>> 24) + ((seed >>> 16) & 255)) >> 1;
+          const v = 50 + Math.round((n / 255) * 160);
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+        gctx.putImageData(img, 0, 0);
+        filmGrainEl.style.backgroundImage = 'url(' + gcv.toDataURL('image/png') + ')';
+      } catch (_) {}
+    }
+
+    const blobs = [
+      { x: 0.24, y: 0.36, r: 0.38, sx: 0.00016, sy: 0.00013, ph: 0.2 },
+      { x: 0.74, y: 0.54, r: 0.41, sx: 0.00012, sy: 0.00018, ph: 2.0 },
+      { x: 0.48, y: 0.25, r: 0.33, sx: 0.00019, sy: 0.00012, ph: 3.9 },
+      { x: 0.78, y: 0.24, r: 0.28, sx: 0.00014, sy: 0.00016, ph: 5.3 }
+    ];
+
+    function resizeCanvases() {
+      VW = Math.max(1, window.innerWidth || 1280);
+      VH = Math.max(1, window.innerHeight || 720);
+      // 0.38x low-res soft aura buffer (avoids costly CSS filter: blur on WebView)
+      auraCanvas.width = Math.max(1, Math.floor(VW * 0.38));
+      auraCanvas.height = Math.max(1, Math.floor(VH * 0.38));
+      const dpr = Math.min(window.devicePixelRatio || 1, qCfg().maxDpr);
+      stageCanvas.width = Math.floor(VW * dpr);
+      stageCanvas.height = Math.floor(VH * dpr);
+      stageCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function renderAura(time, pal) {
+      const w = auraCanvas.width, h = auraCanvas.height;
+      auraCtx.fillStyle = pal.bg;
+      auraCtx.fillRect(0, 0, w, h);
+
+      const parX = Math.sin(state.camYaw) * 20 + state.smoothMouseX * 14;
+      const parY = state.camPitch * 24 + state.smoothMouseY * 10;
+      const liveLift = 1 + LIVE.level * 0.14;
+
+      for (let i = 0; i < blobs.length; i++) {
+        const b = blobs[i];
+        const c = pal.blobs[i % pal.blobs.length];
+        const cx = (b.x + Math.sin(time * b.sx + b.ph) * 0.12) * w + parX * (i % 2 === 0 ? 1 : -0.7);
+        const cy = (b.y + Math.cos(time * b.sy + b.ph * 1.1) * 0.10) * h + parY;
+        const rad = Math.max(w, h) * (b.r * 1.48 + Math.sin(time * 0.0002 + b.ph) * 0.045);
+        const a = Math.min(0.62, c.a * liveLift);
+
+        const grad = auraCtx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+        grad.addColorStop(0.00, `rgba(${c.r},${c.g},${c.b},${(a * 0.90).toFixed(3)})`);
+        grad.addColorStop(0.22, `rgba(${c.r},${c.g},${c.b},${(a * 0.70).toFixed(3)})`);
+        grad.addColorStop(0.45, `rgba(${c.r},${c.g},${c.b},${(a * 0.40).toFixed(3)})`);
+        grad.addColorStop(0.68, `rgba(${c.r},${c.g},${c.b},${(a * 0.16).toFixed(3)})`);
+        grad.addColorStop(0.86, `rgba(${c.r},${c.g},${c.b},${(a * 0.04).toFixed(3)})`);
+        grad.addColorStop(1.00, `rgba(${c.r},${c.g},${c.b},0)`);
+        auraCtx.fillStyle = grad;
+        auraCtx.beginPath();
+        auraCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+        auraCtx.fill();
+      }
+    }
+
+    function renderFloorGrid(ctx, cam, pal) {
+      const step = 200;
+      const cx = Math.round(state.camTarget.x / step) * step;
+      const cz = Math.round(state.camTarget.z / step) * step;
+      const radius = qCfg().gridRadius;
+
+      ctx.lineWidth = 0.85;
+      for (let offset = -radius; offset <= radius; offset += step) {
+        const fade = Math.max(0, 1 - Math.abs(offset) / (radius * 1.04));
+        const alpha = 0.068 * fade * fade;
+        if (alpha < 0.006) continue;
+        ctx.strokeStyle = `rgba(${pal.inkRgb}, ${alpha.toFixed(4)})`;
+        drawClippedLine3D(ctx, cam, cx - radius, 0, cz + offset, cx + radius, 0, cz + offset);
+        drawClippedLine3D(ctx, cam, cx + offset, 0, cz - radius, cx + offset, 0, cz + radius);
+      }
+
+      // Subtle axis coordinate ticks
+      ctx.font = '300 9px "JetBrains Mono", monospace';
+      const tickSpan = Math.min(600, Math.floor(radius / 400) * 400);
+      for (let gx = cx - tickSpan; gx <= cx + tickSpan; gx += 400) {
+        for (let gz = cz - tickSpan; gz <= cz + tickSpan; gz += 400) {
+          const p = projectWorldPt(cam, gx, 0, gz);
+          if (!p || p.z > radius * 0.9 || p.z < 120) continue;
+          const fade = Math.max(0, 1 - p.z / (radius * 0.9));
+          ctx.fillStyle = `rgba(${pal.inkRgb}, ${(0.22 * fade).toFixed(3)})`;
+          ctx.fillText(`X${gx >= 0 ? '+' : ''}${gx} Z${gz >= 0 ? '+' : ''}${gz}`, p.x + 5, p.y - 4);
+          ctx.strokeStyle = `rgba(${pal.inkRgb}, ${(0.18 * fade).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(p.x - 3, p.y); ctx.lineTo(p.x + 3, p.y);
+          ctx.moveTo(p.x, p.y - 3); ctx.lineTo(p.x, p.y + 3);
+          ctx.stroke();
+        }
+      }
+    }
+
+    function renderForegroundParallax(ctx, cam, pal, vw, vh) {
+      ctx.lineWidth = 0.75;
+      for (let i = 0; i < state.cornerNodes.length; i++) {
+        const n = state.cornerNodes[i];
+        const pBot = projectWorldPt(cam, n.x, 0, n.z);
+        const pTop = projectWorldPt(cam, n.x, 118, n.z);
+        if (!pBot || !pTop || pBot.z > 1300) continue;
+        const fade = Math.max(0, 1 - pBot.z / 1300);
+        ctx.strokeStyle = `rgba(${pal.inkRgb}, ${(0.095 * fade).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(pBot.x, pBot.y);
+        ctx.lineTo(pTop.x, pTop.y);
+        ctx.stroke();
+      }
+
+      const shiftX = Math.sin(state.camYaw * 2) * 14 + state.smoothMouseX * 10;
+      const shiftY = state.camPitch * 20 + state.smoothMouseY * 8;
+      ctx.strokeStyle = `rgba(${pal.inkRgb}, 0.085)`;
+      ctx.lineWidth = 1;
+      const m = 28;
+      ctx.beginPath();
+      ctx.moveTo(vw - m - 14 + shiftX * 0.4, m + shiftY * 0.4);
+      ctx.lineTo(vw - m + shiftX * 0.4, m + shiftY * 0.4);
+      ctx.moveTo(m - shiftX * 0.4, vh - m - 14 - shiftY * 0.4);
+      ctx.lineTo(m - shiftX * 0.4, vh - m - shiftY * 0.4);
+      ctx.stroke();
+    }
+
+    function drawSegment3D(ctx, cam, seg, tailS, headS, trailLen, pal, isShadow, speedCalm) {
+      const sStart = Math.max(seg.startS, tailS);
+      const sEnd = Math.min(seg.endS, headS);
+      if (sEnd <= sStart + 0.05) return;
+
+      const calm = speedCalm || 0;
+      const midPt = samplePoint3D(seg.poly, (sStart + sEnd) * 0.5 - seg.startS);
+      const midCam = worldToCam(cam, midPt.x, isShadow ? 0 : midPt.y, midPt.z);
+      const depthScale = Math.max(0.45, Math.min(2.05, cam.focal / Math.max(120, midCam.z)));
+      const widthMult = isShadow ? 1.5 : (1.0 + 0.22 * calm);
+      const baseW = state.baseWeight * depthScale * widthMult;
+      const minFog = isShadow ? 0.18 : (0.18 + 0.34 * calm);
+      const distFog = Math.max(minFog, Math.min(1, 1 - (midCam.z - 680) / 1450));
+      const inkAlpha = isShadow ? (0.17 * distFog) : Math.min(1, distFog + (1 - distFog) * 0.45 * calm);
+
+      const fadeZone = trailLen * 0.15;
+      const fadeEndS = tailS + fadeZone;
+
+      if (sEnd > fadeEndS) {
+        const bodyStart = Math.max(sStart, fadeEndS);
+        ctx.lineWidth = baseW;
+        ctx.strokeStyle = isShadow
+          ? `rgba(${pal.shadowRgb}, ${inkAlpha.toFixed(3)})`
+          : `rgba(${pal.inkRgb}, ${inkAlpha.toFixed(3)})`;
+        strokePoly3D(ctx, cam, seg.poly, bodyStart - seg.startS, sEnd - seg.startS, isShadow);
+      }
+
+      if (sStart < fadeEndS) {
+        const fEnd = Math.min(sEnd, fadeEndS);
+        const steps = 6;
+        const stepS = (fEnd - sStart) / steps;
+        for (let k = 0; k < steps; k++) {
+          const a = sStart + k * stepS, b = a + stepS;
+          const t = Math.max(0, Math.min(1, ((a + b) * 0.5 - tailS) / Math.max(1, fadeZone)));
+          const smooth = t * t * (3 - 2 * t);
+          ctx.lineWidth = Math.max(0.45, baseW * (0.4 + 0.6 * smooth));
+          ctx.strokeStyle = isShadow
+            ? `rgba(${pal.shadowRgb}, ${(inkAlpha * smooth).toFixed(3)})`
+            : `rgba(${pal.inkRgb}, ${(inkAlpha * smooth).toFixed(3)})`;
+          strokePoly3D(ctx, cam, seg.poly, a - seg.startS, b - seg.startS, isShadow);
+        }
+      }
+    }
+
+    function drawSegmentBlurLite(ctx, cam, seg, tailS, headS, pal, alphaMult, isShadow, speedCalm) {
+      const sStart = Math.max(seg.startS, tailS);
+      const sEnd = Math.min(seg.endS, headS);
+      if (sEnd <= sStart + 0.05) return;
+
+      const calm = speedCalm || 0;
+      const midPt = samplePoint3D(seg.poly, (sStart + sEnd) * 0.5 - seg.startS);
+      const midCam = worldToCam(cam, midPt.x, isShadow ? 0 : midPt.y, midPt.z);
+      const depthScale = Math.max(0.45, Math.min(2.05, cam.focal / Math.max(120, midCam.z)));
+      const widthMult = isShadow ? 1.5 : (1.0 + 0.22 * calm);
+      const baseW = state.baseWeight * depthScale * widthMult;
+      const minFog = isShadow ? 0.18 : (0.18 + 0.34 * calm);
+      const distFog = Math.max(minFog, Math.min(1, 1 - (midCam.z - 680) / 1450));
+      const a = alphaMult * distFog;
+      if (a < 0.008) return;
+
+      ctx.lineWidth = isShadow ? baseW : baseW * 1.05;
+      ctx.strokeStyle = isShadow
+        ? `rgba(${pal.shadowRgb}, ${a.toFixed(3)})`
+        : `rgba(${pal.inkRgb}, ${a.toFixed(3)})`;
+      strokePoly3D(ctx, cam, seg.poly, sStart - seg.startS, sEnd - seg.startS, isShadow);
+    }
+
+    /* ---------- 10) MAIN 60FPS LOOP ---------- */
+    const hudHeader = document.getElementById('hud-header');
+    const hudTitle = document.getElementById('hud-title');
+    const hudSub = document.getElementById('hud-sub');
+    const axisBadge = document.getElementById('axis-badge');
+    const axisDot = document.getElementById('axis-dot');
+    const axisText = document.getElementById('axis-text');
+    const hudShot = document.getElementById('hud-shot');
+    const hudCoords = document.getElementById('hud-coords');
+    const hudMode = document.getElementById('hud-mode');
+
+    let lastTime = 0;
+
+    function triggerTurnImpulse(turnKey) {
+      if (state.lastTurnChunkIdx === turnKey) return;
+      state.lastTurnChunkIdx = turnKey;
+      state.impulseAge = 0;
+      state.impulseRollSign = (turnKey % 2 === 0) ? 1 : -1;
+      state.shotIdx = (state.shotIdx + 1) % SHOT_NAMES.length;
+    }
+
+    function updateWorldProgress(dt) {
+      const hasLyrics = S.lines.length > 0;
+      const isCourtyard = CFG.layout === 'courtyard';
+
+      if (!hasLyrics) {
+        // Pure cruise mode (1:1 original behavior)
+        if (state.mode !== 'cruise') buildCruiseWorld(true);
+        if (!isCourtyard) {
+          while (state.cursorS < state.headS + 3200) appendCruiseChunk();
+          const pruneS = state.headS - CFG.trailLength - 1800;
+          while (state.chunks.length > 2 && state.chunks[0].endS < pruneS) state.chunks.shift();
+          while (state.cornerNodes.length > 16) state.cornerNodes.shift();
+        }
+        return;
+      }
+
+      const idx = idxAt(S.t);
+      S.idx = idx;
+
+      // Intro before first lyric line
+      if (idx < 0) {
+        if (S.lines[0].t > 1.5 && S.t < S.lines[0].t - 0.65) {
+          if (state.mode !== 'cruise') buildCruiseWorld(true);
+          if (!isCourtyard) {
+            while (state.cursorS < state.headS + 3200) appendCruiseChunk();
+            const pruneS = state.headS - CFG.trailLength - 1800;
+            while (state.chunks.length > 2 && state.chunks[0].endS < pruneS) state.chunks.shift();
+            while (state.cornerNodes.length > 16) state.cornerNodes.shift();
+          }
+          return;
+        }
+        // Seamless transition from cruise intro into line 0 (or direct start at line 0)
+        if (state.mode === 'cruise' && !isCourtyard && state.chunks.length) {
+          let anchorIdx = state.chunks.findIndex((c) => state.headS >= c.startS && state.headS <= c.endS);
+          if (anchorIdx < 0) anchorIdx = 0;
+          const anchor = state.chunks[anchorIdx];
+          if (state.headS < anchor.textEndS) {
+            state.chunks.length = anchorIdx;
+            state.cursorPos = { ...anchor.origin };
+            state.cursorDirIdx = anchor.dirIdx;
+            state.cursorS = anchor.startS;
+            state.nextChunkIdx = anchor.chunkIdx;
+            state.prevEntryInfo = anchor.prevEntrySnapshot ? { ...anchor.prevEntrySnapshot } : null;
+            state.cornerNodes = state.cornerNodes.filter((n) => n.s < anchor.startS);
+            appendStreamChunkInternal(anchor.text, S.lines[0].text, { kind: 'cruise', lineIdx: -1 });
+          } else {
+            state.chunks.length = anchorIdx + 1;
+            state.cursorPos = { ...anchor.endPos };
+            state.cursorDirIdx = anchor.endDirIdx;
+            state.cursorS = anchor.endS;
+            state.nextChunkIdx = anchor.chunkIdx + 1;
+            state.prevEntryInfo = null;
+            state.cornerNodes = state.cornerNodes.filter((n) => n.s <= anchor.endS);
+          }
+          state.mode = 'lyric';
+          state.lyricNextLineIdx = 0;
+          const initEnd = Math.min(S.lines.length, 5);
+          while (state.lyricNextLineIdx < initEnd) {
+            appendLyricChunk(state.lyricNextLineIdx++);
+          }
+        } else if (state.mode !== 'lyric') {
+          rebuildLyricWindowAt(0, true);
+        }
+        return;
+      }
+
+      // Active lyric phase
+      if (isCourtyard) {
+        const blockIdx = Math.floor(idx / 4);
+        if (state.mode !== 'lyric' || state.courtyardBlockIdx !== blockIdx) {
+          const prevBlock = state.courtyardBlockIdx;
+          buildLyricCourtyardBlock(blockIdx, state.mode !== 'lyric');
+          if (prevBlock >= 0 && prevBlock !== blockIdx) {
+            triggerTurnImpulse(blockIdx * 4 - 1);
+            state.smoothPhraseU = 0;
+          }
+        }
+        return;
+      }
+
+      // Zigzag / Corridor sliding window
+      if (state.mode !== 'lyric') {
+        rebuildLyricWindowAt(idx, true);
+      } else {
+        // Check if current line chunk exists in window
+        if (!findChunkForLine(idx)) {
+          rebuildLyricWindowAt(idx, true);
+        } else {
+          // Maintain ~4 chunks ahead of current line
+          const wantEnd = Math.min(S.lines.length, idx + 5);
+          while (state.lyricNextLineIdx < wantEnd) {
+            appendLyricChunk(state.lyricNextLineIdx++);
+          }
+          // If past the final lyric line in outro, stream cruise chunks so pen keeps walking
+          if (idx === S.lines.length - 1 && state.lyricNextLineIdx >= S.lines.length) {
+            while (state.cursorS < state.headS + 3200) appendCruiseChunk();
+          }
+          const activeCh = findChunkForLine(idx);
+          const activeLen = activeCh ? Math.max(0, activeCh.endS - activeCh.lineStartS) : 0;
+          const pruneS = state.headS - Math.max(CFG.trailLength, activeLen * 1.25) - 1800;
+          while (state.chunks.length > 2 && state.chunks[0].endS < pruneS) {
+            const headCh = state.chunks[0];
+            if (headCh.kind === 'lyric' && headCh.lineIdx >= idx - 1) break;
+            state.chunks.shift();
+          }
+          while (state.cornerNodes.length > 16) state.cornerNodes.shift();
+        }
+      }
+    }
+
+    function tick(now) {
+      const js0 = performance.now();
+      try {
+        if (!lastTime) lastTime = now;
+        let dt = (now - lastTime) / 1000;
+        lastTime = now;
+        if (!isFinite(dt) || dt < 0) dt = 0.016;
+        dt = Math.min(0.05, dt);
+
+        beatPulse *= Math.exp(-dt * 8.0);
+        if (!isFinite(beatPulse) || beatPulse < 0.001) beatPulse = 0;
+
+        state.smoothMouseX += (state.mouseX - state.smoothMouseX) * 0.06;
+        state.smoothMouseY += (state.mouseY - state.smoothMouseY) * 0.06;
+
+        const pal = getActivePalette();
+        const isCourtyard = CFG.layout === 'courtyard';
+
+        // 1. Update lyric/cruise chunk window
+        updateWorldProgress(dt);
+
+        const totalS = state.courtyardTotalS;
+        const queryS = isCourtyard ? (((state.headS % totalS) + totalS) % totalS) : state.headS;
+
+        // 2. Sample pen tip & strictly monotonic macro-spine
+        let penPt = { x: 0, y: 52, z: 0 };
+        let spinePt = { x: 0, y: 52, z: 0 };
+        let activeChunk = null;
+        let isOnRail = false;
+        let isTurning = false;
+
+        const ts = resolveTurnState(queryS, isCourtyard);
+        const activeDirIdx = ts.activeDirIdx;
+        const rawPhraseU = ts.rawPhraseU;
+
+        for (let i = 0; i < state.chunks.length; i++) {
+          const ch = state.chunks[i];
+          if (queryS >= ch.startS && queryS <= ch.endS) {
+            activeChunk = ch;
+            const frac = (queryS - ch.startS) / Math.max(1, ch.endS - ch.startS);
+            if (ch.spine) spinePt = samplePoint3D(ch.spine, frac * ch.spine.length);
+          }
+
+          for (let k = 0; k < ch.segments.length; k++) {
+            const seg = ch.segments[k];
+            if (queryS >= seg.startS && queryS <= seg.endS) {
+              penPt = samplePoint3D(seg.poly, queryS - seg.startS);
+              if (seg.type === 'fused' && queryS >= seg.railStartS && queryS <= seg.railEndS) {
+                isOnRail = true;
+                if (Math.abs(queryS - seg.turnS) < 70) {
+                  isTurning = true;
+                }
+              }
+            }
+          }
+        }
+        const camChunk = ts.turnChunk || activeChunk;
+
+        // 3. Monotonically advance / chase headS
+        const targetVelMult = isOnRail ? 2.3 : 0.9;
+        state.smoothVelMult += (targetVelMult - state.smoothVelMult) * Math.min(1, dt * 6.0);
+        if (S.playing) {
+          if (state.mode === 'lyric' && S.lines.length > 0) {
+            const lastIdx = S.lines.length - 1;
+            const lastLine = S.lines[lastIdx];
+            const lastEnd = lastLine.dur > 0
+              ? lastLine.t + lastLine.dur
+              : lastLine.t + Math.max(2.2, lastLine.chars.length * 0.35);
+
+            if (!isCourtyard && S.idx === lastIdx && S.t > lastEnd + 1.45) {
+              // Post-song outro cruise
+              state.headS += 165 * CFG.speed * state.smoothVelMult * dt;
+            } else {
+              const targetS = computeLyricTargetS(S.t);
+              if (targetS != null) {
+                const diff = targetS - state.headS;
+                if (diff > 1400) {
+                  state.headS = targetS;
+                } else if (diff > 0) {
+                  const chaseRate = diff > 320 ? 18 : 12;
+                  const stepS = diff * Math.min(1, dt * chaseRate);
+                  state.headS = Math.max(state.headS, state.headS + stepS);
+                }
+              }
+            }
+          } else {
+            state.headS += 210 * CFG.speed * state.smoothVelMult * dt;
+          }
+        }
+
+        // 4. Multi-Null 3D Camera Rig (Shortest-Arc Unwrapped Yaw + Zero Snapback)
+        state.impulseAge += dt;
+        if (ts.enteredTurnKey !== null && state.lastTurnChunkIdx !== ts.enteredTurnKey) {
+          triggerTurnImpulse(ts.enteredTurnKey);
+          state.smoothPhraseU = rawPhraseU;
+        } else {
+          state.smoothPhraseU += (rawPhraseU - state.smoothPhraseU) * Math.min(1, dt * 6.0);
+        }
+        const phraseU = state.smoothPhraseU;
+
+        const whip = RM ? 0 : CFG.whipIntensity;
+        const impT = Math.min(1, state.impulseAge / 0.85);
+        const impEase = 1 - Math.pow(1 - impT, 4);
+        const impPulse = state.impulseAge < 1.15
+          ? Math.sin(Math.min(1, state.impulseAge / 1.15) * Math.PI) * Math.exp(-state.impulseAge * 2.3)
+          : 0;
+
+        const driftYaw = RM ? 0 : Math.sin(now * 0.00042) * 0.07;
+        const driftPitch = RM ? 0 : Math.cos(now * 0.00033) * 0.03;
+        const microX = RM ? 0 : (Math.sin(now * 0.0031) * 1.2 + Math.cos(now * 0.0052) * 0.8);
+        const microY = RM ? 0 : (Math.cos(now * 0.0026) * 1.0);
+        const shakeX = (CFG.shake && !RM && beatPulse > 0) ? Math.sin(now * 0.065) * 4.0 * beatPulse : 0;
+        const shakeY = (CFG.shake && !RM && beatPulse > 0) ? Math.cos(now * 0.082) * 3.0 * beatPulse : 0;
+
+        // Speed-adaptive damping & Latin pull-back for fast / Latin-heavy lyrics
+        let charRate = 0;
+        if (camChunk) {
+          if (state.mode === 'lyric' && camChunk.kind === 'lyric' && camChunk.lineIdx >= 0 && S.lines[camChunk.lineIdx]) {
+            const ln = S.lines[camChunk.lineIdx];
+            const nextLn = (camChunk.lineIdx + 1 < S.lines.length) ? S.lines[camChunk.lineIdx + 1] : null;
+            let dur = ln.dur > 0
+              ? ln.dur
+              : (nextLn
+                  ? Math.min(nextLn.t - ln.t - 0.15, Math.max(1.6, ln.chars.length * 0.32))
+                  : Math.max(2.2, ln.chars.length * 0.35));
+            if (nextLn) dur = Math.min(dur, nextLn.t - ln.t - 0.04);
+            dur = Math.max(0.25, dur);
+            charRate = (camChunk.charCount || ln.chars.length || 1) / dur;
+          } else {
+            const spanS = Math.max(120, camChunk.textEndS - camChunk.lineStartS);
+            const estDur = spanS / Math.max(80, 210 * CFG.speed * state.smoothVelMult);
+            charRate = (camChunk.charCount || 6) / Math.max(0.4, estDur);
+          }
+        }
+        const baseCalm = clamp((charRate - 7) / 9, 0, 1);
+        const targetCalm = (camChunk && camChunk.isLatinHeavy)
+          ? clamp(baseCalm * 1.25 + (charRate >= 6 ? 0.12 : 0), 0, 1)
+          : baseCalm;
+        state.smoothSpeedCalm += (targetCalm - state.smoothSpeedCalm) * Math.min(1, dt * 4.5);
+        const speedCalm = state.smoothSpeedCalm;
+
+        const widthExtra = camChunk ? clamp((camChunk.width - 360) / 520, 0, 1) * 145 : 0;
+        const latinExtra = camChunk ? (camChunk.latinRatio || 0) * 190 : 0;
+        const targetLatinPull = widthExtra + latinExtra;
+        state.smoothLatinPull += (targetLatinPull - state.smoothLatinPull) * Math.min(1, dt * 3.2);
+
+        const camMode = effectiveCamMode();
+        if (camMode === 'auto') {
+          const baseAxisYaw = DIRS[activeDirIdx].yaw;
+          let targetYaw = baseAxisYaw + 0.36;
+          let targetPitch = -0.18;
+          let targetDist = 450;
+          let targetFov = 48;
+          let shotRoll = 0;
+
+          if (state.shotIdx === 0) {
+            // 0 · HEROIC LOW SWEEP
+            targetYaw = baseAxisYaw + (-0.56 + 0.82 * phraseU);
+            targetPitch = 0.16 - 0.22 * phraseU;
+            targetDist = 315 + 80 * phraseU;
+            if (camChunk && camChunk.latinRatio >= 0.4) targetDist = Math.max(targetDist, 410);
+            targetFov = 57;
+            shotRoll = (-4.0 * Math.PI / 180) * whip;
+          } else if (state.shotIdx === 1) {
+            // 1 · CRASH DOLLY ZOOM
+            targetYaw = baseAxisYaw + (0.58 - 0.80 * phraseU);
+            targetPitch = -0.26 + 0.18 * phraseU;
+            targetDist = (560 - 255 * phraseU) + 60 * speedCalm;
+            targetFov = 38 + (24 - 12 * speedCalm) * phraseU;
+          } else if (state.shotIdx === 2) {
+            // 2 · CRANE DIVE
+            const diveU = phraseU;
+            targetYaw = baseAxisYaw + (0.34 - 0.52 * phraseU);
+            targetPitch = -0.78 + 0.70 * diveU;
+            targetDist = 640 - 305 * diveU;
+            targetFov = 42 + 11 * diveU;
+          } else if (state.shotIdx === 3) {
+            // 3 · TIGHT PEN MACRO
+            targetYaw = baseAxisYaw + (0.48 - 0.32 * phraseU);
+            targetPitch = 0.05;
+            targetDist = 245 + 65 * phraseU;
+            if (camChunk && camChunk.latinRatio >= 0.4) targetDist = Math.max(targetDist, 380);
+            targetFov = 61;
+          } else if (state.shotIdx === 4) {
+            // 4 · DUTCH GLIDE
+            targetYaw = baseAxisYaw + (-0.66 + 0.34 * phraseU);
+            targetPitch = -0.34;
+            targetDist = 410 + 95 * phraseU;
+            targetFov = 50;
+            shotRoll = state.impulseRollSign * ((6.5 - 4.0 * phraseU) * Math.PI / 180) * whip;
+          } else {
+            // 5 · GALLERY PULLBACK
+            targetYaw = baseAxisYaw + (0.50 - 0.40 * phraseU);
+            targetPitch = -0.46;
+            targetDist = 420 + 250 * phraseU;
+            targetFov = 40;
+          }
+
+          targetYaw += driftYaw + state.smoothMouseX * 0.12;
+          const maxYawRel = 0.84 - 0.48 * speedCalm;
+          let yawRel = wrapAngle(targetYaw - baseAxisYaw);
+          yawRel = Math.max(-maxYawRel, Math.min(maxYawRel, yawRel));
+          targetYaw = baseAxisYaw + yawRel;
+
+          targetPitch += driftPitch - state.smoothMouseY * 0.07;
+          const distBuf = (camChunk && camChunk.isLatinHeavy ? 95 : 55) * speedCalm;
+          targetDist = Math.max(240, Math.min(1080, targetDist + state.autoDistOffset + distBuf + state.smoothLatinPull));
+          targetFov += 12 * impPulse * whip + (CFG.shake && !RM ? beatPulse * 1.8 : 0);
+          const rollScale = 1 - 0.62 * speedCalm;
+          const targetRoll = (shotRoll + state.impulseRollSign * (6.5 * Math.PI / 180) * impPulse * whip) * rollScale;
+
+          const smoothRate = Math.min(1, dt * (3.6 + 4.0 * impEase));
+          const curRel = wrapAngle(state.camYaw - baseAxisYaw);
+          let deltaYaw = wrapAngle(targetYaw - state.camYaw);
+          if (Math.cos(wrapAngle(state.camYaw + deltaYaw * 0.5 - baseAxisYaw)) < 0) {
+            deltaYaw = yawRel - curRel;
+          }
+          state.camYaw += deltaYaw * smoothRate;
+
+          // Same-frame front-hemisphere dot product check (camRight · dir > 0), smooth damping only
+          const activeDir = DIRS[activeDirIdx];
+          const frontDot = Math.cos(state.camYaw) * activeDir.dx - Math.sin(state.camYaw) * activeDir.dz;
+          if (frontDot <= 0.14) {
+            const postRel = wrapAngle(state.camYaw - baseAxisYaw);
+            state.camYaw += (yawRel - postRel) * Math.min(1, dt * 10.0);
+          }
+
+          state.camPitch += (targetPitch - state.camPitch) * smoothRate;
+          state.camDist += (targetDist - state.camDist) * smoothRate;
+          state.camFov += (targetFov - state.camFov) * Math.min(1, dt * 6);
+          state.camRoll += (targetRoll - state.camRoll) * Math.min(1, dt * 7);
+        } else if (camMode === 'plan') {
+          const targetYaw = Math.PI * 0.25 + (RM ? 0 : Math.sin(now * 0.00024) * 0.06) + state.smoothMouseX * 0.10;
+          const targetPitch = -0.96 - state.smoothMouseY * 0.05;
+          const r = Math.min(1, dt * 4.5);
+          state.camYaw += wrapAngle(targetYaw - state.camYaw) * r;
+          state.camPitch += (targetPitch - state.camPitch) * r;
+          state.camDist += (state.planDist - state.camDist) * r;
+          state.camFov += (44 - state.camFov) * r;
+          state.camRoll += (0 - state.camRoll) * r;
+        } else {
+          // Free ORBIT
+          const r = Math.min(1, dt * 9);
+          state.camYaw += wrapAngle(state.orbitYaw - state.camYaw) * r;
+          state.camPitch += (state.orbitPitch - state.camPitch) * r;
+          state.camDist += (state.orbitDist - state.camDist) * r;
+          state.camFov += (48 - state.camFov) * r;
+          state.camRoll += (0 - state.camRoll) * r;
+        }
+
+        const focusX = spinePt.x;
+        const focusY = spinePt.y;
+        const focusZ = spinePt.z;
+        const goalX = (camMode === 'plan' && isCourtyard) ? 0 : focusX + microX * whip + shakeX;
+        const goalY = (camMode === 'plan' && isCourtyard) ? 20 : focusY + microY * whip + shakeY;
+        const goalZ = (camMode === 'plan' && isCourtyard) ? 0 : focusZ;
+        const tRate = Math.min(1, dt * 5.0);
+        state.camTarget.x += (goalX - state.camTarget.x) * tRate;
+        state.camTarget.y += (goalY - state.camTarget.y) * tRate;
+        state.camTarget.z += (goalZ - state.camTarget.z) * tRate;
+
+        // 5. Render 3-Plane 3D Scene (with optional True 3D Shutter Motion Blur)
+        renderAura(now, pal);
+        stageCtx.clearRect(0, 0, VW, VH);
+        stageCtx.lineCap = 'round';
+        stageCtx.lineJoin = 'round';
+
+        const currPose = {
+          targetX: state.camTarget.x,
+          targetY: state.camTarget.y,
+          targetZ: state.camTarget.z,
+          yaw: state.camYaw,
+          pitch: state.camPitch,
+          dist: state.camDist,
+          fov: state.camFov,
+          roll: state.camRoll
+        };
+        const cam = buildCameraFromPose(VW, VH, currPose);
+
+        const activeChunkLen = activeChunk ? Math.max(0, activeChunk.endS - activeChunk.lineStartS) : 0;
+        const minReadableTrail = activeChunkLen > 0 ? activeChunkLen * 1.18 : 0;
+        const effTrail = isCourtyard
+          ? Math.min(Math.max(CFG.trailLength, minReadableTrail), totalS * 0.85)
+          : Math.max(CFG.trailLength, minReadableTrail);
+        const rawTail = queryS - effTrail;
+        const allowWrapTail = isCourtyard && (state.mode === 'cruise' || state.courtyardWrapped);
+
+        // True 3D Shutter Motion Blur sub-frame sampling
+        if (!RM && CFG.motionBlur > 0.02 && state.hasPrevPose) {
+          const prev = state.prevPose;
+          let deltaS = queryS - state.prevQueryS;
+          if (isCourtyard && totalS > 0) {
+            if (deltaS < -totalS * 0.5) deltaS += totalS;
+            else if (deltaS > totalS * 0.5) deltaS -= totalS;
+          }
+          const dTX = currPose.targetX - prev.targetX;
+          const dTY = currPose.targetY - prev.targetY;
+          const dTZ = currPose.targetZ - prev.targetZ;
+          const dTarget = Math.hypot(dTX, dTY, dTZ);
+          const dYaw = wrapAngle(currPose.yaw - prev.yaw);
+          const dPitch = currPose.pitch - prev.pitch;
+          const dDist = currPose.dist - prev.dist;
+          const dFov = currPose.fov - prev.fov;
+          const dRoll = currPose.roll - prev.roll;
+          const dPX = penPt.x - state.prevPenPt.x;
+          const dPY = penPt.y - state.prevPenPt.y;
+          const dPZ = penPt.z - state.prevPenPt.z;
+          const dPen = Math.hypot(dPX, dPY, dPZ);
+
+          const isHardJump = dTarget > 480 || Math.abs(deltaS) > 480 || Math.abs(dYaw) > 1.2 || Math.abs(dDist) > 360;
+          if (!isHardJump) {
+            const safeDt = Math.max(0.006, dt);
+            const invDt = 1 / safeDt;
+            const camAngVel = (Math.abs(dYaw) + Math.abs(dPitch) * 1.1 + Math.abs(dRoll) * 0.8) * invDt;
+            const camDollyVel = (Math.abs(dDist) / Math.max(220, currPose.dist) + Math.abs(dFov) / 35) * invDt;
+            const camPanVel = (dTarget / Math.max(220, currPose.dist)) * invDt;
+            const penNormVel = (dPen / Math.max(220, currPose.dist)) * invDt;
+
+            const rawMotion = Math.max(
+              (camAngVel - 0.35) * 0.65,
+              (camDollyVel - 0.25) * 0.9,
+              (camPanVel - 0.55) * 0.55,
+              (penNormVel - 0.75) * 0.48
+            );
+            const blurAmount = clamp(rawMotion * CFG.motionBlur, 0, 1.5);
+
+            if (blurAmount > 0.05) {
+              // Normalize shutter span by 0.85 * frame (at 60Hz ref) and clamp max displacement against lag spikes
+              const shutterSpan = clamp(((0.85 * 0.0167) / safeDt) * CFG.motionBlur, 0, 1.35);
+              const effDYaw = clamp(dYaw * shutterSpan, -0.26, 0.26);
+              const effDPitch = clamp(dPitch * shutterSpan, -0.18, 0.18);
+              const effDDist = clamp(dDist * shutterSpan, -85, 85);
+              const effDFov = clamp(dFov * shutterSpan, -8, 8);
+              const effDRoll = clamp(dRoll * shutterSpan, -0.12, 0.12);
+              const targetScale = dTarget > 0.001 ? Math.min(shutterSpan, 85 / dTarget) : 0;
+              const effDTX = dTX * targetScale;
+              const effDTY = dTY * targetScale;
+              const effDTZ = dTZ * targetScale;
+              const effDeltaS = clamp(deltaS * shutterSpan, -95, 95);
+
+              const startYaw = currPose.yaw - effDYaw;
+              const startPose = {
+                targetX: currPose.targetX - effDTX,
+                targetY: currPose.targetY - effDTY,
+                targetZ: currPose.targetZ - effDTZ,
+                yaw: startYaw,
+                pitch: currPose.pitch - effDPitch,
+                dist: currPose.dist - effDDist,
+                fov: currPose.fov - effDFov,
+                roll: currPose.roll - effDRoll
+              };
+              const startS = queryS - effDeltaS;
+
+              const samples = qCfg().blurSamples;
+              const blurStrength = Math.min(1, blurAmount / 1.05);
+              const highShadowEcho = effectiveQuality() === 'high' && (camAngVel > 1.2 || blurAmount > 0.65);
+
+              for (let si = 0; si < samples; si++) {
+                const u = samples === 1 ? 0.5 : (0.12 + (0.88 - 0.12) * (si / (samples - 1)));
+                const subPose = {
+                  targetX: startPose.targetX + effDTX * u,
+                  targetY: startPose.targetY + effDTY * u,
+                  targetZ: startPose.targetZ + effDTZ * u,
+                  yaw: startYaw + wrapAngle(currPose.yaw - startYaw) * u,
+                  pitch: startPose.pitch + effDPitch * u,
+                  dist: startPose.dist + effDDist * u,
+                  fov: startPose.fov + effDFov * u,
+                  roll: startPose.roll + effDRoll * u
+                };
+                const subCam = buildCameraFromPose(VW, VH, subPose);
+                let subQueryS = startS + effDeltaS * u;
+                if (isCourtyard && totalS > 0) subQueryS = ((subQueryS % totalS) + totalS) % totalS;
+                const subTail = subQueryS - effTrail;
+                const subAlpha = (0.055 + 0.105 * u) * blurStrength;
+
+                if (highShadowEcho && si >= samples - 2) {
+                  const shAlpha = 0.036 * u * blurStrength;
+                  for (let i = 0; i < state.chunks.length; i++) {
+                    const ch = state.chunks[i];
+                    for (let k = 0; k < ch.segments.length; k++) {
+                      const seg = ch.segments[k];
+                      drawSegmentBlurLite(stageCtx, subCam, seg, subTail, subQueryS, pal, shAlpha, true, speedCalm);
+                      if (allowWrapTail && subTail < 0) {
+                        drawSegmentBlurLite(stageCtx, subCam, seg, subTail + totalS, subQueryS + totalS, pal, shAlpha, true, speedCalm);
+                      }
+                    }
+                  }
+                }
+
+                for (let i = 0; i < state.chunks.length; i++) {
+                  const ch = state.chunks[i];
+                  for (let k = 0; k < ch.segments.length; k++) {
+                    const seg = ch.segments[k];
+                    drawSegmentBlurLite(stageCtx, subCam, seg, subTail, subQueryS, pal, subAlpha, false, speedCalm);
+                    if (allowWrapTail && subTail < 0) {
+                      drawSegmentBlurLite(stageCtx, subCam, seg, subTail + totalS, subQueryS + totalS, pal, subAlpha, false, speedCalm);
+                    }
+                  }
+                }
+              }
+
+              // High-speed pen tip light beam trail (prevPenPt -> penPt)
+              const penScale = dPen > 0.001 ? Math.min(shutterSpan, 95 / dPen) : 0;
+              const startPenX = penPt.x - dPX * penScale;
+              const startPenY = penPt.y - dPY * penScale;
+              const startPenZ = penPt.z - dPZ * penScale;
+              const startCam = buildCameraFromPose(VW, VH, startPose);
+              const beamStart = projectWorldPt(startCam, startPenX, startPenY, startPenZ);
+              const beamEnd = projectWorldPt(cam, penPt.x, penPt.y, penPt.z);
+              if (beamStart && beamEnd && Math.hypot(beamEnd.x - beamStart.x, beamEnd.y - beamStart.y) > 2.5) {
+                const beamGrad = stageCtx.createLinearGradient(beamStart.x, beamStart.y, beamEnd.x, beamEnd.y);
+                beamGrad.addColorStop(0, `rgba(${pal.accentRgb}, 0)`);
+                beamGrad.addColorStop(0.55, `rgba(${pal.accentRgb}, ${(0.18 * blurStrength).toFixed(3)})`);
+                beamGrad.addColorStop(1, `rgba(${pal.accentRgb}, ${(0.44 * blurStrength).toFixed(3)})`);
+                stageCtx.strokeStyle = beamGrad;
+                stageCtx.lineWidth = state.baseWeight * 2.3 * clamp(beamEnd.scale, 0.7, 1.5);
+                stageCtx.beginPath();
+                stageCtx.moveTo(beamStart.x, beamStart.y);
+                stageCtx.lineTo(beamEnd.x, beamEnd.y);
+                stageCtx.stroke();
+
+                const coreGrad = stageCtx.createLinearGradient(beamStart.x, beamStart.y, beamEnd.x, beamEnd.y);
+                coreGrad.addColorStop(0, `rgba(${pal.inkRgb}, 0)`);
+                coreGrad.addColorStop(1, `rgba(${pal.inkRgb}, ${(0.28 * blurStrength).toFixed(3)})`);
+                stageCtx.strokeStyle = coreGrad;
+                stageCtx.lineWidth = Math.max(1.0, state.baseWeight * 1.05 * clamp(beamEnd.scale, 0.7, 1.5));
+                stageCtx.beginPath();
+                stageCtx.moveTo(beamStart.x, beamStart.y);
+                stageCtx.lineTo(beamEnd.x, beamEnd.y);
+                stageCtx.stroke();
+              }
+            }
+          }
+        }
+
+        state.prevPose = currPose;
+        state.prevQueryS = queryS;
+        state.prevPenPt.x = penPt.x;
+        state.prevPenPt.y = penPt.y;
+        state.prevPenPt.z = penPt.z;
+        state.hasPrevPose = true;
+
+        // Plane 1: Infinite Architectural XZ Floor Grid
+        renderFloorGrid(stageCtx, cam, pal);
+
+        // Optional Blueprint Ghost Trace
+        if (CFG.ghost) {
+          stageCtx.strokeStyle = `rgba(${pal.inkRgb}, 0.08)`;
+          stageCtx.lineWidth = 1.0;
+          for (let i = 0; i < state.chunks.length; i++) {
+            const ch = state.chunks[i];
+            for (let k = 0; k < ch.segments.length; k++) {
+              strokePoly3D(stageCtx, cam, ch.segments[k].poly, 0, ch.segments[k].poly.length, false);
+            }
+          }
+        }
+
+        // Plane 2A: Ground Shadow on Y=0
+        for (let i = 0; i < state.chunks.length; i++) {
+          const ch = state.chunks[i];
+          for (let k = 0; k < ch.segments.length; k++) {
+            const seg = ch.segments[k];
+            drawSegment3D(stageCtx, cam, seg, rawTail, queryS, effTrail, pal, true, speedCalm);
+            if (allowWrapTail && rawTail < 0) {
+              drawSegment3D(stageCtx, cam, seg, rawTail + totalS, queryS + totalS, effTrail, pal, true, speedCalm);
+            }
+          }
+        }
+
+        // Plane 2B: Living 3D Standing Monoline Typography
+        for (let i = 0; i < state.chunks.length; i++) {
+          const ch = state.chunks[i];
+          for (let k = 0; k < ch.segments.length; k++) {
+            const seg = ch.segments[k];
+            drawSegment3D(stageCtx, cam, seg, rawTail, queryS, effTrail, pal, false, speedCalm);
+            if (allowWrapTail && rawTail < 0) {
+              drawSegment3D(stageCtx, cam, seg, rawTail + totalS, queryS + totalS, effTrail, pal, false, speedCalm);
+            }
+          }
+        }
+
+        // Glowing Moving Pen Tip + Vertical Drop Hairline to Y=0
+        const tipProj = projectWorldPt(cam, penPt.x, penPt.y, penPt.z);
+        if (tipProj) {
+          const beatGlow = CFG.shake ? (1 + beatPulse * 0.45) : (1 + LIVE.level * 0.15);
+          const r = (isOnRail ? 15 : 11) * beatGlow * Math.max(0.7, Math.min(1.5, tipProj.scale));
+          const grad = stageCtx.createRadialGradient(tipProj.x, tipProj.y, 0.5, tipProj.x, tipProj.y, r);
+          grad.addColorStop(0, `rgba(${pal.accentRgb}, ${isOnRail ? 0.82 : 0.58})`);
+          grad.addColorStop(0.5, `rgba(${pal.accentRgb}, 0.18)`);
+          grad.addColorStop(1, `rgba(${pal.accentRgb}, 0)`);
+          stageCtx.fillStyle = grad;
+          stageCtx.beginPath();
+          stageCtx.arc(tipProj.x, tipProj.y, r, 0, Math.PI * 2);
+          stageCtx.fill();
+
+          const floorProj = projectWorldPt(cam, penPt.x, 0, penPt.z);
+          if (floorProj) {
+            stageCtx.strokeStyle = `rgba(${pal.shadowRgb}, 0.24)`;
+            stageCtx.lineWidth = 0.75;
+            stageCtx.beginPath();
+            stageCtx.moveTo(tipProj.x, tipProj.y);
+            stageCtx.lineTo(floorProj.x, floorProj.y);
+            stageCtx.stroke();
+          }
+
+          stageCtx.fillStyle = pal.ink;
+          stageCtx.beginPath();
+          stageCtx.arc(tipProj.x, tipProj.y, Math.max(2.0, state.baseWeight * 0.85), 0, Math.PI * 2);
+          stageCtx.fill();
+        }
+
+        // Plane 3: Foreground Parallax Framing Ticks
+        renderForegroundParallax(stageCtx, cam, pal, VW, VH);
+
+        // 6. Update Minimal Telemetry HUD
+        if (CFG.showHud) {
+          hudHeader.style.display = 'flex';
+          hudTitle.style.color = `rgba(${pal.inkRgb}, 0.82)`;
+          hudSub.style.color = `rgba(${pal.inkRgb}, 0.42)`;
+          axisBadge.classList.toggle('turning', isTurning);
+          axisBadge.style.background = isTurning ? `rgba(${pal.accentRgb}, 0.24)` : 'rgba(255, 255, 255, 0.7)';
+          axisBadge.style.color = `rgba(${pal.inkRgb}, 0.78)`;
+          axisDot.style.background = pal.accent;
+          axisText.textContent = isTurning ? '90° TURN' : `AXIS: ${DIRS[activeDirIdx].label}`;
+          hudShot.textContent = `SHOT 0${state.shotIdx + 1}`;
+          const wx = Math.round(spinePt.x), wz = Math.round(spinePt.z);
+          hudCoords.textContent = `X${wx >= 0 ? '+' : ''}${wx} Z${wz >= 0 ? '+' : ''}${wz}`;
+          hudMode.textContent = camMode === 'auto'
+            ? `· ${SHOT_NAMES[state.shotIdx]}`
+            : camMode === 'plan' ? '· XZ PLAN' : '· FREE ORBIT';
+        } else {
+          hudHeader.style.display = 'none';
+        }
+
+        if (!readySent) sendReady();
+      } catch (e) {
+        errOnce(e);
+      }
+      S.frames++;
+      S.js = performance.now() - js0;
+      requestAnimationFrame(tick);
+    }
+
+    /* ---------- 11) 交互控制（单指旋转 / 双指缩放 / 滚轮 / 快捷键透传） ---------- */
+    let lastActivity = 0;
+    function fwdActivity() {
+      const n = performance.now();
+      if (n - lastActivity < 120) return;
+      lastActivity = n;
+      try { parent.postMessage({ __c100: 1, type: "activity" }, "*"); } catch (_) {}
+    }
+
+    const activePointers = new Map();
+    let prevPinchDist = 0;
+
+    function handoffToOrbit() {
+      if (effectiveCamMode() !== 'orbit') {
+        state.orbitOverride = true;
+        state.orbitYaw = state.camYaw;
+        state.orbitPitch = state.camPitch;
+        state.orbitDist = state.camDist;
+      }
+    }
+
+    window.addEventListener('pointermove', (e) => {
+      state.mouseX = (e.clientX / Math.max(1, VW)) * 2 - 1;
+      state.mouseY = (e.clientY / Math.max(1, VH)) * 2 - 1;
+      fwdActivity();
+    }, { passive: true });
+
+    window.addEventListener('touchmove', fwdActivity, { passive: true });
+
+    stageCanvas.addEventListener('pointerdown', (e) => {
+      fwdActivity();
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { stageCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+      if (activePointers.size === 1) {
+        state.isDragging = true;
+        state.dragStarted = false;
+        state.dragLastX = e.clientX;
+        state.dragLastY = e.clientY;
+        prevPinchDist = 0;
+      } else if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        state.isDragging = false;
+      }
+    });
+
+    stageCanvas.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (prevPinchDist > 4 && dist > 4) {
+          const delta = prevPinchDist - dist;
+          const scale = prevPinchDist / dist;
+          const mode = effectiveCamMode();
+          if (mode === 'orbit') {
+            state.orbitDist = clamp(state.orbitDist * scale, 220, 1300);
+          } else if (mode === 'plan') {
+            state.planDist = clamp(state.planDist * scale, 420, 1600);
+          } else {
+            state.autoDistOffset = clamp(state.autoDistOffset + delta * 0.9, -180, 360);
+          }
+        }
+        prevPinchDist = dist;
+        return;
+      }
+
+      if (!state.isDragging) return;
+      const dx = e.clientX - state.dragLastX;
+      const dy = e.clientY - state.dragLastY;
+      if (!state.dragStarted) {
+        if (Math.hypot(dx, dy) <= 2.5) return;
+        state.dragStarted = true;
+        handoffToOrbit();
+      }
+      state.dragLastX = e.clientX;
+      state.dragLastY = e.clientY;
+      state.orbitYaw -= dx * 0.0062;
+      state.orbitPitch = clamp(state.orbitPitch - dy * 0.0052, -1.42, 0.32);
+    });
+
+    const endPointer = (e) => {
+      activePointers.delete(e.pointerId);
+      try { stageCanvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (activePointers.size < 2) prevPinchDist = 0;
+      if (activePointers.size === 1) {
+        const rem = Array.from(activePointers.values())[0];
+        state.isDragging = true;
+        state.dragStarted = true;
+        state.dragLastX = rem.x;
+        state.dragLastY = rem.y;
+      } else if (activePointers.size === 0) {
+        state.isDragging = false;
+        state.dragStarted = false;
+      }
+    };
+    stageCanvas.addEventListener('pointerup', endPointer);
+    stageCanvas.addEventListener('pointercancel', endPointer);
+
+    stageCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      fwdActivity();
+      const mode = effectiveCamMode();
+      if (mode === 'orbit') {
+        state.orbitDist = clamp(state.orbitDist + e.deltaY * 0.6, 220, 1300);
+      } else if (mode === 'plan') {
+        state.planDist = clamp(state.planDist + e.deltaY * 0.7, 420, 1600);
+      } else {
+        state.autoDistOffset = clamp(state.autoDistOffset + e.deltaY * 0.35, -180, 360);
+      }
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (!e) return;
+      if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+        try { parent.postMessage({ __c100: 1, type: "key", payload: { key: "Space" } }, "*"); } catch (_) {}
+        if (window.parent === window) S.playing = !S.playing;
+        try { e.preventDefault(); } catch (_) {}
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      try { resizeCanvases(); } catch (e) { errOnce(e); }
+    });
+
+    /* ---------- 12) 歌词解析、设置响应与宿主通信 ---------- */
+    function idxAt(t) {
+      const a = S.lines;
+      let lo = 0, hi = a.length - 1, best = -1;
+      while (lo <= hi) {
+        const m = (lo + hi) >> 1;
+        if (a[m] && a[m].t <= t + 0.02) { best = m; lo = m + 1; }
+        else hi = m - 1;
+      }
+      return best;
+    }
+
+    function charTimes(text, t, dur, cs) {
+      const arr = Array.from(text || ''), n = arr.length, out = [];
+      const d = dur > 0 ? dur : 3.4;
+      let rel = false;
+      if (Array.isArray(cs) && cs.length) {
+        const first = cs[0];
+        if (first && isFinite(Number(first.t))) rel = Number(first.t) < t - 0.08;
+      }
+      for (let i = 0; i < n; i++) {
+        let ct = null;
+        if (Array.isArray(cs) && cs.length) {
+          const j = (cs.length === n) ? i : Math.min(cs.length - 1, Math.floor(i * cs.length / Math.max(1, n)));
+          const rec = cs[j];
+          if (rec && isFinite(Number(rec.t))) {
+            ct = rel ? t + Number(rec.t) : Number(rec.t);
+          }
+        }
+        if (ct == null || !isFinite(ct)) ct = t + d * 0.9 * i / Math.max(1, n);
+        out.push(ct);
+      }
+      return out;
+    }
+
+    function normLines(arr) {
+      const out = [];
+      if (!Array.isArray(arr)) return out;
+      for (let i = 0; i < arr.length; i++) {
+        const l = arr[i];
+        if (!l || typeof l !== 'object') continue;
+        const rawTxt = (l.text == null) ? '' : String(l.text);
+        const trimmed = rawTxt.trim();
+        if (!trimmed.length) continue;
+        const t = fin(l.t, 0);
+        const dur = Math.max(0, fin(l.dur, 0));
+        const cs = Array.isArray(l.chars) ? l.chars : null;
+        const rawChars = Array.from(rawTxt);
+        const rawTimes = charTimes(rawTxt, t, dur, cs);
+        let lead = 0;
+        while (lead < rawChars.length && !rawChars[lead].trim()) lead++;
+        let tail = rawChars.length - 1;
+        while (tail >= lead && !rawChars[tail].trim()) tail--;
+        const chars = rawChars.slice(lead, tail + 1);
+        const times = rawTimes.slice(lead, tail + 1);
+        if (!chars.length) continue;
+        out.push({
+          t,
+          dur,
+          text: chars.join(''),
+          chars,
+          times
+        });
+      }
+      out.sort((a, b) => a.t - b.t);
+      if (out.length > 1200) out.length = 1200;
+      return out;
+    }
+
+    function applyAccent(ac) {
+      let use = [126, 255, 77];
+      if (Array.isArray(ac) && ac.length >= 3) {
+        const r = fin(ac[0], -1), g = fin(ac[1], -1), b = fin(ac[2], -1);
+        if (r >= 0 && g >= 0 && b >= 0 && (r + g + b) > 14) {
+          use = [clamp(Math.round(r), 0, 255), clamp(Math.round(g), 0, 255), clamp(Math.round(b), 0, 255)];
+        }
+      }
+      ACCENT = use;
+      if (CFG.palette === 'accent') syncThemeCssVars();
+    }
+
+    function applySetting(key, val) {
+      if (key === 'layout') {
+        const nl = (val === 'courtyard' || val === 'corridor') ? val : 'zigzag';
+        if (nl !== CFG.layout) {
+          CFG.layout = nl;
+          resetWorldForCurrentTime(true);
+        }
+      } else if (key === 'palette') {
+        const np = (val === 'neon' || val === 'ice' || val === 'peach' || val === 'mono') ? val : 'accent';
+        CFG.palette = np;
+        syncThemeCssVars();
+      } else if (key === 'fontStyle') {
+        const nf = (val === 'natural' || val === 'serif' || val === 'sans' || val === 'geometric') ? val : 'square';
+        if (nf !== CFG.fontStyle) {
+          CFG.fontStyle = nf;
+          clearExtractedGlyphCaches();
+          resetWorldForCurrentTime(false);
+          scheduleHanziPreload(S.lines);
+        }
+      } else if (key === 'camMode') {
+        const nc = (val === 'plan' || val === 'orbit') ? val : 'auto';
+        CFG.camMode = nc;
+        state.orbitOverride = false;
+        if (nc === 'orbit') {
+          state.orbitYaw = state.camYaw;
+          state.orbitPitch = state.camPitch;
+          state.orbitDist = state.camDist;
+        }
+      } else if (key === 'syncMode') {
+        CFG.syncMode = (val === 'line') ? 'line' : 'yrc';
+      } else if (key === 'ghost') {
+        CFG.ghost = (val === true);
+      } else if (key === 'showHud') {
+        CFG.showHud = (val !== false);
+      } else if (key === 'speed') {
+        CFG.speed = clamp(fin(val, 1.0), 0.3, 2.4);
+      } else if (key === 'trailLength') {
+        CFG.trailLength = clamp(Math.round(fin(val, 2600)), 900, 5400);
+      } else if (key === 'whipIntensity') {
+        CFG.whipIntensity = clamp(fin(val, 1.0), 0, 1.6);
+      } else if (key === 'motionBlur') {
+        CFG.motionBlur = clamp(fin(val, 0.8), 0, 1.5);
+      } else if (key === 'quality') {
+        const nq = (val === 'high' || val === 'mid' || val === 'low') ? val : 'auto';
+        if (nq !== CFG.quality) {
+          const prevEff = effectiveQuality();
+          CFG.quality = nq;
+          if (effectiveQuality() !== prevEff) {
+            resizeCanvases();
+          }
+        }
+      } else if (key === 'shake') {
+        CFG.shake = (val === true);
+        window.__liziShake = CFG.shake;
+        if (!CFG.shake) beatPulse = 0;
+      }
+    }
+
+    window.addEventListener('message', (ev) => {
+      const d = ev.data;
+      if (!d || d.__c100 !== 1) return;
+      const p = d.payload || {};
+      try {
+        if (d.type === 'init') {
+          cancelHanziPreload();
+          applyAccent(p.accent);
+          const song = p.song || {};
+          SONG = {
+            name: (song.name == null ? '' : String(song.name)),
+            artists: Array.isArray(song.artists) ? song.artists.join(' / ') : (song.artists == null ? '' : String(song.artists)),
+            cover: (song.cover == null ? '' : String(song.cover))
+          };
+          S.lines = normLines(p.lines);
+          S.duration = Math.max(0, fin(p.duration, 0));
+          S.idx = idxAt(S.t);
+          S.playing = (typeof p.playing === 'boolean') ? p.playing : true;
+          resetWorldForCurrentTime(true);
+          scheduleHanziPreload(S.lines);
+        } else if (d.type === 'tick') {
+          const t = Number(p.time);
+          if (isFinite(t)) {
+            const prevT = S.t;
+            const isSeek = (t < prevT - 0.28) || (t - prevT > 1.35);
+            S.t = t;
+            if (isSeek && S.lines.length > 0) {
+              const ni = idxAt(S.t);
+              S.idx = ni;
+              const isCourtyard = CFG.layout === 'courtyard';
+              if (ni < 0) {
+                resetWorldForCurrentTime(true);
+              } else if (isCourtyard) {
+                const targetBlock = Math.floor(ni / 4);
+                if (state.mode !== 'lyric' || state.courtyardBlockIdx !== targetBlock) {
+                  buildLyricCourtyardBlock(targetBlock, true);
+                } else {
+                  const ts = computeLyricTargetS(S.t);
+                  if (ts != null) {
+                    state.headS = ts;
+                    snapCameraToHead();
+                  }
+                }
+              } else {
+                const ch = state.mode === 'lyric' ? findChunkForLine(ni) : null;
+                if (!ch) {
+                  rebuildLyricWindowAt(ni, true);
+                } else {
+                  const ts = computeLyricTargetS(S.t);
+                  if (ts != null) {
+                    const jumpDist = Math.abs(ts - state.headS);
+                    state.headS = ts;
+                    if (jumpDist > 1200) snapCameraToHead();
+                    else if (jumpDist > 300) state.hasPrevPose = false;
+                  }
+                }
+              }
+            }
+          }
+          if (typeof p.playing === 'boolean') S.playing = p.playing;
+        } else if (d.type === 'beat') {
+          const lv = clamp(fin(p.level, 0.5), 0, 1);
+          if (CFG.shake && !RM) beatPulse = Math.max(beatPulse, lv);
+        } else if (d.type === 'live') {
+          LIVE.bpm = fin(p.bpm, 0);
+          LIVE.level = clamp(fin(p.level, 0), 0, 1);
+          LIVE.bass = clamp(fin(p.bass, 0), 0, 1);
+          LIVE.mid = clamp(fin(p.mid, 0), 0, 1);
+          LIVE.treble = clamp(fin(p.treble, 0), 0, 1);
+          if (typeof p.playing === 'boolean') S.playing = p.playing;
+        } else if (d.type === 'setting') {
+          applySetting(p.key, p.value);
+        }
+      } catch (e) {
+        errOnce(e);
+        try { parent.postMessage({ __c100: 1, type: "error", payload: { message: S.err } }, "*"); } catch (_) {}
+      }
+    });
+
+    /* ---------- 13) 初始化启动 ---------- */
+    try {
+      initFilmGrain();
+      syncThemeCssVars();
+      resizeCanvases();
+      buildCruiseWorld(true);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          clearExtractedGlyphCaches();
+          scheduleGentleRebuild();
+        });
+      }
+      requestAnimationFrame(tick);
+    } catch (e) {
+      errOnce(e);
+      try { parent.postMessage({ __c100: 1, type: "error", payload: { message: S.err } }, "*"); } catch (_) {}
+      sendReady();
+    }
+  })();
+  </script>
+</body>
+</html>

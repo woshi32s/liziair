@@ -68,7 +68,7 @@
   ];
 
   const FALLBACK_PALETTE = ['#111114', '#2A2A31', '#45454F', '#6E6E7A', '#B9B9C4'];
-  const DPR_CAP = 1.5;
+  const DPR_CAP = (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 4) <= 6) ? 1.0 : 1.25;
   /* 各移植模块挂在容器上的防重入标记（mount 的 if (container.__liziX)）。 */
   const MOUNT_FLAGS = [
     '__liziGrainient', '__liziLineWaves', '__liziPlasmaWave',
@@ -122,6 +122,7 @@
     let palette = normPalette(opts.colors);
     let speedMul = Number(opts.speed);
     if (!isFinite(speedMul) || speedMul <= 0) speedMul = 1;
+    const dprLimit = Number(opts.dpr) > 0 ? Number(opts.dpr) : DPR_CAP;
     let paused = !!opts.paused;
     let handle = null;
     let alive = true;
@@ -144,7 +145,7 @@
         mouseInteraction: false,
         intro: false,
         lightMode: false,
-        dpr: Math.min(window.devicePixelRatio || 1, DPR_CAP),
+        dpr: Math.min(window.devicePixelRatio || 1, dprLimit),
       }));
     }
 

@@ -1,0 +1,148 @@
+/* ==========================================================================
+   public/tools/tage-impact/tage-impact.css —— 《踏歌行 · 破阵版》LIZI 宿主浮层
+   --------------------------------------------------------------------------
+   - 隔离承载 Codex 水墨 3D 节奏格斗单文件 play.html
+   - 桌面无边框窗口三键避让与水墨浅色底适配（保证最小化/全屏/关闭清晰可点）
+   - 左上角极简水墨宣纸胶囊：返回 + 当前播放列表切歌（‹ / ›）
+   ========================================================================== */
+
+body.is-tage-impact-open { overflow: hidden; }
+body.is-desktop.is-tage-impact-open .topbar__grip,
+body.is-desktop.is-tage-impact-open .drag-strip { display: none; }
+body.is-desktop.is-tage-impact-open .win-controls { z-index: 1620; }
+body.is-desktop.is-tage-impact-open .win-controls button {
+  color: rgba(26, 29, 35, 0.84);
+  background: rgba(255, 246, 230, 0.56);
+}
+body.is-desktop.is-tage-impact-open .win-controls button:hover {
+  background: rgba(26, 29, 35, 0.12);
+  color: #121418;
+}
+body.is-desktop.is-tage-impact-open .win-controls .win-close:hover {
+  background: #bc2718;
+  color: #fff6e4;
+}
+
+#lizi-tage-impact {
+  position: fixed;
+  inset: 0;
+  z-index: 1520;
+  overflow: hidden;
+  background: #f8efdf;
+  font-family: "Geist", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+#lizi-tage-impact[hidden],
+#lizi-tage-impact [hidden] { display: none !important; }
+#lizi-tage-impact.is-in { opacity: 1; }
+
+.ti-drag-strip {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 300px;
+  right: 144px;
+  height: 24px;
+  z-index: 1550;
+  -webkit-app-region: drag;
+}
+body.is-desktop.is-tage-impact-open .ti-drag-strip { display: block; }
+
+.ti-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #f8efdf;
+}
+
+.ti-bar {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  z-index: 1560;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 246, 230, 0.84);
+  border: 1px solid rgba(63, 48, 39, 0.24);
+  box-shadow: 0 8px 24px rgba(20, 14, 10, 0.14);
+  -webkit-app-region: no-drag;
+}
+
+.ti-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #1a1d23;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease, opacity 140ms ease;
+}
+.ti-btn:hover:not(:disabled) {
+  background: rgba(26, 29, 35, 0.08);
+  color: #bc2718;
+}
+.ti-btn:active:not(:disabled) { transform: scale(0.95); }
+.ti-btn:disabled { opacity: 0.42; cursor: default; }
+.ti-btn svg { width: 14px; height: 14px; display: block; flex: none; }
+.ti-btn--ico {
+  width: 28px;
+  padding: 0;
+}
+
+.ti-sep {
+  width: 1px;
+  height: 15px;
+  background: rgba(63, 48, 39, 0.2);
+  margin: 0 2px;
+  flex: none;
+}
+
+.ti-qinfo {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5f5348;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ti-status {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 50px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  z-index: 1560;
+  max-width: min(360px, calc(100vw - 28px));
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(20, 22, 28, 0.88);
+  color: #fff6e4;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.ti-status[hidden] { display: none !important; }
+@media (max-height: 460px), (max-width: 560px) {
+  .ti-bar { top: calc(env(safe-area-inset-top, 0px) + 6px); left: calc(env(safe-area-inset-left, 0px) + 10px); padding: 3px; }
+  .ti-btn { height: 28px; padding: 0 9px; font-size: 12px; }
+  .ti-btn--ico { width: 26px; padding: 0; }
+}

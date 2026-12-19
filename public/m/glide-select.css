@@ -26,7 +26,7 @@
 
 #glide-select[hidden] { display: none !important; }
 
-@media (max-width: 560px) {
+@media (max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px) {
   /* ---------- 触发 chip：绝对定位在歌曲面里、盖住原来的面包屑位置 ----------
      不放进 #hall-plat-bar：app.js 的 paintPlatBar 每次都会重写 bar.innerHTML，
      我们的节点会被一起清掉。放在面里、bar 旁边，翻面时也能跟着 3D 转走。 */

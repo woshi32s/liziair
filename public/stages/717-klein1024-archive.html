@@ -1,0 +1,1881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>717 · 暗工业档案 / Klein1024</title>
+  <style>
+    /* ==========================================================================
+       CORE RESET & BRUTALIST TOKENS
+       Absolute pitch black, zero rounded corners on UI, zero glassmorphism.
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-void: #000000;
+      --ink-primary: #ecece8;
+      --ink-dim: rgba(236, 236, 232, 0.48);
+      --ink-unsung: rgba(236, 236, 232, 0.36);
+      --ink-faint: rgba(236, 236, 232, 0.22);
+      --crimson-accent: #b8141c;
+      --crimson-signal: #d41c24;
+      --font-mono: 'IBM Plex Mono', 'Courier Prime', 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', monospace;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: var(--ink-primary);
+      font-family: var(--font-mono);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      touch-action: none;
+    }
+
+    /* Full-bleed real-time generative canvas */
+    #archive-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+      cursor: crosshair;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* ==========================================================================
+       TOP-LEFT ARCHIVAL TELEMETRY READOUT
+       ========================================================================== */
+    .archival-readout {
+      position: fixed;
+      top: 18px;
+      left: 22px;
+      z-index: 20;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: var(--ink-dim);
+      pointer-events: none;
+      text-transform: uppercase;
+      line-height: 1.5;
+    }
+
+    .archival-readout .status-dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      background-color: var(--crimson-accent);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .archival-readout .status-dot.frozen {
+      background-color: var(--ink-dim);
+    }
+
+    /* Mobile adaptations */
+    @media (max-width: 768px) {
+      .archival-readout {
+        top: 14px;
+        left: 14px;
+        font-size: 9px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-Viewport Real-Time Generative Framebuffer -->
+  <canvas id="archive-canvas" aria-label="Generative Dark Industrial Archival Plate"></canvas>
+
+  <!-- Minimal Top-Left Archival Index Readout -->
+  <div class="archival-readout" id="archival-readout">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="readout-text">PLATE 01/04 // SIGNAL_LOCKED // 680x383_BUF</span>
+  </div>
+
+  <script>
+    /**
+     * 717 · 暗工业档案 — KLEIN1024 REAL-TIME DARK INDUSTRIAL ARCHIVAL ENGINE
+     * =========================================================================
+     * Single-file procedural framebuffer engine combining:
+     * 1. Background memory matrix, register grids & uneven CRT scanline noise
+     * 2. Real 3D procedural brutalist/gothic structures with ordered Bayer 4x4
+     *    dithering and dim oxidized blood-crimson rim lighting
+     * 3. 3D spatial YRC lyric glyphs rasterized directly into the shared
+     *    zBuffer + Bayer 4x4 framebuffer with interlocking architectural depth
+     * 4. Unified horizontal byte-tear, localized RGB pixel-sorting smear band,
+     *    and asymmetric pure-black vertical framebuffer dropout columns
+     * 5. LIZI host protocol & stage settings
+     */
+
+    (function () {
+      'use strict';
+
+      // =======================================================================
+      // 1. LIZI STAGE SETTINGS & PANEL DECLARATION
+      // =======================================================================
+      function autoQuality() {
+        return 'high';
+      }
+
+      const CFG = {
+        plateMode: 'line',
+        lyricSpace: 'interlock',
+        showReadout: true,
+        ditherDensity: 0.78,
+        rgbSmear: 0.85,
+        byteTear: 0.24,
+        gridNoise: 0.68,
+        shake: true,
+        textSize: 'm',
+        quality: autoQuality()
+      };
+
+      window.__stagePanel = {
+        title: '暗工业档案',
+        hint: '长按画面注入信号过载；移动指针倾斜三维结构并扰动扫描线。',
+        items: [
+          {
+            key: 'plateMode',
+            label: '档案图版',
+            type: 'select',
+            def: 'line',
+            options: [
+              { v: 'line', t: '随句轮换' },
+              { v: 'quad', t: '每四句轮换' },
+              { v: '0', t: '锁定 Plate 01 (Vault)' },
+              { v: '1', t: '锁定 Plate 02 (Turbine)' },
+              { v: '2', t: '锁定 Plate 03 (Truss)' },
+              { v: '3', t: '锁定 Plate 04 (Monolith)' }
+            ]
+          },
+          {
+            key: 'lyricSpace',
+            label: '歌词空间',
+            type: 'segment',
+            def: 'interlock',
+            options: [
+              { v: 'interlock', t: '穿插架构' },
+              { v: 'orbit', t: '环绕刻度' },
+              { v: 'front', t: '悬前碑阵' }
+            ]
+          },
+          { key: 'showReadout', label: '左上角遥测读数', type: 'switch', def: true },
+          { key: 'ditherDensity', label: '抖动密度', type: 'range', min: 0.2, max: 1.4, step: 0.02, def: 0.78 },
+          { key: 'rgbSmear', label: 'RGB 色散带', type: 'range', min: 0.0, max: 1.6, step: 0.02, def: 0.85 },
+          { key: 'byteTear', label: '字节撕裂', type: 'range', min: 0.0, max: 1.0, step: 0.02, def: 0.24 },
+          { key: 'gridNoise', label: '矩阵底噪', type: 'range', min: 0.0, max: 1.4, step: 0.02, def: 0.68 },
+          { key: 'shake', label: '鼓点信号脉冲', type: 'switch', def: true },
+          {
+            key: 'textSize',
+            label: '字号',
+            type: 'segment',
+            def: 'm',
+            options: [
+              { v: 's', t: '小' },
+              { v: 'm', t: '中' },
+              { v: 'l', t: '大' }
+            ]
+          },
+          {
+            key: 'quality',
+            label: '画质',
+            type: 'segment',
+            def: autoQuality(),
+            options: [
+              { v: 'low', t: '低' },
+              { v: 'mid', t: '中' },
+              { v: 'high', t: '高' }
+            ]
+          }
+        ]
+      };
+
+      function num(v, fallback) {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : fallback;
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      // =======================================================================
+      // 2. CURATED SPECIMEN ARCHIVE (4 DISTINCT PROCEDURAL PLATES)
+      // =======================================================================
+      const PLATES = [
+        {
+          id: '01',
+          title: 'Klein1024',
+          geometryType: 'vault',
+          dropouts: [
+            { x: 0.175, w: 0.056 },
+            { x: 0.922, w: 0.036 }
+          ],
+          smearBand: { yNorm: 0.44, heightNorm: 0.19, startXNorm: 0.63 },
+          lightDir: [-0.62, -0.35, 0.7],
+          baseRot: { x: 0.18, y: -0.32, z: 0.04 }
+        },
+        {
+          id: '02',
+          title: 'Strata_047',
+          geometryType: 'turbine',
+          dropouts: [
+            { x: 0.12, w: 0.042 },
+            { x: 0.78, w: 0.028 },
+            { x: 0.94, w: 0.032 }
+          ],
+          smearBand: { yNorm: 0.52, heightNorm: 0.16, startXNorm: 0.58 },
+          lightDir: [0.55, -0.45, 0.7],
+          baseRot: { x: 0.42, y: 0.25, z: -0.08 }
+        },
+        {
+          id: '03',
+          title: 'Ferro_Null',
+          geometryType: 'truss',
+          dropouts: [
+            { x: 0.21, w: 0.048 },
+            { x: 0.89, w: 0.044 }
+          ],
+          smearBand: { yNorm: 0.36, heightNorm: 0.17, startXNorm: 0.61 },
+          lightDir: [-0.7, 0.2, 0.68],
+          baseRot: { x: -0.12, y: 0.48, z: 0.09 }
+        },
+        {
+          id: '04',
+          title: 'Ossuary_88',
+          geometryType: 'monolith',
+          dropouts: [
+            { x: 0.15, w: 0.062 },
+            { x: 0.84, w: 0.022 },
+            { x: 0.935, w: 0.03 }
+          ],
+          smearBand: { yNorm: 0.48, heightNorm: 0.21, startXNorm: 0.60 },
+          lightDir: [0.45, -0.58, 0.67],
+          baseRot: { x: 0.28, y: -0.55, z: 0.12 }
+        }
+      ];
+
+      // =======================================================================
+      // 3. ORDERED BAYER 4x4 DITHERING MATRIX (Normalized 0..1)
+      // =======================================================================
+      const BAYER_4X4 = [
+        [0 / 16, 8 / 16, 2 / 16, 10 / 16],
+        [12 / 16, 4 / 16, 14 / 16, 6 / 16],
+        [3 / 16, 11 / 16, 1 / 16, 9 / 16],
+        [15 / 16, 7 / 16, 13 / 16, 5 / 16]
+      ];
+
+      // =======================================================================
+      // 4. ENGINE STATE & DOM REFERENCES
+      // =======================================================================
+      const canvas = document.getElementById('archive-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const elReadoutWrap = document.getElementById('archival-readout');
+      const elReadout = document.getElementById('readout-text');
+      const elStatusDot = document.getElementById('status-dot');
+
+      const MONO_FONT_STACK = "'IBM Plex Mono', 'Courier Prime', 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      const CJK_CHAR_RE = /[\u3000-\u303F\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
+
+      let bufW = 680;
+      let bufH = 383;
+      let dpr = 1;
+      const offCanvas = document.createElement('canvas');
+      const offCtx = offCanvas.getContext('2d', { alpha: false });
+
+      const GLYPH_SIZE = 56;
+      const GLYPH_FONT = `700 42px ${MONO_FONT_STACK}`;
+      const glyphCanvas = document.createElement('canvas');
+      glyphCanvas.width = GLYPH_SIZE;
+      glyphCanvas.height = GLYPH_SIZE;
+      const glyphCtx = glyphCanvas.getContext('2d', { willReadFrequently: true });
+      const glyphCache = new Map();
+      const GLYPH_CACHE_CAP = 512;
+
+      let imgData = null;
+      let pixels = null;
+      let zBuffer = null;
+      let bgMatrix = null;
+      let rowScratch = null;
+
+      const DISSOLVE_DURATION = 0.38;
+      const ENTER_DURATION = 0.26;
+      let activeGlyphs = [];
+      let dissolveGlyphs = [];
+      let activeRowBounds = [];
+      let dissolveElapsed = DISSOLVE_DURATION;
+      let lineEnterElapsed = ENTER_DURATION;
+      let spatialDirty = true;
+
+      const state = {
+        plateIndex: 0,
+        time: 0,
+        frozen: false,
+        pointerX: 0.5,
+        pointerY: 0.5,
+        smoothPtrX: 0.5,
+        smoothPtrY: 0.5,
+        isStressing: false,
+        stressLevel: 0,
+        beatPulse: 0,
+        ditherDensity: CFG.ditherDensity,
+        rgbSmear: CFG.rgbSmear,
+        byteTear: CFG.byteTear,
+        gridNoise: CFG.gridNoise,
+        mesh: null
+      };
+
+      // Host & Lyric Runtime State
+      const S = {
+        lines: [],
+        idx: -1,
+        t: 0,
+        tickBaseTime: 0,
+        playing: true,
+        duration: 0
+      };
+      const songMeta = { name: '', artist: '' };
+      const liveState = { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 };
+
+      let hasInit = false;
+      let isDemo = false;
+      let demoDuration = 0;
+      let demoTimer = 0;
+      let readySent = false;
+      let curIdx = -2;
+      let yrStates = [];
+      let lastLivePulseAt = 0;
+      let lastReadoutStr = '';
+      let lastFrozenFlag = false;
+
+      // =======================================================================
+      // 5. PROCEDURAL 3D ARCHITECTURAL / INDUSTRIAL MESH GENERATORS
+      // =======================================================================
+      function buildMesh(type) {
+        const vertices = [];
+        const edges = [];
+        const faces = [];
+
+        function addVertex(x, y, z) {
+          vertices.push({ x, y, z });
+          return vertices.length - 1;
+        }
+
+        function addBox(cx, cy, cz, sx, sy, sz, rotY = 0) {
+          const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+          const cos = Math.cos(rotY), sin = Math.sin(rotY);
+          const pts = [
+            [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+            [-hx, -hy, hz],  [hx, -hy, hz],  [hx, hy, hz],  [-hx, hy, hz]
+          ];
+          const idx = pts.map(([x, y, z]) => {
+            const rx = x * cos - z * sin + cx;
+            const rz = x * sin + z * cos + cz;
+            return addVertex(rx, y + cy, rz);
+          });
+          const boxEdges = [
+            [0, 1], [1, 2], [2, 3], [3, 0],
+            [4, 5], [5, 6], [6, 7], [7, 4],
+            [0, 4], [1, 5], [2, 6], [3, 7]
+          ];
+          boxEdges.forEach(([a, b]) => edges.push([idx[a], idx[b]]));
+          const quads = [
+            [0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7],
+            [1, 5, 6, 2], [4, 5, 1, 0], [3, 2, 6, 7]
+          ];
+          quads.forEach(([a, b, c, d]) => {
+            faces.push([idx[a], idx[b], idx[c]]);
+            faces.push([idx[a], idx[c], idx[d]]);
+          });
+        }
+
+        if (type === 'vault') {
+          addBox(0, 0.05, 0, 0.95, 2.1, 0.95, 0.45);
+          addBox(-0.32, 0.15, 0.25, 0.55, 1.8, 0.45, -0.35);
+          addBox(0.35, -0.25, -0.15, 0.65, 1.5, 0.55, 0.72);
+
+          const segs = 14;
+          const rOuter = 1.45;
+          const rInner = 1.12;
+          for (let i = 0; i < segs; i++) {
+            const a0 = (i / segs) * Math.PI * 2;
+            const a1 = ((i + 1) / segs) * Math.PI * 2;
+            const yTop = -0.35;
+            const yBot = -0.12;
+            const v0 = addVertex(Math.cos(a0) * rOuter, yTop, Math.sin(a0) * rOuter);
+            const v1 = addVertex(Math.cos(a1) * rOuter, yTop, Math.sin(a1) * rOuter);
+            const v2 = addVertex(Math.cos(a1) * rInner, yBot, Math.sin(a1) * rInner);
+            const v3 = addVertex(Math.cos(a0) * rInner, yBot, Math.sin(a0) * rInner);
+            faces.push([v0, v1, v2], [v0, v2, v3]);
+            edges.push([v0, v1], [v2, v3], [v0, v3]);
+
+            if (i % 2 === 0) {
+              const vTop = addVertex(Math.cos(a0) * rOuter * 0.92, -1.55, Math.sin(a0) * rOuter * 0.92);
+              const vBot = addVertex(Math.cos(a0) * rOuter * 1.15, 1.45, Math.sin(a0) * rOuter * 1.15);
+              edges.push([v0, vTop], [v3, vBot]);
+            }
+          }
+          addBox(-0.55, -0.35, 0.35, 1.35, 0.22, 0.38, -0.52);
+          addBox(0.28, 0.45, 0.42, 1.15, 0.18, 0.32, 0.64);
+        } else if (type === 'turbine') {
+          const rings = 3;
+          const segs = 12;
+          for (let r = 0; r < rings; r++) {
+            const rad = 0.72 + r * 0.42;
+            const y = (r - 1) * 0.55;
+            for (let i = 0; i < segs; i++) {
+              const a = (i / segs) * Math.PI * 2;
+              const cx = Math.cos(a) * rad;
+              const cz = Math.sin(a) * rad;
+              addBox(cx, y, cz, 0.36, 0.24, 0.28, -a);
+            }
+          }
+          addBox(0, 0, 0, 0.55, 2.6, 0.55, 0.2);
+        } else if (type === 'truss') {
+          addBox(0, 0, 0, 0.42, 2.75, 0.42, 0.25);
+          addBox(-0.65, -0.55, 0.15, 1.65, 0.26, 0.26, 0.12);
+          addBox(0.45, 0.25, -0.25, 1.35, 0.22, 0.28, -0.35);
+          addBox(-0.15, -0.95, 0.05, 0.95, 0.18, 0.95, 0.78);
+
+          for (let y = -1.2; y <= 1.2; y += 0.48) {
+            const vA = addVertex(-0.52, y, -0.52);
+            const vB = addVertex(0.52, y + 0.48, 0.52);
+            const vC = addVertex(0.52, y, -0.52);
+            const vD = addVertex(-0.52, y + 0.48, 0.52);
+            edges.push([vA, vB], [vC, vD], [vA, vC]);
+          }
+        } else {
+          addBox(0, 0, 0, 1.42, 1.42, 1.42, 0.0);
+          addBox(0.18, -0.12, 0.18, 1.05, 2.25, 0.55, 0.65);
+          addBox(-0.35, 0.25, -0.2, 0.55, 1.85, 1.35, -0.42);
+          const s = 1.65;
+          const cage = [
+            [-s, -s, -s], [s, -s, -s], [s, s, -s], [-s, s, -s],
+            [-s, -s, s],  [s, -s, s],  [s, s, s],  [-s, s, s]
+          ].map(([x, y, z]) => addVertex(x, y, z));
+          [
+            [0, 1], [1, 2], [2, 3], [3, 0],
+            [4, 5], [5, 6], [6, 7], [7, 4],
+            [0, 4], [1, 5], [2, 6], [3, 7]
+          ].forEach(([a, b]) => edges.push([cage[a], cage[b]]));
+        }
+
+        const transformed = vertices.map(() => ({ x: 0, y: 0, z: 0, sx: 0, sy: 0 }));
+        return { vertices, edges, faces, transformed };
+      }
+
+      // =======================================================================
+      // 6. FAST DETERMINISTIC HASH & BACKGROUND MEMORY MATRIX CACHE
+      // =======================================================================
+      function hash2D(x, y) {
+        let n = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+        n = (n ^ (n >> 13)) * 1274126177;
+        return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+      }
+
+      function buildBackgroundMatrix() {
+        bgMatrix = new Uint8Array(bufW * bufH * 3);
+        for (let y = 0; y < bufH; y++) {
+          const isMajorH = (y % 24 === 0);
+          const isMinorH = (y % 4 === 0);
+          const scanDim = (y % 2 === 0) ? 1.0 : 0.42;
+
+          for (let x = 0; x < bufW; x++) {
+            const idx = (y * bufW + x) * 3;
+            const isMajorV = (x % 32 === 0);
+            const isSubV = (x % 8 === 0);
+            const h = hash2D(x, y);
+
+            let r = 0, g = 0, b = 0;
+
+            // Subtle upper-left atmospheric cold/crimson haze gradient
+            const nx = x / bufW;
+            const ny = y / bufH;
+            if (ny < 0.34 && nx < 0.55) {
+              const fade = (1 - ny / 0.34) * (1 - nx / 0.55);
+              r += Math.floor(fade * fade * 58);
+              g += Math.floor(fade * fade * 34);
+              b += Math.floor(fade * fade * 36);
+            }
+
+            // Vertical register columns & data dashes
+            if (isMajorV && h > 0.35) {
+              const v = Math.floor((28 + h * 36) * scanDim);
+              r += v + 10;
+              g += v;
+              b += v;
+            } else if (isSubV && isMinorH && h > 0.62) {
+              const v = Math.floor((18 + h * 30) * scanDim);
+              r += v + (h > 0.82 ? 26 : 0);
+              g += v;
+              b += v;
+            }
+
+            // Horizontal telemetry scanlines & memory blocks
+            if (isMajorH && h > 0.5) {
+              const v = Math.floor(22 * scanDim);
+              r += v + 8;
+              g += v;
+              b += v;
+            } else if (isMinorH && h > 0.87) {
+              if (h > 0.94) {
+                r += 78;
+                g += 14;
+                b += 18;
+              } else {
+                r += 34;
+                g += 34;
+                b += 36;
+              }
+            }
+
+            // Sparse high-frequency bit dust
+            if (h > 0.988) {
+              r += 64;
+              g += 58;
+              b += 60;
+            }
+
+            bgMatrix[idx] = Math.min(255, r);
+            bgMatrix[idx + 1] = Math.min(255, g);
+            bgMatrix[idx + 2] = Math.min(255, b);
+          }
+        }
+      }
+
+      // =======================================================================
+      // 7. RESIZE & BUFFER INITIALIZATION (QUALITY-AWARE)
+      // =======================================================================
+      let lastViewportW = 0;
+      let lastViewportH = 0;
+      let lastQuality = '';
+
+      function qualityTargetWidth(vw) {
+        const isMobile = vw < 768;
+        if (CFG.quality === 'low') return isMobile ? 300 : 360;
+        if (CFG.quality === 'mid') return isMobile ? 420 : 500;
+        return isMobile ? 520 : 680;
+      }
+
+      function handleResize(forceRealloc) {
+        const rawW = window.innerWidth || document.documentElement.clientWidth || canvas.clientWidth || 1280;
+        const rawH = window.innerHeight || document.documentElement.clientHeight || canvas.clientHeight || 720;
+        const vw = Math.max(1, Math.floor(rawW));
+        const vh = Math.max(1, Math.floor(rawH));
+
+        const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (!forceRealloc && imgData && vw === lastViewportW && vh === lastViewportH && lastQuality === CFG.quality && nextDpr === dpr) {
+          return;
+        }
+        lastViewportW = vw;
+        lastViewportH = vh;
+        lastQuality = CFG.quality;
+
+        dpr = nextDpr;
+        canvas.width = Math.max(1, Math.floor(vw * dpr));
+        canvas.height = Math.max(1, Math.floor(vh * dpr));
+        ctx.imageSmoothingEnabled = false;
+
+        const rawAspect = vh / vw;
+        const safeAspect = Number.isFinite(rawAspect) && rawAspect > 0
+          ? Math.min(3, Math.max(0.25, rawAspect))
+          : 9 / 16;
+        const targetW = qualityTargetWidth(vw);
+        bufW = Math.max(1, Math.floor(targetW));
+        bufH = Math.max(160, Math.min(1600, Math.round(bufW * safeAspect)));
+
+        offCanvas.width = bufW;
+        offCanvas.height = bufH;
+        imgData = offCtx.createImageData(bufW, bufH);
+        pixels = imgData.data;
+        zBuffer = new Float32Array(bufW * bufH);
+        rowScratch = new Uint8ClampedArray(bufW * 4);
+
+        spatialDirty = true;
+        buildBackgroundMatrix();
+        updateReadout();
+      }
+
+      // =======================================================================
+      // 8. 3D PROJECTION, GLYPH MASK CACHE & BAYER 4x4 RASTERIZERS
+      // =======================================================================
+      const meshRotMat = new Float64Array(9);
+      const glyphRotMat = new Float64Array(9);
+      const rotTmp = { x: 0, y: 0, z: 0 };
+      const qCorners = [
+        { x: 0, y: 0, z: 0, sx: 0, sy: 0 },
+        { x: 0, y: 0, z: 0, sx: 0, sy: 0 },
+        { x: 0, y: 0, z: 0, sx: 0, sy: 0 },
+        { x: 0, y: 0, z: 0, sx: 0, sy: 0 }
+      ];
+
+      function computeRotMatrix(rx, ry, rz, m) {
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        const cy = Math.cos(ry), sy = Math.sin(ry);
+        const cz = Math.cos(rz), sz = Math.sin(rz);
+        m[0] = cy * cz + sy * sx * sz;
+        m[1] = -cx * sz;
+        m[2] = -sy * cz + cy * sx * sz;
+        m[3] = cy * sz - sy * sx * cz;
+        m[4] = cx * cz;
+        m[5] = -sy * sz - cy * sx * cz;
+        m[6] = sy * cx;
+        m[7] = sx;
+        m[8] = cy * cx;
+      }
+
+      function applyRotMatrix(px, py, pz, m, out) {
+        out.x = px * m[0] + py * m[1] + pz * m[2];
+        out.y = px * m[3] + py * m[4] + pz * m[5];
+        out.z = px * m[6] + py * m[7] + pz * m[8];
+      }
+
+      const EMPTY_MASK = new Uint8Array(GLYPH_SIZE * GLYPH_SIZE);
+      const EMPTY_GLYPH_ENTRY = { mask: EMPTY_MASK, adv: 0.36, isEmpty: true };
+
+      function getGlyphMask(ch) {
+        let entry = glyphCache.get(ch);
+        if (entry) return entry;
+
+        if (!ch || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+          glyphCache.set(ch, EMPTY_GLYPH_ENTRY);
+          return EMPTY_GLYPH_ENTRY;
+        }
+
+        if (glyphCache.size >= GLYPH_CACHE_CAP) {
+          const oldestKey = glyphCache.keys().next().value;
+          glyphCache.delete(oldestKey);
+        }
+
+        glyphCtx.clearRect(0, 0, GLYPH_SIZE, GLYPH_SIZE);
+        glyphCtx.font = GLYPH_FONT;
+        glyphCtx.fillStyle = '#ffffff';
+        glyphCtx.textAlign = 'center';
+        glyphCtx.textBaseline = 'middle';
+
+        const advPx = glyphCtx.measureText(ch).width;
+        const adv = clamp(advPx / 42, 0.34, 1.18);
+        glyphCtx.fillText(ch, GLYPH_SIZE * 0.5, GLYPH_SIZE * 0.52, GLYPH_SIZE - 6);
+
+        const data = glyphCtx.getImageData(0, 0, GLYPH_SIZE, GLYPH_SIZE).data;
+        const mask = new Uint8Array(GLYPH_SIZE * GLYPH_SIZE);
+        let nonZero = false;
+        for (let i = 0; i < mask.length; i++) {
+          const a = data[i * 4 + 3];
+          mask[i] = a;
+          if (a >= 20) nonZero = true;
+        }
+
+        entry = nonZero ? { mask, adv, isEmpty: false } : { mask: EMPTY_MASK, adv, isEmpty: true };
+        glyphCache.set(ch, entry);
+        return entry;
+      }
+
+      function drawDitheredTriangle(p0, p1, p2, intensity, rimAmount) {
+        const minX = Math.max(0, Math.floor(Math.min(p0.sx, p1.sx, p2.sx)));
+        const maxX = Math.min(bufW - 1, Math.ceil(Math.max(p0.sx, p1.sx, p2.sx)));
+        const minY = Math.max(0, Math.floor(Math.min(p0.sy, p1.sy, p2.sy)));
+        const maxY = Math.min(bufH - 1, Math.ceil(Math.max(p0.sy, p1.sy, p2.sy)));
+
+        const area = (p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy);
+        if (Math.abs(area) < 0.5) return;
+        const invArea = 1 / area;
+
+        const density = state.ditherDensity;
+        const stressShift = state.stressLevel * 0.25;
+
+        for (let y = minY; y <= maxY; y++) {
+          const bayerRow = BAYER_4X4[y & 3];
+          const rowOff = y * bufW;
+          for (let x = minX; x <= maxX; x++) {
+            const w0 = ((p1.sx - x) * (p2.sy - y) - (p2.sx - x) * (p1.sy - y)) * invArea;
+            const w1 = ((p2.sx - x) * (p0.sy - y) - (p0.sx - x) * (p2.sy - y)) * invArea;
+            const w2 = 1 - w0 - w1;
+
+            if ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0)) {
+              const z = w0 * p0.z + w1 * p1.z + w2 * p2.z;
+              const zIdx = rowOff + x;
+              if (z < zBuffer[zIdx]) {
+                zBuffer[zIdx] = z;
+                const pIdx = zIdx * 4;
+                const threshold = bayerRow[x & 3];
+
+                const lit = (intensity * density) + stressShift;
+                if (lit > threshold) {
+                  // Oxidized blood-crimson & iron-red palette (#4a080c -> #8f0e14 -> #d41c24)
+                  if (rimAmount > 0.62 && lit > threshold + 0.28) {
+                    pixels[pIdx] = 212;     // #d41c24
+                    pixels[pIdx + 1] = 28;
+                    pixels[pIdx + 2] = 36;
+                  } else if (lit > threshold + 0.12) {
+                    pixels[pIdx] = 143;     // #8f0e14
+                    pixels[pIdx + 1] = 14;
+                    pixels[pIdx + 2] = 20;
+                  } else {
+                    pixels[pIdx] = 74;      // #4a080c
+                    pixels[pIdx + 1] = 8;
+                    pixels[pIdx + 2] = 12;
+                  }
+                } else {
+                  // Occlude background noise with pitch-black shadow mass
+                  pixels[pIdx] = 2;
+                  pixels[pIdx + 1] = 1;
+                  pixels[pIdx + 2] = 2;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      function rasterizeGlyphTri(p0, p1, p2, u0, v0, u1, v1, u2, v2, mask, glyphState, dissolveT, enterProgress, t) {
+        const padX = glyphState === 2 ? 2 : 0;
+        const minX = Math.max(0, Math.floor(Math.min(p0.sx, p1.sx, p2.sx)) - padX);
+        const maxX = Math.min(bufW - 1, Math.ceil(Math.max(p0.sx, p1.sx, p2.sx)) + padX);
+        const minY = Math.max(0, Math.floor(Math.min(p0.sy, p1.sy, p2.sy)));
+        const maxY = Math.min(bufH - 1, Math.ceil(Math.max(p0.sy, p1.sy, p2.sy)));
+        if (minX > maxX || minY > maxY) return;
+
+        const area = (p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy);
+        if (Math.abs(area) < 0.25) return;
+        const invArea = 1 / area;
+
+        const iz0 = 1 / p0.z, iz1 = 1 / p1.z, iz2 = 1 / p2.z;
+        const uz0 = u0 * iz0, vz0 = v0 * iz0;
+        const uz1 = u1 * iz1, vz1 = v1 * iz1;
+        const uz2 = u2 * iz2, vz2 = v2 * iz2;
+
+        const isDissolve = dissolveT > 0;
+        const isEntering = enterProgress < 1;
+        const tJitter = glyphState === 2 ? Math.floor(t * 20) : 0;
+
+        for (let y = minY; y <= maxY; y++) {
+          const bayerRow = BAYER_4X4[y & 3];
+          const rowOff = y * bufW;
+          const scanDim = (y & 1) === 0 ? 1.0 : 0.86;
+          let jitterX = 0;
+          if (glyphState === 2 && !isDissolve && hash2D(y, tJitter) > 0.82) {
+            jitterX = (y & 2) ? 1.4 : -1.4;
+          }
+
+          const py = y + 0.5;
+          for (let x = minX; x <= maxX; x++) {
+            const px = x + 0.5 + jitterX;
+            const w0 = ((p1.sx - px) * (p2.sy - py) - (p2.sx - px) * (p1.sy - py)) * invArea;
+            const w1 = ((p2.sx - px) * (p0.sy - py) - (p0.sx - px) * (p2.sy - py)) * invArea;
+            const w2 = 1 - w0 - w1;
+
+            if (w0 < -1e-5 || w1 < -1e-5 || w2 < -1e-5) continue;
+
+            const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+            if (iz <= 0) continue;
+            const z = 1 / iz;
+
+            const zIdx = rowOff + x;
+            const occluded = z >= zBuffer[zIdx];
+
+            const u = (w0 * uz0 + w1 * uz1 + w2 * uz2) * z;
+            const v = (w0 * vz0 + w1 * vz1 + w2 * vz2) * z;
+            if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+
+            const fx = u * (GLYPH_SIZE - 1);
+            const fy = v * (GLYPH_SIZE - 1);
+            const x0 = fx | 0;
+            const y0 = fy | 0;
+            const x1 = x0 < GLYPH_SIZE - 1 ? x0 + 1 : x0;
+            const y1 = y0 < GLYPH_SIZE - 1 ? y0 + 1 : y0;
+            const tx = fx - x0;
+            const ty = fy - y0;
+
+            const mRow0 = y0 * GLYPH_SIZE;
+            const mRow1 = y1 * GLYPH_SIZE;
+            const m00 = mask[mRow0 + x0];
+            const m10 = mask[mRow0 + x1];
+            const m01 = mask[mRow1 + x0];
+            const m11 = mask[mRow1 + x1];
+            const cov = ((m00 + (m10 - m00) * tx) * (1 - ty) + (m01 + (m11 - m01) * tx) * ty) * (1 / 255);
+
+            if (cov < 0.05) continue;
+
+            const bayer = bayerRow[x & 3];
+            let r = 0, g = 0, b = 0;
+
+            if (isDissolve) {
+              if (cov < 0.08) continue;
+              const eff = cov * (1 - dissolveT * 0.90);
+              if (eff <= bayer + dissolveT * 0.48) continue;
+              if (dissolveT < 0.45 && cov > 0.56) {
+                r = 184; g = 20; b = 28;
+              } else {
+                r = 143; g = 14; b = 20;
+              }
+            } else if (cov < 0.26) {
+              if (!occluded && (!isEntering || enterProgress > 0.35) && cov * 2.2 > bayer) {
+                r = 4; g = 2; b = 3;
+              } else {
+                continue;
+              }
+            } else {
+              if (isEntering) {
+                const matCov = cov * (0.28 + 0.72 * enterProgress);
+                if (matCov <= bayer + (1 - enterProgress) * 0.46) continue;
+              }
+
+              if (glyphState === 0) {
+                if (cov >= 0.46) {
+                  r = 142; g = 142; b = 136;
+                } else if (cov * 1.15 > bayer) {
+                  r = 86; g = 20; b = 24;
+                } else {
+                  continue;
+                }
+              } else if (glyphState === 2) {
+                if (cov >= 0.38) {
+                  r = 248; g = 248; b = 242;
+                } else if (cov * 1.25 > bayer) {
+                  r = 212; g = 28; b = 36;
+                } else {
+                  continue;
+                }
+              } else {
+                if (cov >= 0.42) {
+                  r = 234; g = 234; b = 226;
+                } else if (cov * 1.15 > bayer) {
+                  r = 158; g = 18; b = 24;
+                } else {
+                  continue;
+                }
+              }
+            }
+
+            if (!occluded) zBuffer[zIdx] = z;
+            const dim = occluded ? scanDim * 0.52 : scanDim;
+            const pIdx = zIdx * 4;
+            pixels[pIdx] = (r * dim) | 0;
+            pixels[pIdx + 1] = (g * dim) | 0;
+            pixels[pIdx + 2] = (b * dim) | 0;
+          }
+        }
+      }
+
+      function drawDitheredGlyphQuad(glyph, glyphState, rotMat, fov, camZ, cx, cy, dissolveT, enterProgress, t) {
+        if (glyph.isEmpty) return;
+        const hw = glyph.quadW * 0.5;
+        const hh = glyph.quadH * 0.5;
+        const cosY = glyph.cosYaw;
+        const sinY = glyph.sinYaw;
+
+        let dispX = 0;
+        let zPush = 0;
+        if (dissolveT > 0) {
+          const dir = glyph.uNorm >= 0 ? 1 : -1;
+          dispX = dir * (0.28 + Math.abs(glyph.uNorm) * 0.65) * dissolveT * dissolveT
+            + (hash2D(glyph.seqIdx, 7) - 0.5) * 0.24 * dissolveT;
+          zPush = 0.25 * dissolveT;
+        } else if (glyphState === 2) {
+          zPush = -0.28;
+        }
+
+        const bx = glyph.lx + dispX;
+        const by = glyph.ly;
+        const bz = glyph.lz;
+        const dx = hw * cosY;
+        const dz = hw * sinY;
+
+        for (let k = 0; k < 4; k++) {
+          const lx = k === 0 || k === 3 ? bx - dx : bx + dx;
+          const ly = k < 2 ? by - hh : by + hh;
+          const lz = k === 0 || k === 3 ? bz - dz : bz + dz;
+          applyRotMatrix(lx, ly, lz, rotMat, rotTmp);
+          const z = rotTmp.z + camZ + zPush;
+          if (z < 0.45) return;
+          const invZ = fov / z;
+          const c = qCorners[k];
+          c.x = rotTmp.x;
+          c.y = rotTmp.y;
+          c.z = z;
+          c.sx = cx + rotTmp.x * invZ;
+          c.sy = cy + rotTmp.y * invZ;
+        }
+
+        const mask = glyph.mask;
+        rasterizeGlyphTri(qCorners[0], qCorners[1], qCorners[2], 0, 0, 1, 0, 1, 1, mask, glyphState, dissolveT, enterProgress, t);
+        rasterizeGlyphTri(qCorners[0], qCorners[2], qCorners[3], 0, 0, 1, 1, 0, 1, mask, glyphState, dissolveT, enterProgress, t);
+      }
+
+      function drawRegTicksForBounds(bounds, rotMat, fov, camZ, cx, cy, enterProgress) {
+        if (enterProgress >= 0.96 || !bounds.length) return;
+        const tickLen = Math.max(2, Math.round((1 - enterProgress) * 7));
+        for (let i = 0; i < bounds.length; i++) {
+          const b = bounds[i];
+          for (let side = -1; side <= 1; side += 2) {
+            const lx = side < 0 ? b.minX : b.maxX;
+            applyRotMatrix(lx, b.ly, b.lz, rotMat, rotTmp);
+            const z = rotTmp.z + camZ;
+            if (z < 0.45) continue;
+            const invZ = fov / z;
+            const sx = Math.round(cx + rotTmp.x * invZ);
+            const sy = Math.round(cy + rotTmp.y * invZ);
+            for (let k = 0; k < tickLen; k++) {
+              const px = sx + side * k;
+              if (px >= 0 && px < bufW && sy >= 0 && sy < bufH) {
+                const pIdx = (sy * bufW + px) * 4;
+                pixels[pIdx] = 212;
+                pixels[pIdx + 1] = 28;
+                pixels[pIdx + 2] = 36;
+              }
+            }
+            for (let k = -2; k <= 2; k++) {
+              const py = sy + k;
+              if (sx >= 0 && sx < bufW && py >= 0 && py < bufH) {
+                const pIdx = (py * bufW + sx) * 4;
+                pixels[pIdx] = 143;
+                pixels[pIdx + 1] = 14;
+                pixels[pIdx + 2] = 20;
+              }
+            }
+          }
+        }
+      }
+
+      function drawDitheredLine(p0, p1) {
+        let x0 = Math.round(p0.sx), y0 = Math.round(p0.sy);
+        const x1 = Math.round(p1.sx), y1 = Math.round(p1.sy);
+        const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+        const sx = x0 < x1 ? 1 : -1;
+        const sy = y0 < y1 ? 1 : -1;
+        let err = dx - dy;
+        let step = 0;
+
+        while (true) {
+          if (x0 >= 0 && x0 < bufW && y0 >= 0 && y0 < bufH) {
+            if ((step & 1) === 0) {
+              const pIdx = (y0 * bufW + x0) * 4;
+              pixels[pIdx] = Math.min(255, pixels[pIdx] + 92);
+              pixels[pIdx + 1] = Math.min(255, pixels[pIdx + 1] + 18);
+              pixels[pIdx + 2] = Math.min(255, pixels[pIdx + 2] + 22);
+            }
+          }
+          if (x0 === x1 && y0 === y1) break;
+          const e2 = 2 * err;
+          if (e2 > -dy) { err -= dy; x0 += sx; }
+          if (e2 < dx) { err += dx; y0 += sy; }
+          step++;
+          if (step > 900) break;
+        }
+      }
+
+      // =======================================================================
+      // 9. MAIN REAL-TIME COMPOSITOR (60FPS)
+      // =======================================================================
+      function computeRowShift(yBuf, t, tearStrength, ptrYBuf) {
+        let rowShift = 0;
+        if (tearStrength > 0.02) {
+          const tearHash = hash2D(Math.floor(t * 9), yBuf >> 2);
+          if (tearHash > 1.0 - tearStrength * 0.14) {
+            rowShift = Math.floor((hash2D(yBuf, Math.floor(t * 17)) - 0.5) * 44 * tearStrength);
+          }
+        }
+
+        const dist = Math.abs(yBuf - ptrYBuf);
+        if (dist < 10) {
+          const prox = 1 - dist / 10;
+          rowShift += Math.round(Math.sin(t * 22 + yBuf) * 3 * prox);
+        }
+        return rowShift;
+      }
+
+      function renderFrame(dt) {
+        if (!imgData || !pixels || !bgMatrix || !state.mesh || !rowScratch) return;
+        const plate = PLATES[state.plateIndex];
+
+        // Advance song time smoothly between host 66ms ticks (or standalone demo)
+        if (S.playing) {
+          if (isDemo && !hasInit) {
+            S.t += dt;
+            if (demoDuration > 0 && S.t >= demoDuration) {
+              S.t = 0;
+              curIdx = -2;
+            }
+          } else if (hasInit) {
+            S.t = Math.min(S.t + dt, S.tickBaseTime + 0.14);
+          }
+          updateLyrics();
+        }
+
+        if (spatialDirty) {
+          rebuildActiveSpatialGlyphs();
+          spatialDirty = false;
+        }
+
+        if (lineEnterElapsed < ENTER_DURATION) {
+          lineEnterElapsed = Math.min(ENTER_DURATION, lineEnterElapsed + dt);
+        }
+        if (dissolveElapsed < DISSOLVE_DURATION) {
+          dissolveElapsed = Math.min(DISSOLVE_DURATION, dissolveElapsed + dt);
+        }
+
+        // Smooth pointer & stress interpolation (60fps-normalized)
+        const dtFrames = Math.min(4, dt * 60);
+        const ptrAlpha = 1 - Math.pow(1 - 0.08, dtFrames);
+        state.smoothPtrX += (state.pointerX - state.smoothPtrX) * ptrAlpha;
+        state.smoothPtrY += (state.pointerY - state.smoothPtrY) * ptrAlpha;
+
+        const targetStress = state.isStressing ? 1.0 : 0.0;
+        const stressRate = state.isStressing ? 0.18 : 0.06;
+        const stressAlpha = 1 - Math.pow(1 - stressRate, dtFrames);
+        state.stressLevel += (targetStress - state.stressLevel) * stressAlpha;
+        state.beatPulse *= Math.pow(0.02, dt);
+
+        if (!state.frozen) {
+          state.time += dt;
+        }
+
+        const t = state.time;
+        const gridScale = state.gridNoise;
+        const tearStrength = state.byteTear + state.stressLevel * 0.65;
+        const ptrYBuf = state.smoothPtrY * bufH;
+
+        // ---------------------------------------------------------------------
+        // LAYER 1: BACKGROUND MEMORY MATRIX
+        // ---------------------------------------------------------------------
+        zBuffer.fill(9999);
+        const totalPix = bufW * bufH;
+        for (let i = 0; i < totalPix; i++) {
+          const srcIdx = i * 3;
+          const dstIdx = i * 4;
+          pixels[dstIdx] = Math.min(255, bgMatrix[srcIdx] * gridScale);
+          pixels[dstIdx + 1] = Math.min(255, bgMatrix[srcIdx + 1] * gridScale);
+          pixels[dstIdx + 2] = Math.min(255, bgMatrix[srcIdx + 2] * gridScale);
+          pixels[dstIdx + 3] = 255;
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 2A: CENTRAL DITHERED DARK-INDUSTRIAL 3D STRUCTURE
+        // ---------------------------------------------------------------------
+        const mesh = state.mesh;
+        const rx = plate.baseRot.x + (state.smoothPtrY - 0.5) * 0.38 + Math.sin(t * 0.22) * 0.06;
+        const ry = plate.baseRot.y + (state.smoothPtrX - 0.5) * 0.52 + t * 0.14;
+        const rz = plate.baseRot.z + Math.cos(t * 0.17) * 0.03;
+
+        const fov = bufH * 0.88;
+        const camZ = 4.35;
+        const cx = bufW * 0.50;
+        const cy = bufH * 0.48;
+
+        computeRotMatrix(rx, ry, rz, meshRotMat);
+        const transformed = mesh.transformed;
+        const verts = mesh.vertices;
+        for (let i = 0; i < verts.length; i++) {
+          const v = verts[i];
+          applyRotMatrix(v.x, v.y, v.z, meshRotMat, rotTmp);
+          const z = rotTmp.z + camZ;
+          const invZ = fov / Math.max(0.5, z);
+          const tv = transformed[i];
+          tv.x = rotTmp.x;
+          tv.y = rotTmp.y;
+          tv.z = z;
+          tv.sx = cx + rotTmp.x * invZ;
+          tv.sy = cy + rotTmp.y * invZ;
+        }
+
+        const [lx, ly, lz] = plate.lightDir;
+        for (let i = 0; i < mesh.faces.length; i++) {
+          const [i0, i1, i2] = mesh.faces[i];
+          const v0 = transformed[i0], v1 = transformed[i1], v2 = transformed[i2];
+
+          const ux = v1.x - v0.x, uy = v1.y - v0.y, uz = v1.z - v0.z;
+          const vx = v2.x - v0.x, vy = v2.y - v0.y, vz = v2.z - v0.z;
+          let nx = uy * vz - uz * vy;
+          let ny = uz * vx - ux * vz;
+          let nz = ux * vy - uy * vx;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          nx /= len; ny /= len; nz /= len;
+
+          const dot = Math.max(0, nx * lx + ny * ly + nz * lz);
+          const rim = Math.pow(1 - Math.abs(nz), 1.6);
+          const intensity = dot * 0.78 + rim * 0.34;
+
+          drawDitheredTriangle(v0, v1, v2, intensity, rim);
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 2C: STRUCTURAL WIREFRAME FILAMENTS
+        // ---------------------------------------------------------------------
+        for (let i = 0; i < mesh.edges.length; i++) {
+          const [a, b] = mesh.edges[i];
+          drawDitheredLine(transformed[a], transformed[b]);
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 4: ASYMMETRIC PURE-BLACK FRAMEBUFFER DROPOUT COLUMNS
+        // ---------------------------------------------------------------------
+        for (let d = 0; d < plate.dropouts.length; d++) {
+          const drop = plate.dropouts[d];
+          const x0 = Math.max(0, Math.floor(drop.x * bufW));
+          const x1 = Math.min(bufW, Math.floor((drop.x + drop.w) * bufW));
+          for (let y = 0; y < bufH; y++) {
+            const rowOff = y * bufW;
+            for (let x = x0; x < x1; x++) {
+              const pIdx = (rowOff + x) * 4;
+              pixels[pIdx] = 0;
+              pixels[pIdx + 1] = 0;
+              pixels[pIdx + 2] = 0;
+            }
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 2B: 3D SPATIAL LYRIC GLYPHS (SHARED zBuffer + BAYER 4x4)
+        // ---------------------------------------------------------------------
+        const gRx = (state.smoothPtrY - 0.5) * 0.28 + Math.sin(t * 0.26) * 0.06 + plate.baseRot.x * 0.14;
+        const gRy = (state.smoothPtrX - 0.5) * 0.42 + Math.sin(t * 0.35) * 0.14 + plate.baseRot.y * 0.14;
+        const gRz = Math.cos(t * 0.19) * 0.03 + plate.baseRot.z * 0.22;
+        computeRotMatrix(gRx, gRy, gRz, glyphRotMat);
+
+        if (dissolveElapsed < DISSOLVE_DURATION && dissolveGlyphs.length > 0) {
+          const dissolveT = clamp(dissolveElapsed / DISSOLVE_DURATION, 0, 1);
+          for (let i = 0; i < dissolveGlyphs.length; i++) {
+            const g = dissolveGlyphs[i];
+            drawDitheredGlyphQuad(g, g.frozenState, glyphRotMat, fov, camZ, cx, cy, dissolveT, 1, t);
+          }
+        }
+
+        const enterProgress = clamp(lineEnterElapsed / ENTER_DURATION, 0, 1);
+        for (let i = 0; i < activeGlyphs.length; i++) {
+          const g = activeGlyphs[i];
+          const st = g.lineCharIndex >= 0 ? (yrStates[g.lineCharIndex] || 0) : g.frozenState;
+          drawDitheredGlyphQuad(g, st, glyphRotMat, fov, camZ, cx, cy, 0, enterProgress, t);
+        }
+        drawRegTicksForBounds(activeRowBounds, glyphRotMat, fov, camZ, cx, cy, enterProgress);
+
+        // ---------------------------------------------------------------------
+        // UNIFIED BYTE-TEAR PASS (IN-PLACE ACROSS BACKGROUND, MESH & LYRICS)
+        // ---------------------------------------------------------------------
+        const rowBytes = bufW * 4;
+        for (let y = 0; y < bufH; y++) {
+          const rowShift = computeRowShift(y, t, tearStrength, ptrYBuf);
+          if (rowShift === 0) continue;
+
+          const rowBase = y * rowBytes;
+          for (let i = 0; i < rowBytes; i++) {
+            rowScratch[i] = pixels[rowBase + i];
+          }
+          for (let x = 0; x < bufW; x++) {
+            let sx = x + rowShift;
+            if (sx < 0) sx = 0;
+            else if (sx >= bufW) sx = bufW - 1;
+            const src = sx * 4;
+            const dst = rowBase + x * 4;
+            pixels[dst] = rowScratch[src];
+            pixels[dst + 1] = rowScratch[src + 1];
+            pixels[dst + 2] = rowScratch[src + 2];
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 3: SURGICAL HORIZONTAL RGB PIXEL-SORTING SMEAR BAND
+        // ---------------------------------------------------------------------
+        if (state.rgbSmear > 0.01) {
+          const band = plate.smearBand;
+          const ptrOffsetY = (state.smoothPtrY - 0.5) * 0.09;
+          const bandCenterY = Math.floor((band.yNorm + ptrOffsetY) * bufH);
+          const bandHalfH = Math.floor((band.heightNorm * (0.85 + state.stressLevel * 0.35)) * bufH * 0.5);
+          const startXBase = Math.floor(band.startXNorm * bufW);
+          const smearAmt = state.rgbSmear;
+
+          const yMin = Math.max(0, bandCenterY - bandHalfH);
+          const yMax = Math.min(bufH - 1, bandCenterY + bandHalfH);
+
+          for (let y = yMin; y <= yMax; y++) {
+            const relY = (y - yMin) / Math.max(1, yMax - yMin);
+            const rowNoise = hash2D(y, Math.floor(t * 4));
+            const edgeJitter = Math.floor((rowNoise - 0.5) * 42 + Math.sin(y * 0.35 + t * 2) * 14);
+            const startX = Math.max(0, startXBase + edgeJitter);
+
+            let cr = 0, cg = 0, cb = 0;
+            if (relY < 0.22) {
+              const k = 1 - Math.abs(relY - 0.11) / 0.12;
+              cr = 0; cg = Math.floor(20 * k); cb = Math.floor(230 * k);
+            } else if (relY < 0.72) {
+              const k = 1 - Math.abs(relY - 0.48) / 0.28;
+              cr = Math.floor(12 * k); cg = Math.floor(184 * k); cb = Math.floor(46 * k);
+            } else {
+              const k = 1 - Math.abs(relY - 0.84) / 0.18;
+              cr = Math.floor(156 * k); cg = Math.floor(18 * k); cb = Math.floor(184 * k);
+            }
+
+            const scanMod = (y % 2 === 0) ? 1.0 : (0.55 + rowNoise * 0.35);
+            const rowOff = y * bufW;
+
+            for (let x = startX; x < bufW; x++) {
+              const ramp = Math.min(1, (x - startX) / 48);
+              const intensity = ramp * scanMod * smearAmt;
+              const pIdx = (rowOff + x) * 4;
+
+              pixels[pIdx] = Math.min(255, pixels[pIdx] + cr * intensity);
+              pixels[pIdx + 1] = Math.min(255, pixels[pIdx + 1] + cg * intensity);
+              pixels[pIdx + 2] = Math.min(255, pixels[pIdx + 2] + cb * intensity);
+            }
+          }
+        }
+
+        // Blit offscreen framebuffer to full-viewport canvas
+        offCtx.putImageData(imgData, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(offCanvas, 0, 0, canvas.width, canvas.height);
+      }
+
+      // =======================================================================
+      // 10. PLATE SWITCHING, READOUT & EDITORIAL LYRICS SYNC
+      // =======================================================================
+      function pulseStress(level) {
+        if (!CFG.shake) return;
+        const lv = clamp(num(level, 0.4), 0, 1);
+        state.stressLevel = Math.min(1, Math.max(state.stressLevel, lv));
+        state.beatPulse = Math.min(1, Math.max(state.beatPulse, lv));
+      }
+
+      function targetPlateForIndex(idx) {
+        if (CFG.plateMode === '0' || CFG.plateMode === '1' || CFG.plateMode === '2' || CFG.plateMode === '3') {
+          return Number(CFG.plateMode);
+        }
+        const safeIdx = Math.max(0, idx);
+        if (CFG.plateMode === 'quad') {
+          return Math.floor(safeIdx / 4) % PLATES.length;
+        }
+        return safeIdx % PLATES.length;
+      }
+
+      function switchPlate(index, withPulse) {
+        const nextIdx = ((index % PLATES.length) + PLATES.length) % PLATES.length;
+        const changed = (nextIdx !== state.plateIndex) || !state.mesh;
+        state.plateIndex = nextIdx;
+        const plate = PLATES[state.plateIndex];
+        if (changed) {
+          state.mesh = buildMesh(plate.geometryType);
+        }
+        if (withPulse) {
+          pulseStress(0.45);
+        }
+        updateReadout();
+        if (curIdx < 0) {
+          spatialDirty = true;
+        }
+      }
+
+      function updateReadout() {
+        elReadoutWrap.style.display = CFG.showReadout ? '' : 'none';
+        if (!CFG.showReadout) return;
+        const plate = PLATES[state.plateIndex];
+        const status = state.frozen
+          ? 'FRAME_FROZEN'
+          : (state.isStressing ? 'SIGNAL_STRESS' : 'SIGNAL_LOCKED');
+        const nextStr = `PLATE ${plate.id}/0${PLATES.length} // ${status} // ${bufW}x${bufH}_BUF`;
+        if (nextStr !== lastReadoutStr) {
+          lastReadoutStr = nextStr;
+          elReadout.textContent = nextStr;
+        }
+        if (state.frozen !== lastFrozenFlag) {
+          lastFrozenFlag = state.frozen;
+          elStatusDot.classList.toggle('frozen', state.frozen);
+        }
+      }
+
+      function buildSpatialGlyphs(items) {
+        if (!items || !items.length) return { glyphs: [], bounds: [] };
+
+        const flat = [];
+        let totalAdv = 0;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const cps = Array.from(item.ch);
+          for (let k = 0; k < cps.length; k++) {
+            const ch = cps[k];
+            const entry = getGlyphMask(ch);
+            flat.push({
+              ch,
+              entry,
+              adv: entry.adv,
+              lineCharIndex: item.lineCharIndex,
+              frozenState: item.state
+            });
+            totalAdv += entry.adv;
+          }
+        }
+        if (!flat.length) return { glyphs: [], bounds: [] };
+
+        const maxRowAdv = CFG.textSize === 's' ? 11.5 : (CFG.textSize === 'l' ? 8.4 : 9.8);
+        const baseSize = CFG.textSize === 's' ? 0.36 : (CFG.textSize === 'l' ? 0.54 : 0.45);
+        const aspectScale = clamp((bufW / Math.max(1, bufH)) / 1.45, 0.54, 1.0);
+        let glyphH = baseSize * aspectScale;
+
+        const rows = [];
+        if (totalAdv <= maxRowAdv) {
+          rows.push(flat);
+        } else {
+          let bestIdx = -1;
+          let bestScore = Infinity;
+          let cumAdv = 0;
+          let anyValidIdx = -1;
+          let anyBestScore = Infinity;
+
+          for (let i = 0; i < flat.length; i++) {
+            const cur = flat[i];
+            const isSpace = cur.ch === ' ' || cur.ch === '\t';
+            const leftAdv = cumAdv;
+            const rightAdv = totalAdv - cumAdv - (isSpace ? cur.adv : 0);
+
+            if (i > 0 && i < flat.length) {
+              const prev = flat[i - 1];
+              const prevSpace = prev.ch === ' ' || prev.ch === '\t';
+              const isCjkBound = CJK_CHAR_RE.test(cur.ch) || CJK_CHAR_RE.test(prev.ch);
+              const score = Math.abs(leftAdv - rightAdv) + Math.max(leftAdv, rightAdv) * 0.15;
+
+              if (isSpace || (!prevSpace && isCjkBound)) {
+                if (score < bestScore) {
+                  bestScore = score;
+                  bestIdx = i;
+                }
+              }
+              if (score < anyBestScore) {
+                anyBestScore = score;
+                anyValidIdx = i;
+              }
+            }
+            cumAdv += cur.adv;
+          }
+
+          const splitAt = bestIdx >= 0 ? bestIdx : (anyValidIdx >= 0 ? anyValidIdx : (flat.length >> 1));
+          const leftRow = flat.slice(0, splitAt);
+          const rightStart = (flat[splitAt] && (flat[splitAt].ch === ' ' || flat[splitAt].ch === '\t'))
+            ? splitAt + 1
+            : splitAt;
+          const rightRow = flat.slice(rightStart);
+          if (leftRow.length) rows.push(leftRow);
+          if (rightRow.length) rows.push(rightRow);
+        }
+
+        const rowAdvs = [];
+        let maxActualAdv = 0;
+        for (let r = 0; r < rows.length; r++) {
+          const row = rows[r];
+          while (row.length && (row[0].ch === ' ' || row[0].ch === '\t')) row.shift();
+          while (row.length && (row[row.length - 1].ch === ' ' || row[row.length - 1].ch === '\t')) row.pop();
+          let advSum = 0;
+          for (let c = 0; c < row.length; c++) advSum += row[c].adv;
+          rowAdvs.push(advSum);
+          if (advSum > maxActualAdv) maxActualAdv = advSum;
+        }
+
+        if (maxActualAdv > maxRowAdv && maxActualAdv > 0) {
+          glyphH *= clamp(maxRowAdv / maxActualAdv, 0.58, 1.0);
+        }
+
+        const charStepX = glyphH * 1.02;
+        const rowStepY = glyphH * 1.24;
+        const quadH = glyphH * (GLYPH_SIZE / 40);
+        const quadW = quadH;
+
+        const glyphs = [];
+        const bounds = [];
+        let seqIdx = 0;
+
+        for (let r = 0; r < rows.length; r++) {
+          const row = rows[r];
+          if (!row.length) continue;
+          const ly = (r - (rows.length - 1) * 0.5) * rowStepY;
+          const rowW = rowAdvs[r] * charStepX;
+          let cursorX = -rowW * 0.5;
+          let rowMinZ = 99;
+
+          for (let c = 0; c < row.length; c++) {
+            const item = row[c];
+            const gw = item.adv * charStepX;
+            const lx = cursorX + gw * 0.5;
+            cursorX += gw;
+
+            if (item.entry.isEmpty) {
+              seqIdx++;
+              continue;
+            }
+
+            const uNorm = rowW > 0.01 ? clamp(lx / (rowW * 0.5), -1, 1) : 0;
+            let lz = -0.58;
+            let yaw = 0;
+
+            if (CFG.lyricSpace === 'orbit') {
+              const angle = uNorm * 1.42;
+              lz = -1.48 + (1 - Math.cos(angle)) * 0.85 + (r === 0 ? -0.06 : 0.06) + ((seqIdx & 1) ? -0.04 : 0.04);
+              yaw = uNorm * 0.44;
+            } else if (CFG.lyricSpace === 'front') {
+              lz = -1.78 - 0.04 * Math.cos(uNorm * 1.4) + (r === 0 ? -0.02 : 0.02);
+              yaw = 0;
+            } else {
+              lz = -1.52 + Math.sin(uNorm * 2.5 + r * 1.35) * 0.22 + ((seqIdx & 1) ? -0.05 : 0.05);
+              yaw = uNorm * 0.12;
+            }
+
+            if (lz < rowMinZ) rowMinZ = lz;
+
+            glyphs.push({
+              mask: item.entry.mask,
+              isEmpty: item.entry.isEmpty,
+              lx,
+              ly,
+              lz,
+              cosYaw: Math.cos(yaw),
+              sinYaw: Math.sin(yaw),
+              quadW,
+              quadH,
+              uNorm,
+              seqIdx,
+              lineCharIndex: item.lineCharIndex,
+              frozenState: item.frozenState
+            });
+            seqIdx++;
+          }
+
+          bounds.push({
+            minX: -rowW * 0.5 - glyphH * 0.25,
+            maxX: rowW * 0.5 + glyphH * 0.25,
+            ly,
+            lz: rowMinZ
+          });
+        }
+
+        return { glyphs, bounds };
+      }
+
+      function snapshotToDissolve() {
+        if (!activeGlyphs.length) return;
+        for (let i = 0; i < activeGlyphs.length; i++) {
+          const g = activeGlyphs[i];
+          g.frozenState = g.lineCharIndex >= 0 ? (yrStates[g.lineCharIndex] || 0) : g.frozenState;
+        }
+        dissolveGlyphs = activeGlyphs;
+        dissolveElapsed = 0;
+      }
+
+      function rebuildActiveSpatialGlyphs() {
+        let items;
+        if (curIdx >= 0 && S.lines[curIdx]) {
+          const chars = S.lines[curIdx].chars;
+          items = new Array(chars.length);
+          for (let i = 0; i < chars.length; i++) {
+            items[i] = { ch: chars[i].ch, lineCharIndex: i, state: yrStates[i] || 0 };
+          }
+        } else {
+          const plate = PLATES[state.plateIndex];
+          const fallback = Array.from(songMeta.name || plate.title);
+          items = new Array(fallback.length);
+          for (let i = 0; i < fallback.length; i++) {
+            items[i] = { ch: fallback[i], lineCharIndex: -1, state: 1 };
+          }
+        }
+        const built = buildSpatialGlyphs(items);
+        activeGlyphs = built.glyphs;
+        activeRowBounds = built.bounds;
+      }
+
+      function renderTitleForCurrentIndex() {
+        yrStates = [];
+        lineEnterElapsed = 0;
+
+        if (curIdx >= 0 && S.lines[curIdx]) {
+          const chars = S.lines[curIdx].chars;
+          for (let i = 0; i < chars.length; i++) {
+            yrStates.push(0);
+          }
+          updateCharHighlights();
+        }
+        rebuildActiveSpatialGlyphs();
+        spatialDirty = false;
+      }
+
+      function updateCharHighlights() {
+        if (curIdx < 0 || !S.lines[curIdx] || !yrStates.length) return;
+        const chars = S.lines[curIdx].chars;
+        const t = S.t;
+        for (let i = 0; i < chars.length; i++) {
+          const c = chars[i];
+          let nextState = 0;
+          if (t >= c.tEnd) {
+            nextState = 1;
+          } else if (t >= c.tStart) {
+            nextState = 2;
+          }
+          yrStates[i] = nextState;
+        }
+      }
+
+      function computeLyricIdx(t) {
+        const lines = S.lines;
+        if (!lines || !lines.length) return -1;
+        let lo = 0, hi = lines.length - 1, found = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (lines[mid].t <= t + 0.02) {
+            found = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        if (found < 0) return -1;
+        const cur = lines[found];
+        const nextT = (found + 1 < lines.length) ? lines[found + 1].t : Infinity;
+        const lastCharEnd = cur.chars.length ? cur.chars[cur.chars.length - 1].tEnd : (cur.t + cur.dur);
+        if (cur.dur > 9.5 && t > Math.max(cur.t + 1.6, lastCharEnd + 2.4) && t < nextT - 0.5) {
+          return -1;
+        }
+        if (found === lines.length - 1 && t > Math.max(cur.t + cur.dur + 1.8, lastCharEnd + 3.0)) {
+          return -1;
+        }
+        return found;
+      }
+
+      function updateLyrics() {
+        const targetIdx = computeLyricIdx(S.t);
+        if (targetIdx !== curIdx) {
+          const prevIdx = curIdx;
+          if (prevIdx !== -2 && activeGlyphs.length > 0) {
+            snapshotToDissolve();
+          }
+          curIdx = targetIdx;
+          S.idx = curIdx;
+          const desiredPlate = targetPlateForIndex(curIdx);
+          if (desiredPlate !== state.plateIndex) {
+            switchPlate(desiredPlate, prevIdx !== -2 && curIdx >= 0);
+          } else if (prevIdx !== -2 && curIdx >= 0) {
+            pulseStress(0.42);
+          }
+          renderTitleForCurrentIndex();
+        } else {
+          updateCharHighlights();
+        }
+      }
+
+      // =======================================================================
+      // 11. YRC LYRIC PARSER & STANDALONE DEMO FALLBACK
+      // =======================================================================
+      function parseLines(rawLines) {
+        if (!Array.isArray(rawLines)) return [];
+        const temp = [];
+        for (let i = 0; i < rawLines.length; i++) {
+          const l = rawLines[i];
+          if (!l || typeof l !== 'object') continue;
+          const text = l.text == null ? '' : String(l.text).trim();
+          if (!text) continue;
+          const t = Math.max(0, num(l.t, 0));
+          const dur = Math.max(0, num(l.dur, 0));
+          temp.push({ t, dur, text, rawChars: Array.isArray(l.chars) ? l.chars : null });
+        }
+        temp.sort((a, b) => a.t - b.t);
+        if (temp.length > 1500) temp.length = 1500;
+
+        const out = [];
+        for (let i = 0; i < temp.length; i++) {
+          const item = temp[i];
+          const t = item.t;
+          let dur = item.dur;
+          if (!(dur > 0)) {
+            dur = (i + 1 < temp.length) ? Math.max(0.4, temp[i + 1].t - t) : 5.5;
+          }
+          const end = t + dur;
+          const chars = [];
+
+          if (item.rawChars && item.rawChars.length > 0) {
+            let firstValidT = NaN;
+            for (let k = 0; k < item.rawChars.length; k++) {
+              const rc = item.rawChars[k];
+              if (rc && Number.isFinite(Number(rc.t))) {
+                firstValidT = Number(rc.t);
+                break;
+              }
+            }
+            // Auto-detect relative vs absolute char timestamps
+            const isRelative = Number.isFinite(firstValidT) && t > 0.05 && firstValidT < t - 0.08;
+            const rLen = item.rawChars.length;
+
+            for (let k = 0; k < rLen; k++) {
+              const rc = item.rawChars[k] || {};
+              const cStr = rc.c != null ? String(rc.c) : (rc.ch != null ? String(rc.ch) : '');
+              if (!cStr) continue;
+              const rawCt = Number(rc.t);
+              let ct = Number.isFinite(rawCt)
+                ? (isRelative ? t + rawCt : rawCt)
+                : (t + (k / Math.max(1, rLen)) * dur * 0.90);
+              if (ct < t) ct = t;
+              chars.push({ ch: cStr, tStart: ct, tEnd: end });
+            }
+
+            for (let j = 0; j < chars.length; j++) {
+              if (j + 1 < chars.length) {
+                chars[j].tEnd = Math.max(chars[j].tStart + 0.05, chars[j + 1].tStart);
+              } else {
+                chars[j].tEnd = Math.max(chars[j].tStart + 0.14, end);
+              }
+            }
+          }
+
+          if (!chars.length) {
+            const glyphs = Array.from(item.text);
+            const span = Math.max(0.35, dur * 0.90);
+            const step = span / Math.max(1, glyphs.length);
+            for (let g = 0; g < glyphs.length; g++) {
+              const gs = t + g * step;
+              chars.push({ ch: glyphs[g], tStart: gs, tEnd: gs + Math.max(0.08, step) });
+            }
+          }
+
+          out.push({ t, dur, text: item.text, chars });
+        }
+        return out;
+      }
+
+      function startStandaloneDemo() {
+        if (hasInit) return;
+        isDemo = true;
+        songMeta.name = 'KLEIN1024 // ARCHIVE STREAM';
+        songMeta.artist = 'SIGNAL_PREVIEW';
+        const demoRaw = [
+          { t: 0.0, dur: 4.5, text: 'Klein1024 // 暗工业档案' },
+          { t: 4.5, dur: 4.5, text: 'Bayer 4x4 抖动铸铁穹顶与氧化铁红边缘光' },
+          { t: 9.0, dur: 4.5, text: '内存矩阵字节撕裂 · 局部 RGB 像素涂抹色散带' },
+          { t: 13.5, dur: 4.5, text: '垂直帧缓冲黑洞丢帧列 · 逐字信号锁定读数' }
+        ];
+        S.lines = parseLines(demoRaw);
+        S.t = 0;
+        S.tickBaseTime = 0;
+        S.playing = true;
+        demoDuration = 18.0;
+        curIdx = -2;
+        updateLyrics();
+      }
+
+      // =======================================================================
+      // 12. LIZI HOST SETTINGS & MESSAGE PROTOCOL
+      // =======================================================================
+      function applySetting(key, value) {
+        if (key === 'plateMode') {
+          const valid = value === 'line' || value === 'quad' || value === '0' || value === '1' || value === '2' || value === '3';
+          CFG.plateMode = valid ? value : 'line';
+          const target = targetPlateForIndex(curIdx);
+          if (target !== state.plateIndex) {
+            switchPlate(target, false);
+          }
+        } else if (key === 'lyricSpace') {
+          const nextSpace = (value === 'orbit' || value === 'front') ? value : 'interlock';
+          if (nextSpace !== CFG.lyricSpace) {
+            CFG.lyricSpace = nextSpace;
+            spatialDirty = true;
+          }
+        } else if (key === 'showReadout') {
+          CFG.showReadout = !!value;
+          updateReadout();
+        } else if (key === 'ditherDensity') {
+          CFG.ditherDensity = clamp(num(value, 0.78), 0.2, 1.4);
+          state.ditherDensity = CFG.ditherDensity;
+        } else if (key === 'rgbSmear') {
+          CFG.rgbSmear = clamp(num(value, 0.85), 0.0, 1.6);
+          state.rgbSmear = CFG.rgbSmear;
+        } else if (key === 'byteTear') {
+          CFG.byteTear = clamp(num(value, 0.24), 0.0, 1.0);
+          state.byteTear = CFG.byteTear;
+        } else if (key === 'gridNoise') {
+          CFG.gridNoise = clamp(num(value, 0.68), 0.0, 1.4);
+          state.gridNoise = CFG.gridNoise;
+        } else if (key === 'shake') {
+          CFG.shake = !!value;
+          if (!CFG.shake) {
+            state.beatPulse = 0;
+            if (!state.isStressing) state.stressLevel = 0;
+          }
+        } else if (key === 'textSize') {
+          const nextSize = (value === 's' || value === 'l') ? value : 'm';
+          if (nextSize !== CFG.textSize) {
+            CFG.textSize = nextSize;
+            spatialDirty = true;
+          }
+        } else if (key === 'quality') {
+          const nextQ = (value === 'low' || value === 'mid' || value === 'high') ? value : autoQuality();
+          if (nextQ !== CFG.quality) {
+            CFG.quality = nextQ;
+            handleResize(true);
+          }
+        }
+      }
+
+      window.addEventListener('message', function (ev) {
+        const d = ev.data;
+        if (!d || d.__c100 !== 1) return;
+        const p = d.payload || {};
+
+        if (d.type === 'init') {
+          if (demoTimer) {
+            clearTimeout(demoTimer);
+            demoTimer = 0;
+          }
+          hasInit = true;
+          isDemo = false;
+
+          if (p.song && typeof p.song === 'object') {
+            songMeta.name = p.song.name ? String(p.song.name) : '';
+            const ar = p.song.artists;
+            if (Array.isArray(ar)) {
+              songMeta.artist = ar.filter((x) => x != null && x !== '').join(' / ');
+            } else {
+              songMeta.artist = ar ? String(ar) : '';
+            }
+          } else {
+            songMeta.name = '';
+            songMeta.artist = '';
+          }
+
+          S.lines = parseLines(p.lines);
+          S.duration = Math.max(0, num(p.duration, 0));
+          S.playing = (typeof p.playing === 'boolean') ? p.playing : true;
+          S.t = 0;
+          S.tickBaseTime = 0;
+          curIdx = -2;
+          S.idx = -1;
+          dissolveGlyphs = [];
+          dissolveElapsed = DISSOLVE_DURATION;
+
+          switchPlate(targetPlateForIndex(0), false);
+          pulseStress(0.55);
+          updateLyrics();
+          spatialDirty = true;
+        } else if (d.type === 'tick') {
+          const tt = Number(p.time);
+          if (Number.isFinite(tt)) {
+            S.t = tt;
+            S.tickBaseTime = tt;
+          }
+          if (typeof p.playing === 'boolean') S.playing = p.playing;
+          updateLyrics();
+        } else if (d.type === 'beat') {
+          const lv = clamp(num(p.level, 0.4), 0, 1);
+          if (CFG.shake && lv > 0.08) {
+            pulseStress(0.14 + lv * 0.65);
+          }
+        } else if (d.type === 'live') {
+          liveState.bpm = num(p.bpm, liveState.bpm);
+          liveState.level = clamp(num(p.level, liveState.level), 0, 1);
+          liveState.bass = clamp(num(p.bass, liveState.bass), 0, 1);
+          liveState.mid = clamp(num(p.mid, liveState.mid), 0, 1);
+          liveState.treble = clamp(num(p.treble, liveState.treble), 0, 1);
+          if (typeof p.playing === 'boolean') S.playing = p.playing;
+
+          if (CFG.shake && liveState.bass > 0.65) {
+            const now = performance.now();
+            if (now - lastLivePulseAt > 280) {
+              lastLivePulseAt = now;
+              pulseStress(0.24 + (liveState.bass - 0.65) * 1.1);
+            }
+          }
+        } else if (d.type === 'setting') {
+          applySetting(p.key, p.value);
+        }
+      });
+
+      // =======================================================================
+      // 13. INTERACTION & HOST ACTIVITY FORWARDING
+      // =======================================================================
+      let lastActivity = 0;
+      function postActivity() {
+        const now = performance.now();
+        if (now - lastActivity < 140) return;
+        lastActivity = now;
+        try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+      }
+
+      window.addEventListener('resize', () => handleResize(false));
+
+      window.addEventListener('pointermove', (e) => {
+        state.pointerX = e.clientX / Math.max(1, window.innerWidth);
+        state.pointerY = e.clientY / Math.max(1, window.innerHeight);
+        postActivity();
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches[0]) {
+          state.pointerX = e.touches[0].clientX / Math.max(1, window.innerWidth);
+          state.pointerY = e.touches[0].clientY / Math.max(1, window.innerHeight);
+        }
+        postActivity();
+      }, { passive: true });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+          state.pointerX = e.clientX / Math.max(1, window.innerWidth);
+          state.pointerY = e.clientY / Math.max(1, window.innerHeight);
+        }
+        state.isStressing = true;
+        postActivity();
+        updateReadout();
+      });
+
+      function releaseStress() {
+        if (state.isStressing) {
+          state.isStressing = false;
+          updateReadout();
+        }
+      }
+
+      window.addEventListener('pointerup', releaseStress);
+      window.addEventListener('pointercancel', releaseStress);
+      window.addEventListener('blur', releaseStress);
+
+      window.addEventListener('keydown', (e) => {
+        postActivity();
+        if (e.code === 'Space' || e.key === ' ') {
+          try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+        }
+      });
+
+      // =======================================================================
+      // 14. BOOTSTRAP & ANIMATION LOOP
+      // =======================================================================
+      function sendReady() {
+        if (readySent) return;
+        readySent = true;
+        try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+        lastTime = now;
+        renderFrame(dt);
+        requestAnimationFrame(loop);
+      }
+
+      handleResize(true);
+      switchPlate(0, false);
+      renderTitleForCurrentIndex();
+      renderFrame(0);
+      sendReady();
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => handleResize(false));
+        ro.observe(document.documentElement);
+      }
+
+      demoTimer = setTimeout(startStandaloneDemo, 1200);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

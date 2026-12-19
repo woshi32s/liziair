@@ -48,6 +48,8 @@
      phone.js 会在这层外面再包一段（先收手机歌词面板）。
      只有回到大厅才返回 'exit'，交给安卓壳退出 App。 */
   window.__liziPhoneBack = function () {
+    if(document.getElementById('phone-remix')?.open){window.LIZI_REMIX.close();return true}
+    if(document.body.classList.contains('is-mixsuite-open')){window.LIZI_MIXSUITE.close();return true}
     /* 引导层优先：返回键先收引导，别直接退 App。 */
     if (window.LIZI_TOUR && window.LIZI_TOUR.running) {
       try { window.LIZI_TOUR.close(); } catch (e) {}
@@ -59,6 +61,22 @@
     }
     if (window.LIZI_VIDEO_EXPORT && typeof window.LIZI_VIDEO_EXPORT.isOpen === 'function' && window.LIZI_VIDEO_EXPORT.isOpen()) {
       try { window.LIZI_VIDEO_EXPORT.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_SALTLINE && typeof window.LIZI_SALTLINE.isOpen === 'function' && window.LIZI_SALTLINE.isOpen()) {
+      try { window.LIZI_SALTLINE.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_TAGE_IMPACT && typeof window.LIZI_TAGE_IMPACT.isOpen === 'function' && window.LIZI_TAGE_IMPACT.isOpen()) {
+      try { window.LIZI_TAGE_IMPACT.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_AFTERSHOCK && typeof window.LIZI_AFTERSHOCK.isOpen === 'function' && window.LIZI_AFTERSHOCK.isOpen()) {
+      try { window.LIZI_AFTERSHOCK.close(); } catch (e) {}
+      return true;
+    }
+    if (window.LIZI_WORLDCUP && typeof window.LIZI_WORLDCUP.isOpen === 'function' && window.LIZI_WORLDCUP.isOpen()) {
+      try { window.LIZI_WORLDCUP.close(); } catch (e) {}
       return true;
     }
     if (window.LIZI_RING_ESCAPE && typeof window.LIZI_RING_ESCAPE.isOpen === 'function' && window.LIZI_RING_ESCAPE.isOpen()) {
@@ -108,7 +126,7 @@
     document.addEventListener('selectstart', blockSelect, true);
   } else {
     document.addEventListener('selectstart', function (e) {
-      if (window.matchMedia && window.matchMedia('(max-width: 560px)').matches) blockSelect(e);
+      if (window.matchMedia && window.matchMedia('(max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px)').matches) blockSelect(e);
     }, true);
   }
 })();
@@ -198,6 +216,10 @@
   else mount();
 })();
 </script>
+<link rel="stylesheet" href="tools/mixsuite/mixsuite.css">
+<link rel="stylesheet" href="/m/refresh.css">
+<script defer src="tools/mixsuite/mixsuite.js"></script>
+<script defer src="/m/remix-mobile.js"></script><link rel="stylesheet" href="/m/landscape.css">
 </head>
 <!-- pbn-off 永久写在 body 上：主页面播放条整体撤掉（皮肤 / 新版底栏脚本都不再加载），
      第一帧就把新旧两条底栏都藏住，--player-h 归零让视图铺到底。
@@ -367,7 +389,7 @@
       <div class="hall-hero__badge"><b>上次听到</b><span>·</span><span id="hall-hero-when">还没播过</span></div>
       <div class="hall-hero__meta">
         <div class="hall-hero__text">
-          <h1 class="hall-hero__title" id="hall-hero-title">从下面挑一个平台开始</h1>
+          <h1 class="hall-hero__title" id="hall-hero-title">选择音乐平台</h1>
           <p class="hall-hero__sub" id="hall-hero-sub">点已登录的平台方块，进入它的专属首页</p>
         </div>
         <div class="hall-hero__acts">
@@ -937,6 +959,10 @@
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M10 9.5V19.5"/></svg>
           <span class="setnav__label">播放页</span>
         </button>
+        <button class="setnav__item" type="button" data-sec="set-sec-ring">
+          <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="6"/><circle cx="12" cy="6" r="2"/></svg>
+          <span class="setnav__label">环形选歌</span>
+        </button>
         <button class="setnav__item" type="button" data-sec="set-sec-picture">
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 15l2.6-3 2.1 2.3 1.7-1.8L18 15"/><circle cx="9" cy="9" r="1.1"/></svg>
           <span class="setnav__label">画质</span>
@@ -959,7 +985,7 @@
         </button>
         <button class="setnav__item" type="button" data-sec="set-sec-hotupdate">
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.4 6.3M3 12a9 9 0 0 1 15.4-6.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
-          <span class="setnav__label">在线热更新</span>
+          <span class="setnav__label">更新</span>
         </button>
         <button class="setnav__item" type="button" data-sec="set-sec-about">
           <svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/></svg>
@@ -1280,7 +1306,10 @@
         <h2 class="setpage__h" id="setpage-h-nowlayout">播放页排版</h2>
       <!-- 4 套播放页版式（默认 + 3 套）；卡片、预览和选择逻辑都在 player-layouts/ -->
       <p class="setpage__note">选一种立刻生效，只改播放页；不喜欢就点「默认」。</p>
-      <div id="now-layout-picker"></div>
+      <div class="setpage__row" id="land-home">
+<span class="setpage__label">横屏首页</span><div class="setpage__seg" role="group" aria-label="横屏首页">
+<button type="button" data-home-mode="split">左右分栏</button><button type="button" data-home-mode="classic">经典上下</button></div></div>
+<div id="now-layout-picker"></div>
       <!-- 播放页底部胶囊（控制全屏形态底部液态胶囊与入口位置） -->
       <div class="setpage__row setpage__row--switch" id="set-immersive-home-row">
         <span class="setpage__label-group">
@@ -1322,6 +1351,19 @@
     </section>
 
     <!-- ---------- 画质 ---------- -->
+      <section class="setpage__sec setcard setcard--wide" id="set-sec-ring" aria-labelledby="ring-heading">
+        <h2 class="setpage__h" id="ring-heading">环形选歌</h2>
+        <div id="ring-settings">
+          <div class="rp-live">
+            <div class="rp-stage" role="group" aria-label="拖动预览选歌效果" tabindex="0">
+              <div class="hcc__fx"></div><div class="hcc__view"><div class="hcc__camera"><div class="hcc__ring"></div></div></div>
+              <span class="rp-tip">左右拖动预览</span>
+            </div>
+            <div class="rp-actions"><button type="button" data-step="-1" aria-label="上一款">‹</button><strong aria-live="polite"></strong><button type="button" data-step="1" aria-label="下一款">›</button><button type="button" class="rp-apply">应用</button></div>
+          </div>
+          <div class="rp-pick"><div class="rp-tabs" role="group" aria-label="样式分类"></div><div class="rp-list" role="group" aria-label="选歌样式"></div></div>
+        </div>
+      </section>
       <section class="setpage__sec setcard setcard--half" id="set-sec-picture" aria-labelledby="setpage-h-picture">
         <h2 class="setpage__h" id="setpage-h-picture">画质</h2>
       <!-- 全局画质（2026-11-21）：这里存全局默认，作用于形态画面。
@@ -1781,22 +1823,22 @@
 
     <!-- ---------- 在线热更新（GitHub / 镜像全模块热更） ---------- -->
     <section class="setpage__sec setcard setcard--wide" id="set-sec-hotupdate" aria-labelledby="setpage-h-hotupdate">
-      <div class="sethot__head">
-        <div>
-          <h2 class="setpage__h" id="setpage-h-hotupdate">在线热更新</h2>
-          <p class="setpage__note" id="sethot-summary">支持核心界面、视觉形态、更多工具、独立模块与音源适配从 GitHub 热更新（含版本校验与异常自动回滚）。</p>
-        </div>
-        <div class="sethot__acts">
-          <button class="setpage__act setpage__act--primary" id="btn-sethot-check" type="button">检查热更新</button>
-          <button class="setpage__act" id="btn-sethot-update-all" type="button" hidden>一键同步全部</button>
-          <button class="setpage__act" id="btn-sethot-revert-all" type="button" hidden>还原内置版</button>
-        </div>
+      <h2 class="setpage__h" id="setpage-h-hotupdate">更新</h2>
+      <div class="setupd__controls">
+        <button class="setpage__act setpage__act--primary" id="btn-sethot-check" type="button">检查更新</button>
+        <button class="setpage__act" id="btn-sethot-update-all" type="button" hidden>立即更新</button>
+        <span class="setpage__updstate" id="set-upd-state" role="status" aria-live="polite"></span>
       </div>
+      <p class="setpage__note setupd__version" id="set-app-version">1.2.0.1215.1</p>
       <div class="sethot__rollback" id="sethot-rollback-note" hidden></div>
       <div class="sethot__reload" id="sethot-reload-bar" hidden>
-        <span id="sethot-reload-text">热更新已应用，刷新界面后生效</span>
+        <span id="sethot-reload-text">更新已下载，刷新后生效</span>
         <button class="setpage__act setpage__act--primary" id="btn-sethot-reload" type="button">立即刷新生效</button>
       </div>
+      <details class="setupd__details" id="sethot-details">
+        <summary>更新详情</summary>
+        <p class="setpage__note" id="sethot-summary"></p>
+        <button class="setpage__act" id="btn-sethot-revert-all" type="button" hidden>还原内置版</button>
       <div class="sethot__mirror">
         <input class="sethot__input" id="sethot-cn-mirror" type="url" autocomplete="off" spellcheck="false"
                placeholder="可选：国内直连镜像地址（支持直接粘贴 GitCode / Gitee 仓库地址或 CDN 前缀）">
@@ -1811,8 +1853,9 @@
         <button class="sethot__tab" type="button" role="tab" aria-selected="false" data-hot-scope="services">音源适配</button>
       </div>
       <div class="sethot__list" id="sethot-list">
-        <p class="sethot__empty">点击「检查热更新」从 GitHub 同步最新模块清单</p>
+        <p class="sethot__empty">检查更新后可查看模块详情</p>
       </div>
+      </details>
     </section>
 
     <!-- ---------- 关于 ---------- -->
@@ -1821,14 +1864,6 @@
       <div class="setpage__row">
         <span class="setpage__label">关于 LIZI</span>
         <span class="setpage__val">LIZI Air</span>
-      </div>
-      <div class="setpage__row setpage__row--update">
-        <span class="setpage__label">版本</span>
-        <span class="setpage__val" id="set-app-version">1.2.0</span>
-        <span class="setpage__updstate" id="set-upd-state" role="status" aria-live="polite"></span>
-        <!-- 仅桌面壳 / 安卓壳显示（app.js 在 window.__desktop 或
-             window.__liziNative 存在时取消 hidden） -->
-        <button class="setpage__checkupd" id="set-check-update" type="button" hidden>检查更新</button>
       </div>
       <!-- 运行环境诊断：内核能力 + 安卓壳里的媒体卡状态（通知开关 / 权限 / 通道 / 会话）。
            只在报障时让用户截图，不参与任何渲染判断；内容由 app.js 的 LIZI_DIAG 填。 -->
@@ -2536,76 +2571,6 @@
   </div>
 </div>
 
-<!-- ============================ 形态长廊 · 球面画廊 ============================
-     626 个形态铺在一颗可无限旋转的球面上：经度无缝循环，两极夹在 ±80°。
-     只有「朝前、在视口内、离镜头中心一定角度内」的一小撮格子会挂实时 iframe
-     （桌面 10 个并发 / 移动 5 个），转出可见区就卸掉 src，转回来再挂。
-     第一次点格子 → 黑底细线的整屏预览；第二次点 → 圆形蒙版扩到满屏并 applyStage。
-     球面用 DOM + translate3d/scale/rotateY 逐格投影，不用 CSS 3D 球、不用 WebGL。 -->
-<div class="stagepick" id="stage-pick" role="dialog" aria-modal="true" aria-labelledby="stage-pick-t" hidden>
-  <header class="stagepick__head">
-    <span class="stagepick__lines" aria-hidden="true"></span>
-    <div class="stagepick__brand">
-      <h2 class="stagepick__t" id="stage-pick-t">形态长廊</h2>
-      <p class="stagepick__sub" id="stage-pick-sub">626 个版本</p>
-    </div>
-    <div class="stagepick__tabs" id="stage-pick-tabs" role="tablist" aria-label="形态筛选">
-      <button class="stagepick__tab is-on" type="button" role="tab" aria-selected="true" data-tab="all">全部</button>
-      <button class="stagepick__tab" type="button" role="tab" aria-selected="false" data-tab="featured">精选</button>
-      <button class="stagepick__tab" type="button" role="tab" aria-selected="false" data-tab="category">分类</button>
-    </div>
-    <div class="stagepick__tools">
-      <div class="stagepick__search" id="stage-pick-search" hidden>
-        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="stage-pick-q" type="search" placeholder="编号 / 名字 / 描述" autocomplete="off" spellcheck="false" aria-label="搜索形态">
-        <button class="stagepick__clear" id="stage-pick-clear" type="button" aria-label="清空搜索">
-          <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
-        </button>
-      </div>
-      <button class="stagepick__ic" id="stage-pick-search-btn" type="button" aria-label="搜索形态" aria-expanded="false" aria-controls="stage-pick-search">
-        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
-      </button>
-      <button class="stagepick__x" id="stage-pick-x" aria-label="关闭">
-        <svg class="ico" aria-hidden="true"><use href="#i-close"/></svg>
-      </button>
-    </div>
-  </header>
-  <div class="stagepick__viewport" id="stage-pick-scroll">
-    <div class="stagepick__orb" id="stage-pick-grid"></div>
-    <p class="stagepick__empty" id="stage-pick-empty" hidden>
-      <span class="stagepick__empty-t" id="stage-pick-empty-t">还在整理，先留空</span>
-      <span class="stagepick__empty-d" id="stage-pick-empty-d">这一栏还没有内容</span>
-    </p>
-    <p class="stagepick__hint" aria-hidden="true">拖动旋转 · 点击预览</p>
-  </div>
-
-  <!-- 第一次点击后的整屏预览：大号同一个 stage iframe（仍是当前歌曲的真实数据）。
-       点任意处（或「进入」）第二次确认才切形态；「返回」/Esc 回到球面。 -->
-  <div class="stagepick__preview" id="stage-pick-preview" hidden aria-hidden="true">
-    <span class="stagepick__lines" aria-hidden="true"></span>
-    <div class="spv">
-      <div class="spv__stage" id="stage-pick-preview-stage">
-        <iframe class="spv__frame" id="stage-pick-preview-frame" title="" aria-hidden="true" tabindex="-1"></iframe>
-        <span class="spv__num" id="stage-pick-preview-num"></span>
-        <span class="spv__fail" id="stage-pick-preview-fail" hidden>预览加载超时，仍可进入</span>
-      </div>
-      <div class="spv__meta">
-        <div class="spv__head">
-          <span class="spv__id" id="stage-pick-preview-id"></span>
-          <h3 class="spv__name" id="stage-pick-preview-name"></h3>
-        </div>
-        <p class="spv__desc" id="stage-pick-preview-desc"></p>
-        <p class="spv__song" id="stage-pick-preview-song"></p>
-        <div class="spv__acts">
-          <button class="spv__enter" id="stage-pick-preview-enter" type="button">进入这个形态</button>
-          <button class="spv__back" id="stage-pick-preview-back" type="button" data-no-enter>返回列表</button>
-          <span class="spv__hint">再点任意处进入 · Esc 返回</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- 圆形蒙版：一次点击 = 一个圆从卡片圆心长到盖满屏幕 -->
 <div class="iris" id="stage-iris" aria-hidden="true"></div>
 
@@ -2909,6 +2874,9 @@
 <script src="local/lib.js"></script>
 <script src="player.js"></script>
 <script src="hall/option-wheel.js"></script>
+<link rel="stylesheet" href="js-sources/settings.css">
+<script src="js-sources/sources.js"></script>
+<script src="js-sources/settings.js"></script>
 <script src="app.js"></script>
 <!-- 定时播放（Bencho Time Scrubber 滚轮标尺） -->
 <link rel="stylesheet" href="/sleep-timer.css">
@@ -2942,9 +2910,6 @@
 <!-- 扩展中心：插件工具与形态商店 -->
 <link rel="stylesheet" href="tools/plugin-center/plugin-center.css">
 <script src="tools/plugin-center/plugin-center.js" defer></script>
-<!-- 小卡先隐藏（文件保留，恢复时取消注释；顺序必须 shader 先、外壳后） -->
-<!-- <script src="tools/holocard/holo-shader.js" defer></script> -->
-<!-- <script src="tools/holocard/holocard.js" defer></script> -->
 <link rel="stylesheet" href="player-layouts/player-layouts.css">
 <script src="player-layouts/player-layouts.js" defer></script>
 <!-- 开场引导 + 首次登录引导：onboard.js 自己找 DOM、绑设置页的两行入口；
@@ -3033,9 +2998,8 @@
 <!-- 手机轻量人声跟唱（零解码实时 Mid-Side 管线，约 0MB 额外内存） -->
 <link rel="stylesheet" href="tools/sing/sing.css">
 <script src="tools/sing/sing.js" defer></script>
-<!-- 破环解压（同心圆环逃脱 + 音乐潜水闷音互动） -->
-<link rel="stylesheet" href="tools/ring-escape/ring-escape.css">
-<script src="tools/ring-escape/ring-escape.js" defer></script>
+<!-- 音游共用的播放队列、音频解析与手机横屏/触控适配接口（5 款小游戏按需下载时共用） -->
+<script src="tools/shared/game-bridge.js" defer></script>
 <!-- 视频导出工坊（安卓硬件 H.264/AAC MP4 直存相册 + 网页录制兜底） -->
 <link rel="stylesheet" href="tools/video-export/video-export.css">
 <script src="tools/video-export/video-export.js" defer></script>

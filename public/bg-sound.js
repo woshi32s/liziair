@@ -111,7 +111,7 @@
 
     function paintMiniState(st) {
       if (!st) return;
-      if (sw) sw.setAttribute('aria-checked', String(st.autoOnMinimize !== false));
+      if (sw) sw.setAttribute('aria-checked', String(!!st.autoOnMinimize));
       if (miniBtn) {
         const open = !!st.open;
         miniBtn.classList.toggle('is-on', open);

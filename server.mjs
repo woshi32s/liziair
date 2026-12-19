@@ -24,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCookieInput, extractCookie, harvest } from './services/netease-api/harvest-core.mjs';
 /* Wallpaper Engine 壁纸接口（658 形态 iframe 同源调用，见 wallpaper-api.mjs） */
 import { handleWallpaper } from './wallpaper-api.mjs';
+import { handleJsSource } from './services/js-source/relay.mjs';
 /* 工具箱与形态扩展中心 + 全量热更新叠加层（desktop/plugins-api.mjs） */
 import {
   handlePlugins,
@@ -33,10 +34,25 @@ import {
   rollbackHotServiceDir,
   setHotServicesChangedHook,
 } from './desktop/plugins-api.mjs';
+/* LIZI Lite 轻量版按需形态下载与缓存后端 */
+import {
+  handleLiteStagesApi,
+  resolveLiteStageFile,
+  fetchLiteStageAssetIfNeeded,
+} from './desktop/lite-stages-api.mjs';
+/* 5 款音乐小游戏按需下载与本地缓存后端（Windows / Lite / Android 通用） */
+import {
+  handleOnDemandGamesApi,
+  resolveOnDemandGameFile,
+} from './desktop/games-api.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SESSION_FILE = path.join(__dirname, '.session.json');
+const IS_LITE = process.env.LIZI_LITE === '1'
+  || process.argv.includes('--lite')
+  || fs.existsSync(path.join(__dirname, 'lite.marker'));
+const PORT_FILE_NAME = IS_LITE ? '.port.lite' : '.port';
 /* 创意网站目录（200 个自包含视觉实验）。
    不拷贝、不修改原文件 —— 直接按原路径只读提供，
    这样你在原目录里继续改，播放器永远放的是最新的。 */
@@ -47,7 +63,7 @@ const CREATIVE_DIR = process.env.CREATIVE_DIR || 'E:\\proiects\\OPode\\creative-
    端口被占用（或落在 Windows 保留段里）才退回系统分配。 */
 function preferredPort() {
   if (process.env.PORT) return Number(process.env.PORT);
-  const f = path.join(__dirname, '.port');
+  const f = path.join(__dirname, PORT_FILE_NAME);
   try {
     const prev = Number(fs.readFileSync(f, 'utf8').trim());
     // 读完立刻删掉：start.cmd 靠"文件出现"判断服务起没起来，
@@ -8487,6 +8503,12 @@ const server = http.createServer(async (req, res) => {
     return handleRecentLogs(req, res);
   }
 
+  /* ---- LIZI Lite 按需形态下载与缓存管理 API (/api/lite/*) ---- */
+  if (await handleLiteStagesApi(req, res, url, IS_LITE)) return;
+
+  /* ---- 5 款音乐小游戏按需下载与缓存管理 API (/api/games/*) ---- */
+  if (await handleOnDemandGamesApi(req, res, url)) return;
+
   /* ---- 工具箱与形态扩展中心（/api/plugins/* & /plugins/*） ----
      必须排在 /api/ 通用转发之前 */
   if (await handlePlugins(req, res, url)) return;
@@ -8582,6 +8604,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/local-lyric') {
     return handleLocalLyric(req, res, url);
   }
+
+  if (url.pathname.startsWith('/api/js-source/')) return handleJsSource(req, res, url);
 
   /* ---- 自定义 API 音源（用户自接 HTTP 音乐 API） ---- */
   if (url.pathname === '/api/custom' || url.pathname.startsWith('/api/custom/')) {
@@ -8770,23 +8794,57 @@ const server = http.createServer(async (req, res) => {
   /* 目录带尾斜杠补 index.html：官网在 public/site/，所以 /site/ 和 /site/index.html 都能进
      （以前只有根目录做了这件事，子目录一路 404） */
   else if (rel.endsWith('/')) rel += 'index.html';
+
+  /* LIZI Lite 静态形态托管：绝不读取本地打包目录中的 public/stages/，
+     只从用户已下载缓存目录提供；若已下载形态请求 /stages/assets/* 则按需自动拉取缓存 */
+  if (IS_LITE && rel.startsWith('/stages/')) {
+    let liteFile = resolveLiteStageFile(rel);
+    if (!liteFile && rel.startsWith('/stages/assets/')) {
+      liteFile = await fetchLiteStageAssetIfNeeded(rel);
+    }
+    if (!liteFile) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end('404 stage not downloaded');
+    }
+    fs.readFile(liteFile, (errLite, bufLite) => {
+      if (errLite) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('404');
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(liteFile).toLowerCase()] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'Content-Length': bufLite.length,
+        'X-Lizi-Lite-Stage': '1',
+      });
+      res.end(bufLite);
+    });
+    return;
+  }
+
   const filePath = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[\\/])+/, ''));
   if (!filePath.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'forbidden' });
 
   /* 核心界面启动健康自检：若连续多次未报活，在返回 index.html 或 /m/index.html 前即自动回滚核心热补丁 */
   const isEntryHtml = (rel === '/index.html' || rel === '/m/index.html');
   let bootCheck = { guardNeeded: false, rolledBack: false, reason: '' };
-  if (isEntryHtml) {
+  if (isEntryHtml && !IS_LITE) {
     try { bootCheck = onIndexHtmlServed(); } catch { /* ignore */ }
   }
 
-  /* 若该路径命中 GitHub 热更新叠加层，优先返回热更后的最新版本（支持一键还原内置版） */
-  const hotFile = (isEntryHtml && bootCheck.rolledBack) ? null : resolveHotOverride(rel);
-  const servePath = hotFile || filePath;
+  /* 若该路径命中 GitHub 热更新叠加层，优先返回热更后的最新版本（支持一键还原内置版）；
+     若属于按需下载的小游戏且本地未内置，则回退到用户已下载缓存目录（userData/ondemand-games/）。 */
+  const hotFile = (IS_LITE || (isEntryHtml && bootCheck.rolledBack)) ? null : resolveHotOverride(rel);
+  const gameCacheFile = (!hotFile && !fs.existsSync(filePath)) ? resolveOnDemandGameFile(rel) : null;
+  const servePath = hotFile || gameCacheFile || filePath;
   fs.readFile(servePath, (err, buf) => {
     const finish = (rawBuf, usedHot) => {
       let outBuf = rawBuf;
       let androidPatched = false;
+      /* LIZI Lite 入口变换：裁掉重工具模块，注入 __LIZI_LITE__ 与按需形态下载器 */
+      if (IS_LITE && rel === '/index.html') {
+        outBuf = applyLiteIndexTransform(outBuf);
+      }
       /* Android 热更新适配：当热更覆盖 index.html / stages/*.html / app.js 时，
          自动保留安卓 1280 固定视口、触屏命中区、系统返回键与防选字补丁，实现 PC/安卓共用一套 GitHub 热更源 */
       if (usedHot && IS_ANDROID_SERVER) {
@@ -8812,7 +8870,11 @@ const server = http.createServer(async (req, res) => {
       res.end(outBuf);
     };
 
-    if (err) {
+    // Old tools-only overlays cannot mount the five player backgrounds.
+    // Use the same bundled fallback as a missing overlay, without deleting it.
+    const incompatibleTools = hotFile && rel === '/tools-bg.js' && !err &&
+      !buf.includes('mountCustom');
+    if (err || incompatibleTools) {
       if (hotFile) {
         return fs.readFile(filePath, (err2, buf2) => {
           if (err2) {
@@ -8914,6 +8976,29 @@ function applyAndroidHotTransform(rel, buf) {
   return null;
 }
 
+function applyLiteIndexTransform(buf) {
+  let html = buf.toString('utf8');
+  html = html.replace(/<title>[^<]*<\/title>/i, '<title>LIZI Lite</title>');
+  /* 剥离所有重型工具箱模块，保持纯净听歌零加载开销 */
+  html = html.replace(
+    /^[ \t]*<(?:link|script)\b[^>]*(?:href|src)=["'](?:migrate\.(?:css|js)|studio\/studio\.(?:css|js)|tools\/[^"']+)["'][^>]*>(?:<\/script>)?[ \t]*\r?\n?/gmi,
+    ''
+  );
+  const liteHead = '<script id="lizi-lite-flag">window.__LIZI_LITE__=true;</script>\n<link rel="stylesheet" href="lite-stages.css">';
+  if (/<\/head\s*>/i.test(html)) {
+    html = html.replace(/<\/head\s*>/i, `${liteHead}\n</head>`);
+  } else {
+    html = `${liteHead}\n${html}`;
+  }
+  const liteScript = '<script src="lite-stages.js"></script>';
+  if (/<script\s+src="app\.js"[^>]*><\/script>/i.test(html)) {
+    html = html.replace(/<script\s+src="app\.js"[^>]*><\/script>/i, (m) => `${liteScript}\n${m}`);
+  } else if (/<\/body\s*>/i.test(html)) {
+    html = html.replace(/<\/body\s*>/i, `${liteScript}\n</body>`);
+  }
+  return Buffer.from(html, 'utf8');
+}
+
 function injectCoreHotGuard(buf, bootCheck) {
   let html = buf.toString('utf8');
   if (html.includes('id="lizi-hot-guard"')) return buf;
@@ -9000,8 +9085,8 @@ process.on('uncaughtException', (err) => {
 function listen() {
   server.listen(PORT, '127.0.0.1', () => {
     PORT = server.address().port;
-    fs.writeFileSync(path.join(__dirname, '.port'), String(PORT));
-    console.log(`\n  液态玻璃 · 网易云音乐播放器`);
+    fs.writeFileSync(path.join(__dirname, PORT_FILE_NAME), String(PORT));
+    console.log(`\n  ${IS_LITE ? 'LIZI Lite · 轻量纯净听歌版' : '液态玻璃 · 网易云音乐播放器'}`);
     console.log(`  → http://127.0.0.1:${PORT}\n`);
     console.log(`  登录态: ${cookies.MUSIC_U ? '已保存（重启后仍有效）' : '未登录（可匿名浏览歌单）'}`);
     console.log(`  停止: Ctrl+C\n`);

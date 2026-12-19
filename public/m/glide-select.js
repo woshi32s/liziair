@@ -44,7 +44,7 @@
      6 个字的来源在 chip 里放不下时显示 4 字简称；菜单行仍是全名。 */
   var TRIGGER_ALIAS = { '我收藏的歌单': '收藏歌单' };
 
-  var mqMobile = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
+  var mqMobile = window.matchMedia ? window.matchMedia('(max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px)') : null;
 
   /* 手机布局是否生效。横屏（>560px）是 1.0.5 的桌面式布局：下拉必须整个让位，
      由 app.js 原来的来源滚轮接管。 */
@@ -593,14 +593,21 @@
   }
 
   function bind() {
+    var deferTap = false;
+    trigger.addEventListener('pointercancel', function () { deferTap = false; });
     trigger.addEventListener('pointerdown', function (e) {
+      deferTap = false;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
       if (open) closeMenu();
+      else if (e.pointerType === 'touch' && innerWidth > innerHeight) deferTap = true;
       else openMenu();
     });
 
     trigger.addEventListener('click', function (e) {
+      // A short screen can put the menu over its trigger. Open after
+      // touch release so the same tap cannot pick the row underneath.
+      if (deferTap) { deferTap = false; openMenu(); }
       /* pointerdown 已经处理；这里只挡住触屏合成的 click 再触发一次 */
       e.preventDefault();
     });

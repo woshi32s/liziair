@@ -1,0 +1,4207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>679 · 微距终端影院</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #000000;
+    font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #d4d4d8;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* 纯黑深邃空间视口 */
+  #cinema-stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    perspective: 1400px;
+    overflow: hidden;
+    background-color: #000000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 3D 光学摄影机运动空间 */
+  #camera-rig {
+    position: relative;
+    transform-style: preserve-3d;
+    will-change: transform, opacity;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+  }
+
+  /* 居中悬浮终端字符流 */
+  #cli-line {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    letter-spacing: -0.02em;
+    font-weight: 500;
+  }
+
+  #glyph-container {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .glyph-char {
+    display: inline-block;
+    white-space: pre;
+    will-change: filter, opacity, transform;
+    transition: filter 0.14s ease-out, opacity 0.14s ease-out;
+  }
+
+  /* 极细微距光标 */
+  #cli-cursor {
+    display: inline-block;
+    width: 0.52em;
+    height: 1.08em;
+    margin-left: 3px;
+    background-color: currentColor;
+    opacity: 0.85;
+    animation: softBlink 1.1s ease-in-out infinite;
+  }
+
+  @keyframes softBlink {
+    0%, 45% { opacity: 0.85; }
+    55%, 100% { opacity: 0.08; }
+  }
+
+  /* 一镜到底多字体 3D 世界容器 */
+  #oner-world {
+    position: relative;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+    will-change: transform;
+    display: none;
+  }
+
+  .oner-line {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    width: max-content;
+    transform-style: preserve-3d;
+    will-change: transform, opacity, filter;
+  }
+
+  .oner-line.is-vertical {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    height: max-content;
+  }
+
+  .oner-glyphs {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .oner-cursor {
+    display: inline-block;
+    width: 0.52em;
+    height: 1.08em;
+    margin-left: 3px;
+    background-color: currentColor;
+    opacity: 0.85;
+    animation: softBlink 1.1s ease-in-out infinite;
+  }
+
+  .oner-line.is-vertical .oner-cursor {
+    width: 1.08em;
+    height: 0.48em;
+    margin-left: 0;
+    margin-top: 3px;
+  }
+
+  /* 极其克制的屏幕物理微粒质感（仅微距特写镜头轻微显现） */
+  #micro-matrix-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 0;
+    background-image:
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 40, 60, 0.12) 0px,
+        rgba(255, 40, 60, 0.12) 1px,
+        rgba(40, 255, 110, 0.12) 1px,
+        rgba(40, 255, 110, 0.12) 2px,
+        rgba(60, 140, 255, 0.14) 2px,
+        rgba(60, 140, 255, 0.14) 3px,
+        rgba(0, 0, 0, 0.55) 3px,
+        rgba(0, 0, 0, 0.55) 4px
+      ),
+      repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.45) 0px,
+        rgba(0, 0, 0, 0.45) 1px,
+        transparent 1px,
+        transparent 4px
+      );
+    mix-blend-mode: multiply;
+    transition: opacity 0.3s ease;
+  }
+
+  /* 暗部流动胶片颗粒（Film Grain） */
+  #film-grain-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 12;
+    mix-blend-mode: screen;
+  }
+
+  /* 1px 极细定位线框与微缩坐标画布 */
+  #tracking-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 15;
+  }
+
+  /* Two-Pass WebGL 光学屏摄材质层 */
+  #lens-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  /* =========================================================================
+     自定义背景（只保留歌词）—— 2026-11-16
+     默认关闭：设置项 bgImg 默认空串，body 上没有 .has-bg，下面所有规则都不生效，
+     原形态的纯黑背景与全部光学特效保持改前完全一致。
+     传图后 #cinema-stage 内挂 #customBgMedia 媒体层，特效层整体 display:none
+     （比逐个改 opacity 稳，因为 microMatrix / 粒子等每帧都会把 opacity 写回去，
+     单行与一镜到底两条渲染路径都会命中这里），只留下 .glyph-char 字形。
+     ========================================================================= */
+  /* 2026-11-16 媒体层：图片/视频由 JS 按 bgImgKind 动态挂载，
+     尺寸/偏移由 Crop 公式写 inline style，这里不能写 object-fit。 */
+  #customBgMedia {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    display: none;
+    pointer-events: none;
+    z-index: 0;
+  }
+  body.has-bg #customBgMedia { display: block; }
+  #customBgMedia .bg-media {
+    position: absolute;
+    display: block;
+  }
+
+  /* 只在 has-bg 时生成伪元素：默认路径连盒子都不存在，观感零影响。
+     文字居中压在照片上：中心略暗、边缘更暗，保证浅色字在任何照片上都能读。
+     z-index 比媒体层高一级，压暗层才能盖在图片/视频上。 */
+  body.has-bg #cinema-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0.38) 0%,
+      rgba(0, 0, 0, 0.52) 62%,
+      rgba(0, 0, 0, 0.62) 100%
+    );
+  }
+
+  body.has-bg #camera-rig {
+    z-index: 2;
+  }
+
+  body.has-bg #lens-canvas {
+    display: none !important;
+  }
+
+  body.has-bg #micro-matrix-layer,
+  body.has-bg #film-grain-canvas,
+  body.has-bg #tracking-canvas,
+  body.has-bg #subtle-vignette,
+  body.has-bg #cli-cursor,
+  body.has-bg .oner-cursor {
+    display: none !important;
+  }
+
+  /* 自然光学暗角 */
+  #subtle-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 16;
+    background: radial-gradient(
+      circle at center,
+      transparent 48%,
+      rgba(0, 0, 0, 0.72) 86%,
+      #000000 100%
+    );
+  }
+</style>
+</head>
+<body>
+
+  <!-- 纯黑深邃主画布 -->
+  <main id="cinema-stage">
+    <!-- 2026-11-16 自定义媒体层：默认 display:none，只有 body.has-bg 时显示 -->
+    <div id="customBgMedia" aria-hidden="true"></div>
+    <canvas id="lens-canvas"></canvas>
+    <div id="camera-rig">
+      <div id="cli-line">
+        <div id="glyph-container"></div>
+        <span id="cli-cursor"></span>
+      </div>
+      <div id="oner-world"></div>
+    </div>
+  </main>
+
+  <!-- 极克制物理光学质感层 -->
+  <div id="micro-matrix-layer"></div>
+  <canvas id="film-grain-canvas"></canvas>
+  <canvas id="tracking-canvas"></canvas>
+  <div id="subtle-vignette"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+     0) 画质自动探测 & 宿主控制面板声明
+     ========================================================================= */
+  function autoQuality() {
+    /* 2026-11-19：手机也默认高画质（用户实测多数手机带得动）。
+       想省电/降负载可在形态设置里手动选低/中。 */
+    return 'high';
+  }
+
+  window.__stagePanel = {
+    title: '微距终端影院',
+    hint: '纯黑空间实拍屏摄终端：20 套摄影机位轮切，逐字浅景深虚化、拉焦呼吸、RGB 像素矩阵、光学色散与封面取色。',
+    items: [
+      /* 2026-11-16：type:'media'，默认空串 = 关闭，原形态不变。
+         宿主会额外推 bgImgKind / bgImgCrop 两个伴随键。
+         注意不要在 window.__liziAndroid 分支里过滤掉这一项：
+         用户图是 blob/data URL，Android WebView 一样能显示，手机也要有这个功能。 */
+      { key: 'bgImg', label: '自定义背景（只留歌词）', type: 'media', def: '' },
+      {
+        key: 'quality',
+        label: '画质',
+        type: 'segment',
+        def: autoQuality(),
+        options: [
+          { v: 'low', t: '低' },
+          { v: 'mid', t: '中' },
+          { v: 'high', t: '高' }
+        ]
+      },
+      {
+        key: 'renderEngine',
+        label: '渲染材质',
+        type: 'segment',
+        def: 'lens',
+        options: [
+          { v: 'lens', t: '光学屏摄' },
+          { v: 'dom', t: '轻量原生' }
+        ]
+      },
+      {
+        key: 'lensFinish',
+        label: '屏幕质感',
+        type: 'segment',
+        def: 'oled',
+        options: [
+          { v: 'oled', t: '微距 OLED' },
+          { v: 'crt', t: '高感 CRT' },
+          { v: 'matte', t: '雾面屏' }
+        ]
+      },
+      {
+        key: 'flowMode',
+        label: '运镜方式',
+        type: 'segment',
+        def: 'oner',
+        options: [
+          { v: 'oner', t: '一镜到底' },
+          { v: 'cut', t: '分镜切换' }
+        ]
+      },
+      {
+        key: 'shotMode',
+        label: '机位',
+        type: 'select',
+        def: 'auto',
+        options: [
+          { v: 'auto', t: '自动轮切 (01~20)' },
+          { v: '1', t: '01 · 远景微推' },
+          { v: '2', t: '02 · 85mm 侧切微距' },
+          { v: '3', t: '03 · 50mm 暗部琥珀' },
+          { v: '4', t: '04 · 拉远焦平面扫掠' },
+          { v: '5', t: '05 · 100mm 尾字锁焦' },
+          { v: '6', t: '06 · 定格翠绿收尾' },
+          { v: '7', t: '07 · 135mm 极浅追焦' },
+          { v: '8', t: '08 · 仰角寻焦呼吸' },
+          { v: '9', t: '09 · 极端侧切像素微距' },
+          { v: '10', t: '10 · 荧光绿跟拍微距' },
+          { v: '11', t: '11 · 暗夜广角退轨' },
+          { v: '12', t: '12 · 左侧斜切扫掠' },
+          { v: '13', t: '13 · 冰蓝 85mm 尾段定焦' },
+          { v: '14', t: '14 · 静默黑场收束' },
+          { v: '15', t: '15 · 贴屏推近寻焦' },
+          { v: '16', t: '16 · 俯视斜切琥珀' },
+          { v: '17', t: '17 · 极近纯白横摇' },
+          { v: '18', t: '18 · 低仰角全域锐利' },
+          { v: '19', t: '19 · 翠绿磷光侧摇' },
+          { v: '20', t: '20 · 暗室回正全清' }
+        ]
+      },
+      {
+        key: 'colorMode',
+        label: '字符配色',
+        type: 'segment',
+        def: 'preset',
+        options: [
+          { v: 'preset', t: '终端原色' },
+          { v: 'cover', t: '封面取色' }
+        ]
+      },
+      { key: 'microMatrix', label: '屏幕像素格', type: 'switch', def: true },
+      { key: 'filmGrain', label: '胶片颗粒', type: 'switch', def: true },
+      { key: 'trackingBox', label: '坐标追踪框', type: 'switch', def: true },
+      { key: 'showCursor', label: '终端光标', type: 'switch', def: true },
+      { key: 'lineBlackout', label: '句尾黑场', type: 'switch', def: false }
+    ]
+  };
+
+  var CFG = {
+    bgImg: '',
+    /* 2026-11-16 宿主伴随键：kind 缺省 image，crop 缺省整幅 */
+    bgImgKind: 'image',
+    bgImgCrop: { x: 0, y: 0, w: 1, h: 1 },
+    quality: autoQuality(),
+    renderEngine: 'lens',
+    lensFinish: 'oled',
+    flowMode: 'oner',
+    shotMode: 'auto',
+    colorMode: 'preset',
+    microMatrix: true,
+    filmGrain: true,
+    trackingBox: true,
+    showCursor: true,
+    lineBlackout: false
+  };
+
+  /* =========================================================================
+     1) 20 个慢节奏电影级机位预设（01~06 保持原光学参数，07~20 扩展实拍屏摄机位）
+     ========================================================================= */
+  var SHOTS = [
+    {
+      id: 1,
+      color: '#cbd5e1',
+      fontSize: 'clamp(20px, 2.3vw, 32px)',
+      scaleFrom: 0.86,
+      scaleTo: 0.96,
+      rotXFrom: 0,
+      rotXTo: 0,
+      rotYFrom: 0,
+      rotYTo: 0,
+      rotZFrom: 0,
+      rotZTo: 0,
+      breatheAmp: 0.6,
+      dofType: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.0,
+      grainAlpha: 0.025,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 2,
+      color: '#e2e8f0',
+      fontSize: 'clamp(30px, 3.6vw, 50px)',
+      scaleFrom: 1.24,
+      scaleTo: 1.32,
+      rotXFrom: 6,
+      rotXTo: 7,
+      rotYFrom: 35,
+      rotYTo: 31,
+      rotZFrom: -1.2,
+      rotZTo: -0.6,
+      breatheAmp: 1.2,
+      dofType: 'cursor_razor',
+      chromaticAberration: false,
+      subpixelOpacity: 0.58,
+      grainAlpha: 0.03,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 3,
+      color: '#d97706',
+      fontSize: 'clamp(26px, 3.1vw, 44px)',
+      scaleFrom: 1.12,
+      scaleTo: 1.17,
+      rotXFrom: -2,
+      rotXTo: -1,
+      rotYFrom: -12,
+      rotYTo: -8,
+      rotZFrom: 0.8,
+      rotZTo: 0.3,
+      breatheAmp: 1.8,
+      dofType: 'soft_edges',
+      chromaticAberration: false,
+      subpixelOpacity: 0.12,
+      grainAlpha: 0.055,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    },
+    {
+      id: 4,
+      color: '#94a3b8',
+      fontSize: 'clamp(28px, 3.3vw, 46px)',
+      scaleFrom: 1.22,
+      scaleTo: 0.94,
+      rotXFrom: 2,
+      rotXTo: 0,
+      rotYFrom: 8,
+      rotYTo: -4,
+      rotZFrom: 0,
+      rotZTo: 0,
+      breatheAmp: 0.9,
+      dofType: 'focus_sweep',
+      chromaticAberration: true,
+      subpixelOpacity: 0.18,
+      grainAlpha: 0.035,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 5,
+      color: '#cbd5e1',
+      fontSize: 'clamp(32px, 3.9vw, 54px)',
+      scaleFrom: 1.36,
+      scaleTo: 1.42,
+      rotXFrom: -4,
+      rotXTo: -3,
+      rotYFrom: -18,
+      rotYTo: -14,
+      rotZFrom: -0.8,
+      rotZTo: -0.4,
+      breatheAmp: 1.1,
+      dofType: 'tail_lock',
+      chromaticAberration: false,
+      subpixelOpacity: 0.38,
+      grainAlpha: 0.068,
+      boxMode: 'tail_number',
+      fadeOutEnd: false
+    },
+    {
+      id: 6,
+      color: '#34d399',
+      fontSize: 'clamp(24px, 2.8vw, 38px)',
+      scaleFrom: 0.98,
+      scaleTo: 1.0,
+      rotXFrom: 0,
+      rotXTo: 0,
+      rotYFrom: 0,
+      rotYTo: 0,
+      rotZFrom: 0,
+      rotZTo: 0,
+      breatheAmp: 0.15,
+      dofType: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.0,
+      grainAlpha: 0.025,
+      boxMode: 'final_lock',
+      fadeOutEnd: true
+    },
+    {
+      id: 7,
+      color: '#7dd3fc',
+      fontSize: 'clamp(34px, 4.0vw, 56px)',
+      scaleFrom: 1.38,
+      scaleTo: 1.46,
+      rotXFrom: 4,
+      rotXTo: 5,
+      rotYFrom: 22,
+      rotYTo: 18,
+      rotZFrom: -0.9,
+      rotZTo: -0.5,
+      breatheAmp: 1.0,
+      dofType: 'cursor_ultra',
+      rackFocus: false,
+      panMode: 'follow_cursor',
+      chromaticAberration: true,
+      subpixelOpacity: 0.62,
+      grainAlpha: 0.042,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 8,
+      color: '#e4e4e7',
+      fontSize: 'clamp(26px, 3.0vw, 42px)',
+      scaleFrom: 1.04,
+      scaleTo: 1.12,
+      rotXFrom: -11,
+      rotXTo: -8,
+      rotYFrom: -14,
+      rotYTo: -10,
+      rotZFrom: 1.1,
+      rotZTo: 0.6,
+      breatheAmp: 1.4,
+      dofType: 'soft_edges',
+      rackFocus: true,
+      panMode: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.22,
+      grainAlpha: 0.052,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    },
+    {
+      id: 9,
+      color: '#e2e8f0',
+      fontSize: 'clamp(34px, 4.1vw, 58px)',
+      scaleFrom: 1.42,
+      scaleTo: 1.50,
+      rotXFrom: 8,
+      rotXTo: 9,
+      rotYFrom: 44,
+      rotYTo: 39,
+      rotZFrom: -1.6,
+      rotZTo: -1.1,
+      breatheAmp: 1.3,
+      dofType: 'cursor_razor',
+      rackFocus: false,
+      panMode: 'follow_cursor',
+      chromaticAberration: true,
+      subpixelOpacity: 0.72,
+      grainAlpha: 0.036,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 10,
+      color: '#4ade80',
+      fontSize: 'clamp(32px, 3.8vw, 52px)',
+      scaleFrom: 1.32,
+      scaleTo: 1.38,
+      rotXFrom: -5,
+      rotXTo: -4,
+      rotYFrom: 28,
+      rotYTo: 23,
+      rotZFrom: 1.4,
+      rotZTo: 0.8,
+      breatheAmp: 1.2,
+      dofType: 'cursor_ultra',
+      rackFocus: true,
+      panMode: 'follow_cursor',
+      chromaticAberration: false,
+      subpixelOpacity: 0.56,
+      grainAlpha: 0.058,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 11,
+      color: '#a1a1aa',
+      fontSize: 'clamp(21px, 2.4vw, 34px)',
+      scaleFrom: 0.96,
+      scaleTo: 0.82,
+      rotXFrom: -4,
+      rotXTo: -2,
+      rotYFrom: 6,
+      rotYTo: -2,
+      rotZFrom: 0.0,
+      rotZTo: 0.0,
+      breatheAmp: 0.7,
+      dofType: 'soft_edges',
+      rackFocus: false,
+      panMode: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.04,
+      grainAlpha: 0.082,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    },
+    {
+      id: 12,
+      color: '#7dd3fc',
+      fontSize: 'clamp(30px, 3.5vw, 49px)',
+      scaleFrom: 1.26,
+      scaleTo: 1.32,
+      rotXFrom: 5,
+      rotXTo: 6,
+      rotYFrom: -34,
+      rotYTo: -28,
+      rotZFrom: -1.8,
+      rotZTo: -1.0,
+      breatheAmp: 1.3,
+      dofType: 'focus_sweep',
+      rackFocus: false,
+      panMode: 'left_to_right',
+      chromaticAberration: true,
+      subpixelOpacity: 0.60,
+      grainAlpha: 0.038,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 13,
+      color: '#7dd3fc',
+      fontSize: 'clamp(31px, 3.6vw, 50px)',
+      scaleFrom: 1.28,
+      scaleTo: 1.36,
+      rotXFrom: 9,
+      rotXTo: 7,
+      rotYFrom: -22,
+      rotYTo: -17,
+      rotZFrom: 1.2,
+      rotZTo: 0.7,
+      breatheAmp: 1.0,
+      dofType: 'tail_lock',
+      rackFocus: false,
+      panMode: 'left_to_right',
+      chromaticAberration: true,
+      subpixelOpacity: 0.48,
+      grainAlpha: 0.044,
+      boxMode: 'tail_number',
+      fadeOutEnd: false
+    },
+    {
+      id: 14,
+      color: '#cbd5e1',
+      fontSize: 'clamp(22px, 2.6vw, 36px)',
+      scaleFrom: 0.96,
+      scaleTo: 0.98,
+      rotXFrom: 0,
+      rotXTo: 0,
+      rotYFrom: 0,
+      rotYTo: 0,
+      rotZFrom: 0,
+      rotZTo: 0,
+      breatheAmp: 0.12,
+      dofType: 'none',
+      rackFocus: false,
+      panMode: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.0,
+      grainAlpha: 0.028,
+      boxMode: 'final_lock',
+      fadeOutEnd: true
+    },
+    {
+      id: 15,
+      color: '#e2e8f0',
+      fontSize: 'clamp(26px, 3.0vw, 44px)',
+      scaleFrom: 0.88,
+      scaleTo: 1.26,
+      rotXFrom: -6,
+      rotXTo: 2,
+      rotYFrom: -12,
+      rotYTo: 8,
+      rotZFrom: 1.2,
+      rotZTo: 0,
+      breatheAmp: 1.4,
+      dofType: 'soft_edges',
+      rackFocus: true,
+      panMode: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.44,
+      grainAlpha: 0.045,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    },
+    {
+      id: 16,
+      color: '#d97706',
+      fontSize: 'clamp(28px, 3.3vw, 47px)',
+      scaleFrom: 1.16,
+      scaleTo: 1.22,
+      rotXFrom: -14,
+      rotXTo: -10,
+      rotYFrom: 20,
+      rotYTo: 14,
+      rotZFrom: -2.4,
+      rotZTo: -1.4,
+      breatheAmp: 1.6,
+      dofType: 'focus_sweep',
+      rackFocus: false,
+      panMode: 'none',
+      chromaticAberration: true,
+      subpixelOpacity: 0.48,
+      grainAlpha: 0.076,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 17,
+      color: '#f4f4f5',
+      fontSize: 'clamp(33px, 3.9vw, 55px)',
+      scaleFrom: 1.36,
+      scaleTo: 1.44,
+      rotXFrom: 3,
+      rotXTo: 1,
+      rotYFrom: -20,
+      rotYTo: -14,
+      rotZFrom: 0.4,
+      rotZTo: 0.0,
+      breatheAmp: 0.8,
+      dofType: 'focus_sweep',
+      rackFocus: true,
+      panMode: 'follow_cursor',
+      chromaticAberration: true,
+      subpixelOpacity: 0.64,
+      grainAlpha: 0.026,
+      boxMode: 'cursor_subtle',
+      fadeOutEnd: false
+    },
+    {
+      id: 18,
+      color: '#94a3b8',
+      fontSize: 'clamp(23px, 2.7vw, 38px)',
+      scaleFrom: 0.92,
+      scaleTo: 1.04,
+      rotXFrom: 15,
+      rotXTo: 11,
+      rotYFrom: -18,
+      rotYTo: -10,
+      rotZFrom: -0.8,
+      rotZTo: -0.2,
+      breatheAmp: 0.9,
+      dofType: 'none',
+      rackFocus: false,
+      panMode: 'none',
+      chromaticAberration: false,
+      subpixelOpacity: 0.16,
+      grainAlpha: 0.040,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    },
+    {
+      id: 19,
+      color: '#34d399',
+      fontSize: 'clamp(31px, 3.6vw, 50px)',
+      scaleFrom: 1.28,
+      scaleTo: 1.34,
+      rotXFrom: -4,
+      rotXTo: -2,
+      rotYFrom: 32,
+      rotYTo: 24,
+      rotZFrom: -1.5,
+      rotZTo: -0.7,
+      breatheAmp: 1.3,
+      dofType: 'tail_lock',
+      rackFocus: false,
+      panMode: 'left_to_right',
+      chromaticAberration: false,
+      subpixelOpacity: 0.54,
+      grainAlpha: 0.056,
+      boxMode: 'tail_number',
+      fadeOutEnd: false
+    },
+    {
+      id: 20,
+      color: '#cbd5e1',
+      fontSize: 'clamp(28px, 3.2vw, 45px)',
+      scaleFrom: 1.24,
+      scaleTo: 1.14,
+      rotXFrom: 2,
+      rotXTo: 0,
+      rotYFrom: 14,
+      rotYTo: 2,
+      rotZFrom: 1.8,
+      rotZTo: 0.4,
+      breatheAmp: 0.5,
+      dofType: 'none',
+      rackFocus: true,
+      panMode: 'none',
+      chromaticAberration: true,
+      subpixelOpacity: 0.32,
+      grainAlpha: 0.032,
+      boxMode: 'word_smooth',
+      fadeOutEnd: false
+    }
+  ];
+
+  /* =========================================================================
+     2) DOM 引用与舞台状态
+     ========================================================================= */
+  var cinemaStage = document.getElementById('cinema-stage');
+  var cameraRig = document.getElementById('camera-rig');
+  var cliLine = document.getElementById('cli-line');
+  var glyphContainer = document.getElementById('glyph-container');
+  var cliCursor = document.getElementById('cli-cursor');
+  var onerWorld = document.getElementById('oner-world');
+  var microMatrixLayer = document.getElementById('micro-matrix-layer');
+
+  /* 一镜到底多字体混排预设（6 套终端/刊印变化） */
+  var TYPO_STYLES = [
+    {
+      name: 'macro_mono_bold',
+      fontFamily: "'JetBrains Mono', monospace",
+      fontWeight: '700',
+      fontStyle: 'normal',
+      letterSpacing: '-0.04em',
+      sizeMul: 1.36
+    },
+    {
+      name: 'micro_console',
+      fontFamily: "'SF Mono', 'Consolas', monospace",
+      fontWeight: '400',
+      fontStyle: 'normal',
+      letterSpacing: '0.12em',
+      sizeMul: 0.72
+    },
+    {
+      name: 'editorial_serif_italic',
+      fontFamily: "'Georgia', 'Songti SC', 'SimSun', serif",
+      fontWeight: '400',
+      fontStyle: 'italic',
+      letterSpacing: '0.02em',
+      sizeMul: 1.18
+    },
+    {
+      name: 'clean_sans_medium',
+      fontFamily: "'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+      fontWeight: '500',
+      fontStyle: 'normal',
+      letterSpacing: '-0.02em',
+      sizeMul: 1.02
+    },
+    {
+      name: 'tight_serif_bold',
+      fontFamily: "'Georgia', 'Songti SC', 'SimSun', serif",
+      fontWeight: '700',
+      fontStyle: 'normal',
+      letterSpacing: '-0.03em',
+      sizeMul: 1.28
+    },
+    {
+      name: 'slanted_mono_wide',
+      fontFamily: "'SF Mono', 'Consolas', monospace",
+      fontWeight: '500',
+      fontStyle: 'italic',
+      letterSpacing: '0.09em',
+      sizeMul: 0.84
+    }
+  ];
+
+  /* 一镜到底空间位移与倾角步进（每行确定性推进） */
+  var DIR_STEPS = [
+    { dx: -84, dy: 82,  dz: 18,  rotZ: -2.2, rotY: 11,  verticalPreferred: false },
+    { dx: 88,  dy: 96,  dz: -28, rotZ: 3.1,  rotY: -13, verticalPreferred: false },
+    { dx: -48, dy: 76,  dz: 10,  rotZ: -1.4, rotY: 6,   verticalPreferred: false },
+    { dx: 80,  dy: 108, dz: -34, rotZ: 2.8,  rotY: -10, verticalPreferred: false },
+    { dx: -76, dy: 80,  dz: 24,  rotZ: -3.4, rotY: 14,  verticalPreferred: false },
+    { dx: 40,  dy: 92,  dz: -14, rotZ: 1.8,  rotY: -7,  verticalPreferred: true  }
+  ];
+
+  var onerState = {
+    nodes: [],
+    activeNode: null,
+    lastWx: 0,
+    nextWy: 0,
+    lastLineIdx: -999
+  };
+
+  var onerCam = {
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotX: 0,
+    rotY: 0,
+    rotZ: 0,
+    subpixel: 0,
+    grain: 0.03,
+    initialized: false
+  };
+
+  var lensCanvas = document.getElementById('lens-canvas');
+  var subtleVignette = document.getElementById('subtle-vignette');
+  var grainCanvas = document.getElementById('film-grain-canvas');
+  var grainCtx = grainCanvas.getContext('2d');
+  var trackingCanvas = document.getElementById('tracking-canvas');
+  var trackCtx = trackingCanvas.getContext('2d');
+
+  var flatCanvas = document.createElement('canvas');
+  var flatCtx = null;
+  try { flatCtx = flatCanvas.getContext('2d', { alpha: false }); } catch (_) {}
+  if (!flatCtx) flatCtx = flatCanvas.getContext('2d');
+  var texW = 640;
+  var texH = 360;
+  var lensGL = null;
+  var lensGlFailed = false;
+
+  var W = Math.max(1, window.innerWidth || 1);
+  var H = Math.max(1, window.innerHeight || 1);
+
+  var S = {
+    lines: [],
+    idx: -1,
+    t: 0,
+    playing: false,
+    frames: 0,
+    duration: 0,
+    didInit: false,
+    song: { id: '', name: '', artists: '' },
+    beat: 0,
+    live: { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 }
+  };
+
+  var stopped = false;
+  var rafId = 0;
+  var readySent = false;
+  var readyTimer = 0;
+  var rzTimer = 0;
+  var lastFrameMs = 0;
+  var lastTickAt = 0;
+  var lastTickT = 0;
+  var lastActivityAt = 0;
+  var lastErrAt = 0;
+  var ambientClock = 0;
+
+  var mqRM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var RM = !!(mqRM && mqRM.matches);
+
+  var mountedKey = '';
+  var mountedShotIdx = 0;
+  var mountedState = {
+    spans: [],
+    spanMeta: [],
+    graphemes: [],
+    fittedPx: 28,
+    canvasLayout: null,
+    hasYrc: false,
+    tailStart: 0,
+    tailDeltaX: 0,
+    lineCenterX: 0,
+    lineWidth: 0,
+    charCenterX: [],
+    panX: 0,
+    panInit: false,
+    isIdle: true
+  };
+
+  var tracker = {
+    x: W * 0.45,
+    y: H * 0.48,
+    w: 24,
+    h: 36,
+    initialized: false
+  };
+
+  window.__stage = function () {
+    return {
+      lines: S.lines.length,
+      idx: S.idx,
+      t: +S.t.toFixed(2),
+      playing: S.playing,
+      frames: S.frames,
+      shotId: SHOTS[mountedShotIdx] ? SHOTS[mountedShotIdx].id : 1,
+      quality: CFG.quality,
+      renderEngine: CFG.renderEngine,
+      lensFinish: CFG.lensFinish,
+      flowMode: CFG.flowMode,
+      shotMode: CFG.shotMode,
+      colorMode: CFG.colorMode,
+      showCursor: CFG.showCursor
+    };
+  };
+
+  /* =========================================================================
+     3) 基础工具 & 宿主消息通信
+     ========================================================================= */
+  function num(v, d) {
+    v = Number(v);
+    return isFinite(v) ? v : d;
+  }
+
+  function clamp(v, a, b) {
+    return v < a ? a : (v > b ? b : v);
+  }
+
+  function nowMs() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeInOutSine(t) {
+    return -(Math.cos(Math.PI * t) - 1) / 2;
+  }
+
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    clearTimeout(readyTimer);
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+  }
+
+  function fail(e, where) {
+    var msg = '';
+    try { msg = String((e && e.message) ? e.message : e); } catch (_) { msg = 'error'; }
+    msg = msg.slice(0, 240);
+    var t = nowMs();
+    if (t - lastErrAt > 1000) {
+      lastErrAt = t;
+      try { parent.postMessage({ __c100: 1, type: 'error', payload: { msg: (where ? where + ': ' : '') + msg } }, '*'); } catch (_) {}
+    }
+  }
+
+  function postActivity() {
+    var now = nowMs();
+    if (now - lastActivityAt < 140) return;
+    lastActivityAt = now;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+  }
+
+  /* =========================================================================
+     3B) 封面取色（/api/img 代理 + 暗场终端荧光磷光归一化）
+     ========================================================================= */
+  var HOST_ACCENT = null;
+  var COVER = {
+    url: '',
+    img: null,
+    state: 'none',
+    gen: 0,
+    primary: null,
+    secondary: null
+  };
+  var COVER_PAL = {
+    primaryHex: '',
+    secondaryHex: ''
+  };
+
+  function coverSrc(u) {
+    if (!u) return '';
+    if (u.charAt(0) === '/') return u;
+    if (/^https?:\/\//i.test(u)) {
+      if (u.indexOf(location.origin) === 0) return u;
+      return '/api/img?url=' + encodeURIComponent(u.indexOf('?') >= 0 ? u : u + '?param=640y640');
+    }
+    return '';
+  }
+
+  function lumaOf(r, g, b) {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    var r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      var hue2rgb = function (p, q, t) {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+      };
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      var p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1 / 3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1 / 3);
+    }
+    return { r: Math.round(r * 255), g: Math.round(g * 255), b: Math.round(b * 255) };
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h *= 60;
+    }
+    return { h: h, s: s, l: l };
+  }
+
+  function rgbToHex(c) {
+    var r = clamp(Math.round(c.r), 0, 255);
+    var g = clamp(Math.round(c.g), 0, 255);
+    var b = clamp(Math.round(c.b), 0, 255);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase();
+  }
+
+  function parseAccentInput(acc) {
+    if (!acc) return null;
+    if (Array.isArray(acc) && acc.length >= 3) {
+      var r = num(acc[0], NaN), g = num(acc[1], NaN), b = num(acc[2], NaN);
+      if (isFinite(r) && isFinite(g) && isFinite(b)) return { r: r, g: g, b: b };
+    }
+    if (typeof acc === 'string') {
+      var m = acc.match(/^#?([0-9a-f]{6})$/i);
+      if (m) {
+        var v = parseInt(m[1], 16);
+        return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+      }
+    }
+    return null;
+  }
+
+  function extractCoverColors(img) {
+    if (!img) return null;
+    try {
+      var w = 48, h = 48;
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var g = null;
+      try { g = c.getContext('2d', { willReadFrequently: true }); } catch (e) { g = null; }
+      if (!g) return null;
+      g.drawImage(img, 0, 0, w, h);
+      var data = g.getImageData(0, 0, w, h).data;
+      var cnt = [], sr = [], sg = [], sb = [], i;
+      for (i = 0; i < 12; i++) { cnt.push(0); sr.push(0); sg.push(0); sb.push(0); }
+      for (i = 0; i < data.length; i += 4) {
+        if (data[i + 3] <= 20) continue;
+        var r = data[i], gg = data[i + 1], bb = data[i + 2];
+        var mx = Math.max(r, gg, bb), mn = Math.min(r, gg, bb);
+        var sat = (mx - mn) / Math.max(1, mx);
+        var lum = lumaOf(r, gg, bb);
+        if (sat < 0.16 || lum < 22 || lum > 236) continue;
+        var hue = 0;
+        if (mx === r) hue = 60 * (((gg - bb) / (mx - mn)) % 6);
+        else if (mx === gg) hue = 60 * ((bb - r) / (mx - mn) + 2);
+        else hue = 60 * ((r - gg) / (mx - mn) + 4);
+        if (hue < 0) hue += 360;
+        var bi = Math.floor(hue / 30) % 12;
+        var wt = sat * (0.4 + 0.6 * (1 - Math.abs(lum - 128) / 140));
+        cnt[bi] += wt; sr[bi] += r * wt; sg[bi] += gg * wt; sb[bi] += bb * wt;
+      }
+      var best = -1, bestW = 0;
+      for (i = 0; i < 12; i++) { if (cnt[i] > bestW) { bestW = cnt[i]; best = i; } }
+      if (best < 0 || bestW <= 0) return null;
+      var primary = { r: sr[best] / bestW, g: sg[best] / bestW, b: sb[best] / bestW };
+      var primHue = rgbToHsl(primary.r, primary.g, primary.b).h;
+
+      var secW = 0, secondary = null;
+      for (i = 0; i < 12; i++) {
+        if (i === best || cnt[i] <= bestW * 0.06) continue;
+        var cand = { r: sr[i] / cnt[i], g: sg[i] / cnt[i], b: sb[i] / cnt[i] };
+        var candHue = rgbToHsl(cand.r, cand.g, cand.b).h;
+        var dh = Math.abs(candHue - primHue);
+        if (dh > 180) dh = 360 - dh;
+        if (dh >= 45 && cnt[i] > secW) {
+          secW = cnt[i];
+          secondary = cand;
+        }
+      }
+      return { primary: primary, secondary: secondary };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function updateCoverPalette() {
+    var base = COVER.primary || HOST_ACCENT;
+    if (!base) {
+      COVER_PAL.primaryHex = '';
+      COVER_PAL.secondaryHex = '';
+      if (CFG.colorMode === 'cover') refreshColors();
+      return;
+    }
+    var hsl1 = rgbToHsl(base.r, base.g, base.b);
+    var pS = clamp(hsl1.s, 0.34, 0.72);
+    var pL = clamp(hsl1.l, 0.68, 0.80);
+    COVER_PAL.primaryHex = rgbToHex(hslToRgb(hsl1.h, pS, pL));
+
+    var hsl2;
+    if (COVER.secondary) {
+      hsl2 = rgbToHsl(COVER.secondary.r, COVER.secondary.g, COVER.secondary.b);
+    } else {
+      var shift = (hsl1.s >= 0.25) ? 140 : 35;
+      hsl2 = { h: (hsl1.h + shift) % 360, s: hsl1.s * 0.9, l: hsl1.l };
+    }
+    var sS = clamp(hsl2.s, 0.32, 0.68);
+    var sL = clamp(hsl2.l, 0.66, 0.78);
+    COVER_PAL.secondaryHex = rgbToHex(hslToRgb(hsl2.h, sS, sL));
+
+    if (CFG.colorMode === 'cover') refreshColors();
+  }
+
+  function loadCover(u, accent) {
+    HOST_ACCENT = parseAccentInput(accent);
+    var url = coverSrc(u);
+    if (!url) {
+      COVER.gen++;
+      COVER.url = ''; COVER.img = null; COVER.state = 'none'; COVER.primary = null; COVER.secondary = null;
+      updateCoverPalette();
+      return;
+    }
+    if (url === COVER.url && (COVER.state === 'ready' || COVER.state === 'loading')) {
+      updateCoverPalette();
+      return;
+    }
+    COVER.url = url; COVER.img = null; COVER.state = 'loading';
+    updateCoverPalette();
+    var gen = ++COVER.gen;
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (gen !== COVER.gen || COVER.url !== url) return;
+      COVER.img = img;
+      COVER.state = 'ready';
+      var cols = extractCoverColors(img);
+      COVER.primary = cols ? cols.primary : null;
+      COVER.secondary = cols ? cols.secondary : null;
+      updateCoverPalette();
+    };
+    img.onerror = function () {
+      if (gen !== COVER.gen || COVER.url !== url) return;
+      COVER.state = 'failed';
+      COVER.img = null;
+      COVER.primary = null;
+      COVER.secondary = null;
+      updateCoverPalette();
+    };
+    img.src = url;
+  }
+
+  function resolveShotColor(shot) {
+    if (CFG.colorMode === 'cover') {
+      var isOdd = (shot.id % 2) === 1;
+      var col = isOdd ? COVER_PAL.primaryHex : (COVER_PAL.secondaryHex || COVER_PAL.primaryHex);
+      if (col) return col;
+    }
+    return shot.color;
+  }
+
+  /* 自定义背景是否已真正生效（媒体加载成功才置 true，坏图不藏特效） */
+  var bgActive = false;
+  var bgProbeToken = 0;
+  /* 2026-11-16 当前挂载的媒体节点与宿主伴随键 */
+  var bgMedia = null;
+  var bgUrl = '';
+  var bgKind = 'image';
+  var bgCrop = { x: 0, y: 0, w: 1, h: 1 };
+
+  function computeShadowCss(shot, color) {
+    var shadow = shot.chromaticAberration
+      ? '-0.6px 0 0.5px rgba(255, 60, 80, 0.55), 0.6px 0 0.5px rgba(56, 189, 248, 0.55)'
+      : ('0 0 14px ' + color + '22');
+    /* 2026-11-16：压在用户照片上时补一层深色投影，否则浅色字遇到亮部会糊掉。
+       只在自定义背景生效时追加，关闭后文本阴影与原来逐字节一致。 */
+    if (bgActive) {
+      shadow += ', 0 2px 12px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.85)';
+    }
+    return shadow;
+  }
+
+  /* 2026-11-16 自定义背景（只留歌词 / 视频）
+     - 图片或视频先加载成功再上屏（body.has-bg 才加），避免坏源时特效已隐藏却只剩黑场
+     - 单行 #cli-line 与一镜到底 #oner-world 共用 #customBgMedia 媒体层，
+       隐藏用 body.has-bg 的 CSS !important，两条渲染路径都生效
+     - 不在 Android 上过滤，blob/data URL 在 WebView 里同样可用 */
+  function normCrop(v) {
+    if (!v || typeof v !== 'object') return { x: 0, y: 0, w: 1, h: 1 };
+    var x = Number(v.x), y = Number(v.y), w = Number(v.w), h = Number(v.h);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) {
+      return { x: 0, y: 0, w: 1, h: 1 };
+    }
+    return {
+      x: clamp(x, 0, 1), y: clamp(y, 0, 1),
+      w: clamp(w, 0.001, 1), h: clamp(h, 0.001, 1)
+    };
+  }
+
+  /* 2026-11-16 裁切（cover 语义，与 629/631 的 UV 采样一致）：
+     取景区先等比缩放到刚好盖住舞台，多出来的部分居中裁掉，不拉伸变形。
+     取景框比例 == 舞台比例时与 width=W/w、left=-x*W/w 的旧公式逐像素相同；
+     Crop 默认 {0,0,1,1} 时就是原图 cover 铺满。
+     源尺寸未知时先退回铺满公式，媒体就绪后会再算一次。 */
+  function applyBgCrop() {
+    if (!bgMedia) return;
+    var w = (bgCrop.w > 0) ? bgCrop.w : 1;
+    var h = (bgCrop.h > 0) ? bgCrop.h : 1;
+    var SW = 0, SH = 0;
+    if (bgMedia.tagName === 'VIDEO') { SW = bgMedia.videoWidth || 0; SH = bgMedia.videoHeight || 0; }
+    else { SW = bgMedia.naturalWidth || 0; SH = bgMedia.naturalHeight || 0; }
+    var cw = w * SW, ch = h * SH;
+    bgMedia.style.position = 'absolute';
+    if (SW > 0 && SH > 0 && cw > 0 && ch > 0 &&
+        Math.abs(cw / ch - W / H) > 1e-9) {
+      /* 比例不一致：cover 缩放 + 取景区中心对齐舞台中心 */
+      var s = Math.max(W / cw, H / ch);
+      bgMedia.style.width = (SW * s) + 'px';
+      bgMedia.style.height = (SH * s) + 'px';
+      bgMedia.style.left = (W / 2 - (bgCrop.x + w / 2) * SW * s) + 'px';
+      bgMedia.style.top = (H / 2 - (bgCrop.y + h / 2) * SH * s) + 'px';
+    } else {
+      /* 比例一致（宿主锁了取景框比例）：与旧公式逐像素相同 */
+      bgMedia.style.width = (W / w) + 'px';
+      bgMedia.style.height = (H / h) + 'px';
+      bgMedia.style.left = (-bgCrop.x * W / w) + 'px';
+      bgMedia.style.top = (-bgCrop.y * H / h) + 'px';
+    }
+  }
+
+  /* 2026-11-16 视频暂停/续播：形态切走、页面隐藏、特效隐藏时都不能继续解码 */
+  function pauseBgVideo() {
+    if (bgMedia && bgMedia.tagName === 'VIDEO') {
+      try { bgMedia.pause(); } catch (e) {}
+    }
+  }
+  function resumeBgVideo() {
+    if (!bgMedia || bgMedia.tagName !== 'VIDEO') return;
+    if (stopped || RM || document.hidden || !bgActive) return;
+    if (!bgMedia.paused) return; /* 同一 URL 的重复推送不重播 */
+    try {
+      var pr = bgMedia.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) {}
+  }
+
+  /* 销毁媒体：视频 pause + 清 src + load()，避免 blob 解码器长期挂着 */
+  function disposeBgMedia() {
+    var m = bgMedia;
+    if (!m) return;
+    try {
+      if (m.tagName === 'VIDEO') {
+        try { m.pause(); } catch (e) {}
+        m.removeAttribute('src');
+        try { m.load(); } catch (e) {}
+      } else {
+        m.removeAttribute('src');
+      }
+    } catch (e) {}
+    if (m.parentNode) m.parentNode.removeChild(m);
+    bgMedia = null;
+  }
+
+  function clearCustomBg() {
+    var wasActive = bgActive;
+    bgProbeToken++;
+    bgActive = false;
+    bgUrl = '';
+    bgKind = 'image';
+    document.body.classList.remove('has-bg');
+    disposeBgMedia();
+    if (cinemaStage) {
+      /* 旧版是 background-image 实现，这里顺手清掉可能残留的 inline 值 */
+      cinemaStage.style.backgroundImage = '';
+      cinemaStage.style.backgroundSize = '';
+      cinemaStage.style.backgroundPosition = '';
+      cinemaStage.style.backgroundRepeat = '';
+      cinemaStage.style.backgroundColor = '';
+    }
+    /* 只有真的从「开」退回「关」才重刷文字颜色/阴影；
+       启动时宿主 pushAll 会推空串，此处不能碰默认观感 */
+    if (wasActive) {
+      syncRenderEngineDisplay();
+      mountedKey = '';
+      resetOnerState();
+      onerCam.initialized = false;
+      tracker.initialized = false;
+      refreshColors();
+    }
+  }
+
+  function applyCustomBg() {
+    var url = (typeof CFG.bgImg === 'string') ? CFG.bgImg.trim() : '';
+    var kind = (CFG.bgImgKind === 'video') ? 'video' : 'image';
+    bgCrop = normCrop(CFG.bgImgCrop);
+
+    if (!url) {
+      clearCustomBg();
+      return;
+    }
+
+    /* 2026-11-16 同一个 URL + 同一种媒体：不重建、不重播，只更新裁切 */
+    if (url === bgUrl && kind === bgKind && bgMedia) {
+      applyBgCrop();
+      return;
+    }
+
+    var box = document.getElementById('customBgMedia');
+    if (!box) return;
+
+    var token = ++bgProbeToken;
+    var wasActive = bgActive;
+    bgUrl = url;
+    bgKind = kind;
+    disposeBgMedia();
+    if (wasActive) {
+      /* 旧媒体已拆掉，先退回原形态，等新源加载成功再重新隐藏特效 */
+      bgActive = false;
+      document.body.classList.remove('has-bg');
+      syncRenderEngineDisplay();
+      mountedKey = '';
+      resetOnerState();
+      onerCam.initialized = false;
+      tracker.initialized = false;
+      refreshColors();
+    }
+
+    var m;
+    var onReady = function () {
+      if (token !== bgProbeToken || !cinemaStage) return;
+      if (bgActive) return;
+      /* 媒体就绪后才有真实分辨率，cover 裁切必须重算一次 */
+      applyBgCrop();
+      bgActive = true;
+      document.body.classList.add('has-bg');
+      syncRenderEngineDisplay();
+      mountedKey = '';
+      resetOnerState();
+      onerCam.initialized = false;
+      tracker.initialized = false;
+      refreshColors();
+      resumeBgVideo();
+    };
+    if (kind === 'video') {
+      m = document.createElement('video');
+      m.className = 'bg-media';
+      m.muted = true;
+      m.loop = true;
+      m.playsInline = true;
+      m.autoplay = true;
+      m.preload = 'auto';
+      m.setAttribute('playsinline', '');
+      m.setAttribute('webkit-playsinline', '');
+      m.addEventListener('loadeddata', onReady);
+      m.addEventListener('canplay', onReady);
+      m.addEventListener('error', function () {
+        if (token !== bgProbeToken) return;
+        clearCustomBg();
+      });
+    } else {
+      m = document.createElement('img');
+      m.className = 'bg-media';
+      m.alt = '';
+      m.decoding = 'async';
+      m.addEventListener('load', onReady);
+      m.addEventListener('error', function () {
+        if (token !== bgProbeToken) return;
+        clearCustomBg();
+      });
+    }
+    bgMedia = m;
+    box.appendChild(m);
+    applyBgCrop();
+    m.src = url;
+    if (kind === 'video') {
+      /* 自动播放可能被拒：吃掉 promise，不能留未捕获错误 */
+      try {
+        var pr = m.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  function applyCursorVisibility() {
+    var disp = CFG.showCursor ? 'inline-block' : 'none';
+    if (cliCursor) {
+      cliCursor.style.display = disp;
+    }
+    if (onerState && onerState.nodes) {
+      for (var i = 0; i < onerState.nodes.length; i++) {
+        var n = onerState.nodes[i];
+        if (n && n.cursorEl) {
+          n.cursorEl.style.display = (n === onerState.activeNode) ? disp : 'none';
+        }
+      }
+    }
+  }
+
+  function syncFlowModeDisplay() {
+    if (CFG.flowMode === 'oner') {
+      cliLine.style.display = 'none';
+      onerWorld.style.display = 'block';
+    } else {
+      cliLine.style.display = 'inline-flex';
+      onerWorld.style.display = 'none';
+      onerWorld.style.transform = '';
+    }
+  }
+
+  function isLensActive() {
+    return CFG.renderEngine === 'lens' && !bgActive && !lensGlFailed && !!lensGL && !lensGL.lost;
+  }
+
+  function syncRenderEngineDisplay() {
+    if (bgActive) {
+      if (lensCanvas) lensCanvas.style.display = 'none';
+      if (cameraRig) {
+        cameraRig.style.visibility = 'visible';
+        cameraRig.style.pointerEvents = '';
+      }
+      if (microMatrixLayer) microMatrixLayer.style.display = '';
+      if (grainCanvas) grainCanvas.style.display = '';
+      if (subtleVignette) subtleVignette.style.display = '';
+      return;
+    }
+
+    if (CFG.renderEngine === 'lens' && !lensGlFailed && ensureLensGL()) {
+      if (lensCanvas) lensCanvas.style.display = 'block';
+      if (cameraRig) {
+        cameraRig.style.visibility = 'hidden';
+        cameraRig.style.pointerEvents = 'none';
+      }
+      if (microMatrixLayer) microMatrixLayer.style.display = 'none';
+      if (grainCanvas) grainCanvas.style.display = 'none';
+      if (subtleVignette) subtleVignette.style.display = 'none';
+    } else {
+      if (lensCanvas) lensCanvas.style.display = 'none';
+      if (cameraRig) {
+        cameraRig.style.visibility = 'visible';
+        cameraRig.style.pointerEvents = '';
+      }
+      if (microMatrixLayer) microMatrixLayer.style.display = '';
+      if (grainCanvas) grainCanvas.style.display = '';
+      if (subtleVignette) subtleVignette.style.display = '';
+    }
+  }
+
+  function refreshColors() {
+    if (CFG.flowMode === 'oner') {
+      for (var ni = 0; ni < onerState.nodes.length; ni++) {
+        var node = onerState.nodes[ni];
+        if (!node || !node.shot) continue;
+        var ncol = resolveShotColor(node.shot);
+        var nshadow = computeShadowCss(node.shot, ncol);
+        if (node.cursorEl) node.cursorEl.style.color = ncol;
+        for (var si = 0; si < node.spans.length; si++) {
+          node.spans[si].style.color = ncol;
+          node.spans[si].style.textShadow = nshadow;
+        }
+      }
+      return;
+    }
+    var shot = SHOTS[mountedShotIdx];
+    if (!shot) return;
+    var color = resolveShotColor(shot);
+    var shadowCss = computeShadowCss(shot, color);
+    cliCursor.style.color = color;
+    var spans = mountedState.spans;
+    for (var i = 0; i < spans.length; i++) {
+      spans[i].style.color = color;
+      spans[i].style.textShadow = shadowCss;
+    }
+  }
+
+  /* =========================================================================
+     4) 离屏胶片颗粒生成（High 实时噪点 / Low & Mid 6 帧预烘焙池）
+     ========================================================================= */
+  var GRAIN_SIZE = 180;
+  var grainTile = document.createElement('canvas');
+  grainTile.width = GRAIN_SIZE;
+  grainTile.height = GRAIN_SIZE;
+  var grainTileCtx = grainTile.getContext('2d');
+  var grainImgData = grainTileCtx.createImageData(GRAIN_SIZE, GRAIN_SIZE);
+
+  var grainPool = null;
+  var grainPoolPatterns = null;
+  var grainPoolIndex = 0;
+
+  function ensureGrainPool() {
+    if (grainPool) return;
+    grainPool = [];
+    grainPoolPatterns = [];
+    for (var f = 0; f < 6; f++) {
+      var c = document.createElement('canvas');
+      c.width = GRAIN_SIZE;
+      c.height = GRAIN_SIZE;
+      var ctx = c.getContext('2d');
+      var img = ctx.createImageData(GRAIN_SIZE, GRAIN_SIZE);
+      var data = img.data;
+      for (var i = 0; i < data.length; i += 4) {
+        var lum = (Math.random() * 255) | 0;
+        data[i] = lum;
+        data[i + 1] = lum;
+        data[i + 2] = lum;
+        data[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      grainPool.push(c);
+      grainPoolPatterns.push(grainCtx.createPattern(c, 'repeat'));
+    }
+  }
+
+  function renderFilmGrain(alpha) {
+    if (!CFG.filmGrain || alpha <= 0.002) {
+      grainCtx.clearRect(0, 0, grainCanvas.width, grainCanvas.height);
+      return;
+    }
+
+    if (CFG.quality === 'high') {
+      var data = grainImgData.data;
+      var aByte = (alpha * 255) | 0;
+      for (var i = 0; i < data.length; i += 4) {
+        var lum = (Math.random() * 255) | 0;
+        data[i] = lum;
+        data[i + 1] = lum;
+        data[i + 2] = lum;
+        data[i + 3] = aByte;
+      }
+      grainTileCtx.putImageData(grainImgData, 0, 0);
+      grainCtx.clearRect(0, 0, grainCanvas.width, grainCanvas.height);
+      grainCtx.globalAlpha = 1;
+      grainCtx.fillStyle = grainCtx.createPattern(grainTile, 'repeat');
+      grainCtx.fillRect(0, 0, grainCanvas.width, grainCanvas.height);
+      return;
+    }
+
+    ensureGrainPool();
+    var step = CFG.quality === 'low' ? 3 : 2;
+    if (S.frames % step === 0) {
+      grainPoolIndex = (grainPoolIndex + 1) % grainPoolPatterns.length;
+    }
+    grainCtx.clearRect(0, 0, grainCanvas.width, grainCanvas.height);
+    grainCtx.save();
+    grainCtx.globalAlpha = alpha;
+    grainCtx.fillStyle = grainPoolPatterns[grainPoolIndex];
+    grainCtx.fillRect(0, 0, grainCanvas.width, grainCanvas.height);
+    grainCtx.restore();
+  }
+
+  /* =========================================================================
+     5) 分词、歌词解析与 YRC 逐字时间戳
+     ========================================================================= */
+  var segmenter = null;
+  try {
+    if (window.Intl && Intl.Segmenter) {
+      segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    }
+  } catch (_) {
+    segmenter = null;
+  }
+
+  function graphemeSplit(text) {
+    if (segmenter) {
+      try {
+        var it = segmenter.segment(text);
+        var out = [];
+        for (var s of it) out.push(s.segment);
+        return out;
+      } catch (_) {}
+    }
+    return Array.from(text);
+  }
+
+  function isSpaceChar(ch) {
+    return /^[\s\u3000]+$/.test(ch);
+  }
+
+  function parseLines(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var l = raw[i];
+      if (!l || typeof l !== 'object') continue;
+      var text = (l.text == null) ? '' : String(l.text);
+      if (text.trim() === '') continue;
+      var t = num(l.t, 0);
+      var rawDur = num(l.dur, NaN);
+      out.push({
+        t: t,
+        dur: rawDur,
+        hasExplicitDur: isFinite(rawDur) && rawDur > 0,
+        text: text,
+        chars: Array.isArray(l.chars) && l.chars.length ? l.chars : null
+      });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    for (var j = 0; j < out.length; j++) {
+      if (!out[j].hasExplicitDur) {
+        var gap = (j < out.length - 1) ? (out[j + 1].t - out[j].t) : 6;
+        out[j].dur = gap > 0 ? gap : 6;
+      }
+      out[j].dur = Math.max(0.4, out[j].dur);
+    }
+    return out;
+  }
+
+  function idxAt(t) {
+    var ls = S.lines;
+    if (!ls.length) return -1;
+    if (t < ls[0].t - 0.02) return -1;
+    var lo = 0, hi = ls.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (ls[mid].t <= t + 0.02) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function targetIdxAt(t) {
+    if (!S.lines.length) return -1;
+    var idx = idxAt(t);
+    if (idx < 0) return -1;
+    /* 2026-11-22 句尾黑场开关：关闭时句间/歌尾都保留当前句，不切 IDLE */
+    if (!CFG.lineBlackout) return idx;
+    var line = S.lines[idx];
+    if (idx === S.lines.length - 1) {
+      if (t > line.t + line.dur + 0.85) return -1;
+    } else {
+      var nextT = S.lines[idx + 1].t;
+      if (nextT - (line.t + line.dur) > 1.4 && t > line.t + line.dur + 0.85) {
+        return -1;
+      }
+    }
+    return idx;
+  }
+
+  function buildCharTimes(line, graphemes) {
+    var total = graphemes.length;
+    var times = new Array(total);
+    var rawChars = line.chars;
+    var hasYrc = false;
+
+    if (rawChars && rawChars.length) {
+      for (var k = 0; k < rawChars.length; k++) {
+        if (rawChars[k] && isFinite(Number(rawChars[k].t))) {
+          hasYrc = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasYrc) {
+      return { hasYrc: false, times: times };
+    }
+
+    var firstValidT = NaN;
+    for (var fk = 0; fk < rawChars.length; fk++) {
+      if (rawChars[fk] && isFinite(Number(rawChars[fk].t))) {
+        firstValidT = Number(rawChars[fk].t);
+        break;
+      }
+    }
+    var rel = isFinite(firstValidT) && firstValidT < line.t - 0.08;
+
+    var expanded = [];
+    for (var m = 0; m < rawChars.length; m++) {
+      var rc = rawChars[m];
+      if (!rc) continue;
+      var cStr = rc.c == null ? '' : String(rc.c);
+      var tokT = num(rc.t, NaN);
+      var tokGs = graphemeSplit(cStr);
+      for (var gIdx = 0; gIdx < tokGs.length; gIdx++) {
+        if (isSpaceChar(tokGs[gIdx])) continue;
+        expanded.push({ t: tokT });
+      }
+    }
+
+    var nonSpaceIndices = [];
+    for (var i = 0; i < total; i++) {
+      if (!isSpaceChar(graphemes[i])) nonSpaceIndices.push(i);
+    }
+
+    var srcList = expanded.length ? expanded : rawChars;
+    var nNonSpace = nonSpaceIndices.length;
+    var exact = (expanded.length === nNonSpace);
+    var prevT = line.t;
+
+    for (var ni = 0; ni < nNonSpace; ni++) {
+      var spanIdx = nonSpaceIndices[ni];
+      var j = exact ? ni : Math.min(srcList.length - 1, Math.floor(ni * srcList.length / Math.max(1, nNonSpace)));
+      var ct = num(srcList[j] && srcList[j].t, NaN);
+      var absT = isFinite(ct) ? (rel ? (line.t + ct) : ct) : prevT;
+      if (absT < line.t - 0.05) absT = line.t;
+      if (absT < prevT) absT = prevT;
+      times[spanIdx] = absT;
+      prevT = absT;
+    }
+
+    // 空格沿用邻近非空字符时间点
+    var lastTime = line.t;
+    for (var sIdx = 0; sIdx < total; sIdx++) {
+      if (isSpaceChar(graphemes[sIdx])) {
+        times[sIdx] = lastTime;
+      } else {
+        lastTime = times[sIdx];
+      }
+    }
+
+    return { hasYrc: true, times: times };
+  }
+
+  /* =========================================================================
+     6) 机位选择、Shot 5 动态尾字锁定 & 响应式字号拟合
+     ========================================================================= */
+  function resolveShotIdx(lineIdx) {
+    if (CFG.shotMode !== 'auto') {
+      var fixed = parseInt(CFG.shotMode, 10) - 1;
+      if (isFinite(fixed)) return clamp(fixed, 0, SHOTS.length - 1);
+    }
+    if (lineIdx < 0) return 0;
+    return lineIdx % SHOTS.length;
+  }
+
+  function computeTailStart(graphemes) {
+    var total = graphemes.length;
+    if (total <= 2) return 0;
+
+    // 识别词边界（以空格分隔）
+    var words = [];
+    var inWord = false;
+    var wStart = 0;
+    for (var i = 0; i < total; i++) {
+      var sp = isSpaceChar(graphemes[i]);
+      if (!sp && !inWord) {
+        inWord = true;
+        wStart = i;
+      } else if (sp && inWord) {
+        inWord = false;
+        words.push({ start: wStart, end: i, len: i - wStart });
+      }
+    }
+    if (inWord) {
+      words.push({ start: wStart, end: total, len: total - wStart });
+    }
+
+    if (words.length >= 2) {
+      var lastWord = words[words.length - 1];
+      if (lastWord.len >= 3) {
+        var targetTail = clamp(Math.round(total * 0.35), 2, 10);
+        var tailIdx = lastWord.start;
+        var prevWord = words[words.length - 2];
+        var twoWordsLen = total - prevWord.start;
+        if (lastWord.len < targetTail && twoWordsLen <= 10) {
+          tailIdx = prevWord.start;
+        }
+        if (total - tailIdx > 10) {
+          tailIdx = total - 10;
+        }
+        return clamp(tailIdx, 0, Math.max(0, total - 2));
+      }
+    }
+
+    var lockCount = Math.min(6, Math.max(2, Math.ceil(total * 0.35)));
+    return Math.max(0, total - lockCount);
+  }
+
+  function fitLineFontAndMeasure(shot) {
+    var spans = mountedState.spans;
+    cliLine.style.fontSize = shot.fontSize;
+    cliCursor.style.fontSize = shot.fontSize;
+    for (var i = 0; i < spans.length; i++) {
+      spans[i].style.fontSize = shot.fontSize;
+    }
+
+    var basePx = parseFloat(window.getComputedStyle(cliLine).fontSize) || 28;
+    var isPanShot = shot.panMode === 'follow_cursor' || shot.panMode === 'left_to_right';
+    var safeW = isPanShot ? (W * 1.05) : (W * 0.86);
+    var naturalW = cliLine.offsetWidth;
+    var fitScale = Math.max(shot.scaleFrom, shot.scaleTo);
+    var naturalScaledW = naturalW * fitScale;
+
+    if (naturalScaledW > safeW && naturalScaledW > 0) {
+      var fittedPx = Math.max(14, basePx * (safeW / naturalScaledW));
+      var pxStr = fittedPx.toFixed(2) + 'px';
+      cliLine.style.fontSize = pxStr;
+      cliCursor.style.fontSize = pxStr;
+      for (var j = 0; j < spans.length; j++) {
+        spans[j].style.fontSize = pxStr;
+      }
+    }
+
+    var totalLineW = cliLine.offsetWidth;
+    var lineCenterX = totalLineW * 0.5;
+    mountedState.fittedPx = parseFloat(window.getComputedStyle(cliLine).fontSize) || 28;
+    mountedState.canvasLayout = null;
+    mountedState.lineWidth = totalLineW;
+    mountedState.lineCenterX = lineCenterX;
+
+    // 预测量每个字符中心位置与 Shot 5 锁定尾段水平偏移，避免渲染帧抖动布局
+    if (spans.length > 0) {
+      var charCenterX = new Array(spans.length);
+      for (var k = 0; k < spans.length; k++) {
+        charCenterX[k] = spans[k].offsetLeft + spans[k].offsetWidth * 0.5;
+      }
+      mountedState.charCenterX = charCenterX;
+
+      var firstSpan = spans[0];
+      var lastSpan = spans[spans.length - 1];
+      var tailSpan = spans[clamp(mountedState.tailStart, 0, spans.length - 1)];
+      var tailCenterX = (tailSpan.offsetLeft + (lastSpan.offsetLeft + lastSpan.offsetWidth)) * 0.5;
+      if (firstSpan && lastSpan && tailSpan) {
+        mountedState.tailDeltaX = tailCenterX - lineCenterX;
+      } else {
+        mountedState.tailDeltaX = 0;
+      }
+    } else {
+      mountedState.charCenterX = [];
+      mountedState.tailDeltaX = 0;
+    }
+  }
+
+  function mountView(lineIdx, line) {
+    var shotIdx = resolveShotIdx(lineIdx);
+    var shot = SHOTS[shotIdx];
+    mountedShotIdx = shotIdx;
+
+    microMatrixLayer.style.opacity = CFG.microMatrix ? String(shot.subpixelOpacity) : '0';
+
+    var activeColor = resolveShotColor(shot);
+    var shadowCss = computeShadowCss(shot, activeColor);
+
+    glyphContainer.innerHTML = '';
+    cliCursor.style.color = activeColor;
+    cliCursor.style.fontSize = shot.fontSize;
+
+    var isIdle = !line;
+    var text = '';
+    if (line) {
+      text = line.text;
+    } else if (S.song && S.song.name) {
+      text = '> ' + S.song.name;
+    }
+
+    var graphemes = text ? graphemeSplit(text) : [];
+    var yrcInfo = line ? buildCharTimes(line, graphemes) : { hasYrc: false, times: [] };
+
+    var spans = [];
+    var spanMeta = [];
+
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < graphemes.length; i++) {
+      var span = document.createElement('span');
+      span.textContent = graphemes[i];
+      span.className = 'glyph-char';
+      span.style.color = activeColor;
+      span.style.fontSize = shot.fontSize;
+      span.style.textShadow = shadowCss;
+      frag.appendChild(span);
+
+      spans.push(span);
+      spanMeta.push({
+        atT: yrcInfo.hasYrc ? yrcInfo.times[i] : 0,
+        lastVis: '',
+        lastFilter: '',
+        lastOpacity: ''
+      });
+    }
+    glyphContainer.appendChild(frag);
+
+    mountedState = {
+      spans: spans,
+      spanMeta: spanMeta,
+      graphemes: graphemes,
+      fittedPx: 28,
+      canvasLayout: null,
+      hasYrc: yrcInfo.hasYrc,
+      tailStart: computeTailStart(graphemes),
+      tailDeltaX: 0,
+      lineCenterX: 0,
+      lineWidth: 0,
+      charCenterX: [],
+      panX: 0,
+      panInit: false,
+      isIdle: isIdle
+    };
+
+    fitLineFontAndMeasure(shot);
+    applyCursorVisibility();
+  }
+
+  function resetOnerState() {
+    if (onerWorld) onerWorld.innerHTML = '';
+    onerState.nodes = [];
+    onerState.activeNode = null;
+    onerState.lastWx = 0;
+    onerState.nextWy = 0;
+    onerState.lastLineIdx = -999;
+  }
+
+  function fitOnerNodeFontAndMeasure(node) {
+    var shot = node.shot;
+    var typo = node.typo;
+    var spans = node.spans;
+    var isVert = node.isVertical;
+
+    node.el.style.fontSize = shot.fontSize;
+    var shotPx = parseFloat(window.getComputedStyle(node.el).fontSize) || 28;
+    var targetPx = shotPx * typo.sizeMul;
+    var pxStr = targetPx.toFixed(2) + 'px';
+
+    node.el.style.fontSize = pxStr;
+    node.cursorEl.style.fontSize = pxStr;
+    for (var i = 0; i < spans.length; i++) {
+      spans[i].style.fontSize = pxStr;
+    }
+
+    var naturalW = node.el.offsetWidth;
+    var naturalH = node.el.offsetHeight;
+    var fitScale = Math.max(shot.scaleFrom, shot.scaleTo, 1);
+
+    if (isVert) {
+      var safeH = H * 0.64;
+      var safeVW = W * 0.72;
+      var ratio = 1;
+      if (naturalH * fitScale > safeH && naturalH > 0) {
+        ratio = Math.min(ratio, safeH / (naturalH * fitScale));
+      }
+      if (naturalW * fitScale > safeVW && naturalW > 0) {
+        ratio = Math.min(ratio, safeVW / (naturalW * fitScale));
+      }
+      if (ratio < 1) {
+        targetPx = Math.max(12, targetPx * ratio);
+      }
+    } else {
+      var naturalScaledW = naturalW * fitScale;
+      var safeW = W * 0.72;
+      if (naturalScaledW > safeW && naturalScaledW > 0) {
+        targetPx = Math.max(12, targetPx * (safeW / naturalScaledW));
+      }
+    }
+
+    var finalPxStr = targetPx.toFixed(2) + 'px';
+    node.el.style.fontSize = finalPxStr;
+    node.cursorEl.style.fontSize = finalPxStr;
+    for (var j = 0; j < spans.length; j++) {
+      spans[j].style.fontSize = finalPxStr;
+    }
+
+    node.width = node.el.offsetWidth;
+    node.height = node.el.offsetHeight;
+    node.fittedPx = targetPx;
+    node.canvasLayout = null;
+  }
+
+  function mountOnerNode(lineIdx, line, shotIdx) {
+    var shot = SHOTS[shotIdx];
+    mountedShotIdx = shotIdx;
+
+    var safeIdx = lineIdx >= 0 ? lineIdx : 0;
+    var typo = TYPO_STYLES[safeIdx % TYPO_STYLES.length];
+    var step = DIR_STEPS[safeIdx % DIR_STEPS.length];
+
+    var activeColor = resolveShotColor(shot);
+    var shadowCss = computeShadowCss(shot, activeColor);
+
+    var text = '';
+    if (line) {
+      text = line.text;
+    } else if (S.song && S.song.name) {
+      text = '> ' + S.song.name;
+    }
+
+    var graphemes = text ? graphemeSplit(text) : [];
+    var yrcInfo = line ? buildCharTimes(line, graphemes) : { hasYrc: false, times: [] };
+    var isVertical = !!(line && lineIdx >= 0 && step.verticalPreferred && graphemes.length > 0 && graphemes.length <= 10);
+
+    var nodeEl = document.createElement('div');
+    nodeEl.className = isVertical ? 'oner-line is-vertical' : 'oner-line';
+    nodeEl.style.fontFamily = typo.fontFamily;
+    nodeEl.style.fontWeight = typo.fontWeight;
+    nodeEl.style.fontStyle = typo.fontStyle;
+    nodeEl.style.letterSpacing = typo.letterSpacing;
+
+    var glyphsEl = document.createElement('div');
+    glyphsEl.className = 'oner-glyphs';
+
+    var cursorEl = document.createElement('span');
+    cursorEl.className = 'oner-cursor';
+    cursorEl.style.color = activeColor;
+    cursorEl.style.fontSize = shot.fontSize;
+
+    var spans = [];
+    var spanMeta = [];
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < graphemes.length; i++) {
+      var span = document.createElement('span');
+      span.textContent = graphemes[i];
+      span.className = 'glyph-char';
+      span.style.color = activeColor;
+      span.style.fontSize = shot.fontSize;
+      span.style.textShadow = shadowCss;
+      frag.appendChild(span);
+
+      spans.push(span);
+      spanMeta.push({
+        atT: yrcInfo.hasYrc ? yrcInfo.times[i] : 0,
+        lastVis: '',
+        lastFilter: '',
+        lastOpacity: ''
+      });
+    }
+    glyphsEl.appendChild(frag);
+    nodeEl.appendChild(glyphsEl);
+    nodeEl.appendChild(cursorEl);
+    onerWorld.appendChild(nodeEl);
+
+    var node = {
+      el: nodeEl,
+      glyphsEl: glyphsEl,
+      cursorEl: cursorEl,
+      spans: spans,
+      spanMeta: spanMeta,
+      graphemes: graphemes,
+      fittedPx: 28,
+      canvasLayout: null,
+      hasYrc: yrcInfo.hasYrc,
+      tailStart: computeTailStart(graphemes),
+      shot: shot,
+      typo: typo,
+      step: step,
+      isVertical: isVertical,
+      width: 0,
+      height: 0,
+      wx: 0,
+      wy: 0,
+      wz: 0,
+      rotY: 0,
+      rotZ: 0,
+      curOpacity: 1,
+      curBlur: 0,
+      lastNodeOpacity: '1.000',
+      lastNodeFilter: 'none'
+    };
+
+    fitOnerNodeFontAndMeasure(node);
+
+    var wx = 0;
+    var wy = 0;
+    var wz = 0;
+    if (onerState.nodes.length > 0 && lineIdx >= 0) {
+      var prevNode = onerState.nodes[onerState.nodes.length - 1];
+      var scaleW = clamp(W / 1280, 0.48, 1.25);
+      var scaleH = clamp(H / 860, 0.72, 1.18);
+      var dx = step.dx * scaleW;
+      var dy = step.dy * scaleH;
+      if (prevNode.isVertical || isVertical) {
+        dy = Math.max(dy, prevNode.height * 0.45 + node.height * 0.45 + 26);
+      }
+      wx = onerState.lastWx + dx;
+      wy = prevNode.wy + dy;
+      wz = step.dz;
+    }
+
+    var rotZ = RM ? 0 : (isVertical ? step.rotZ * 0.35 : step.rotZ);
+    var rotY = RM ? 0 : (isVertical ? step.rotY * 0.45 : step.rotY);
+
+    node.wx = wx;
+    node.wy = wy;
+    node.wz = wz;
+    node.rotY = rotY;
+    node.rotZ = rotZ;
+
+    nodeEl.style.transform =
+      'translate3d(' + wx.toFixed(2) + 'px, ' + wy.toFixed(2) + 'px, ' + wz.toFixed(2) + 'px) ' +
+      'rotateY(' + rotY.toFixed(2) + 'deg) ' +
+      'rotateZ(' + rotZ.toFixed(2) + 'deg) ' +
+      'translate(-50%, -50%)';
+
+    onerState.nodes.push(node);
+    onerState.activeNode = node;
+    onerState.lastWx = wx;
+    onerState.nextWy = wy;
+
+    while (onerState.nodes.length > 4) {
+      var old = onerState.nodes.shift();
+      if (old && old.el && old.el.parentNode) {
+        old.el.parentNode.removeChild(old.el);
+      }
+    }
+
+    applyCursorVisibility();
+  }
+
+  /* =========================================================================
+     7) 1px 定位线框与 9px 坐标刻度
+     ========================================================================= */
+  function unionRect(r1, r2, padX, padY) {
+    var left = Math.min(r1.left, r2.left) - padX;
+    var top = Math.min(r1.top, r2.top) - padY;
+    var right = Math.max(r1.right, r2.right) + padX;
+    var bottom = Math.max(r1.bottom, r2.bottom) + padY;
+    return {
+      x: left,
+      y: top,
+      w: Math.max(24, right - left),
+      h: Math.max(24, bottom - top)
+    };
+  }
+
+  function drawTrackingBox(shot, targetX, targetY, targetW, targetH, masterOpacity, dt) {
+    if (!tracker.initialized) {
+      tracker.x = targetX;
+      tracker.y = targetY;
+      tracker.w = targetW;
+      tracker.h = targetH;
+      tracker.initialized = true;
+    } else {
+      var damp = 1 - Math.exp(-Math.max(0.001, dt) * 9);
+      tracker.x += (targetX - tracker.x) * damp;
+      tracker.y += (targetY - tracker.y) * damp;
+      tracker.w += (targetW - tracker.w) * damp;
+      tracker.h += (targetH - tracker.h) * damp;
+    }
+
+    trackCtx.save();
+    trackCtx.globalAlpha = masterOpacity;
+    trackCtx.strokeStyle = shot.id === 6 ? 'rgba(52, 211, 153, 0.35)' : '#333333';
+    trackCtx.lineWidth = 1;
+    trackCtx.strokeRect(
+      Math.round(tracker.x) + 0.5,
+      Math.round(tracker.y) + 0.5,
+      Math.round(tracker.w),
+      Math.round(tracker.h)
+    );
+
+    trackCtx.font = "400 9px 'JetBrains Mono', monospace";
+    trackCtx.fillStyle = shot.id === 6 ? 'rgba(52, 211, 153, 0.45)' : '#4a4a52';
+    var coordX = Math.round(tracker.x + tracker.w);
+    var coordY = Math.round(tracker.y + tracker.h);
+    trackCtx.fillText('x: ' + coordX + '  y: ' + coordY, tracker.x, tracker.y - 6);
+    trackCtx.restore();
+  }
+
+  function renderMinimalTracking(shot, spans, cursorIndex, masterOpacity, dt, tailStartArg, cursorElArg) {
+    if (!CFG.trackingBox) {
+      trackCtx.clearRect(0, 0, W, H);
+      return;
+    }
+
+    trackCtx.clearRect(0, 0, W, H);
+    if (masterOpacity <= 0.02) return;
+
+    var targetX, targetY, targetW, targetH;
+    var cEl = cursorElArg || cliCursor;
+    var tailStart = (typeof tailStartArg === 'number') ? tailStartArg : mountedState.tailStart;
+
+    if (spans.length === 0) {
+      if (!CFG.showCursor || !cEl) return;
+      var cRect = cEl.getBoundingClientRect();
+      if (!cRect || (cRect.width === 0 && cRect.height === 0)) return;
+      targetX = cRect.left - 6;
+      targetY = cRect.top - 5;
+      targetW = Math.max(18, cRect.width + 12);
+      targetH = Math.max(20, cRect.height + 10);
+    } else {
+      var firstSpan = spans[0];
+      var safeCursor = clamp(cursorIndex, 0, spans.length - 1);
+      var activeSpan = spans[safeCursor];
+      if (!firstSpan || !activeSpan) return;
+
+      var fRect = firstSpan.getBoundingClientRect();
+      var aRect = activeSpan.getBoundingClientRect();
+      var box;
+
+      if (shot.boxMode === 'word_smooth' || shot.boxMode === 'final_lock') {
+        box = unionRect(fRect, aRect, 10, 8);
+        targetX = box.x;
+        targetY = box.y;
+        targetW = Math.max(30, box.w);
+        targetH = Math.max(28, box.h);
+      } else if (shot.boxMode === 'tail_number') {
+        var tailIdx = clamp(tailStart, 0, spans.length - 1);
+        var tailStartRect = spans[tailIdx].getBoundingClientRect();
+        box = unionRect(tailStartRect, aRect, 8, 8);
+        targetX = box.x;
+        targetY = box.y;
+        targetW = Math.max(40, box.w);
+        targetH = Math.max(28, box.h);
+      } else {
+        targetX = aRect.left - 6;
+        targetY = aRect.top - 5;
+        targetW = Math.max(18, aRect.width + 12);
+        targetH = Math.max(20, aRect.height + 10);
+      }
+    }
+
+    drawTrackingBox(shot, targetX, targetY, targetW, targetH, masterOpacity, dt);
+  }
+
+  /* =========================================================================
+     7B) Two-Pass WebGL 光学屏摄渲染管线 (Pass 1 离屏终端画布 + Pass 2 物理镜头材质)
+     ========================================================================= */
+  var CUT_FONT_FAMILY = "'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+  var RECEDE_OPACITY = [1.0, 0.50, 0.24, 0.10];
+  var RECEDE_BLUR = [0.0, 1.8, 3.6, 5.4];
+
+  var LENS_VERT_SRC =
+    'attribute vec2 aPos;\n' +
+    'void main() {\n' +
+    '  gl_Position = vec4(aPos, 0.0, 1.0);\n' +
+    '}\n';
+
+  var LENS_FRAG_SRC =
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH\n' +
+    'precision highp float;\n' +
+    '#else\n' +
+    'precision mediump float;\n' +
+    '#endif\n' +
+    'uniform sampler2D uTex;\n' +
+    'uniform vec2 uRes;\n' +
+    'uniform float uAspect;\n' +
+    'uniform float uScale;\n' +
+    'uniform vec3 uRot;\n' +
+    'uniform vec2 uBreathe;\n' +
+    'uniform vec2 uFocusUV;\n' +
+    'uniform float uDofStrength;\n' +
+    'uniform float uRackBlur;\n' +
+    'uniform float uTapCount;\n' +
+    'uniform float uFinish;\n' +
+    'uniform float uSubpixelAlpha;\n' +
+    'uniform float uChromatic;\n' +
+    'uniform float uGrainAlpha;\n' +
+    'uniform float uMasterOpacity;\n' +
+    'uniform float uTime;\n' +
+    '\n' +
+    'vec3 applyRot(vec3 v, vec3 r) {\n' +
+    '  float cz = cos(r.z), sz = sin(r.z);\n' +
+    '  v = vec3(v.x * cz - v.y * sz, v.x * sz + v.y * cz, v.z);\n' +
+    '  float cy = cos(r.y), sy = sin(r.y);\n' +
+    '  v = vec3(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy);\n' +
+    '  float cx = cos(r.x), sx = sin(r.x);\n' +
+    '  v = vec3(v.x, v.y * cx - v.z * sx, v.y * sx + v.z * cx);\n' +
+    '  return v;\n' +
+    '}\n' +
+    '\n' +
+    'float hash12(vec2 p) {\n' +
+    '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n' +
+    '  p3 += dot(p3, p3.yzx + 33.33);\n' +
+    '  return fract((p3.x + p3.y) * p3.z);\n' +
+    '}\n' +
+    '\n' +
+    'void main() {\n' +
+    '  vec2 uv = gl_FragCoord.xy / max(uRes, vec2(1.0));\n' +
+    '  vec2 p = (uv * 2.0 - 1.0) * vec2(uAspect, 1.0);\n' +
+    '  float fovScale = 1.15;\n' +
+    '  vec3 uAxis = applyRot(vec3(1.0, 0.0, 0.0), uRot);\n' +
+    '  vec3 vAxis = applyRot(vec3(0.0, 1.0, 0.0), uRot);\n' +
+    '  vec3 nAxis = applyRot(vec3(0.0, 0.0, 1.0), uRot);\n' +
+    '\n' +
+    '  vec3 rayOrigin = vec3(uBreathe, fovScale / max(0.25, uScale));\n' +
+    '  vec3 rayDir = normalize(vec3(p.x, p.y, -fovScale));\n' +
+    '  float denom = dot(rayDir, nAxis);\n' +
+    '  if (abs(denom) < 0.0001) {\n' +
+    '    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n' +
+    '    return;\n' +
+    '  }\n' +
+    '  float tHit = -dot(rayOrigin, nAxis) / denom;\n' +
+    '  if (tHit <= 0.0) {\n' +
+    '    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n' +
+    '    return;\n' +
+    '  }\n' +
+    '  vec3 hitPos = rayOrigin + rayDir * tHit;\n' +
+    '  vec2 planeLocal = vec2(dot(hitPos, uAxis), dot(hitPos, vAxis));\n' +
+    '  vec2 planeUV = vec2(planeLocal.x / (2.0 * uAspect) + 0.5, planeLocal.y * 0.5 + 0.5);\n' +
+    '\n' +
+    '  if (uFinish > 0.5 && uFinish < 1.5) {\n' +
+    '    vec2 c = planeUV - 0.5;\n' +
+    '    float r2 = dot(c, c);\n' +
+    '    planeUV = 0.5 + c * (1.0 + 0.065 * r2);\n' +
+    '  }\n' +
+    '\n' +
+    '  float edgeDist = min(\n' +
+    '    min(planeUV.x, 1.0 - planeUV.x) * uAspect,\n' +
+    '    min(planeUV.y, 1.0 - planeUV.y)\n' +
+    '  );\n' +
+    '  if (edgeDist <= -0.004) {\n' +
+    '    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n' +
+    '    return;\n' +
+    '  }\n' +
+    '  float bezelMask = smoothstep(0.0, 0.0035, edgeDist);\n' +
+    '\n' +
+    '  vec2 focusLocal = vec2((uFocusUV.x - 0.5) * 2.0 * uAspect, (uFocusUV.y - 0.5) * 2.0);\n' +
+    '  vec3 focusWorld = uAxis * focusLocal.x + vAxis * focusLocal.y;\n' +
+    '  float focusDist = length(focusWorld - rayOrigin);\n' +
+    '  float depthDiff = abs(tHit - focusDist);\n' +
+    '  float planeDist = length((planeUV - uFocusUV) * vec2(uAspect, 1.0));\n' +
+    '  float rawCoc = (depthDiff * 1.15 + max(0.0, planeDist - 0.065) * 0.65) * uDofStrength;\n' +
+    '  float cocNorm = clamp(rawCoc + uRackBlur, 0.0, 1.0);\n' +
+    '  float maxBlurUV = 0.0115;\n' +
+    '\n' +
+    '  vec2 clampedUV = clamp(planeUV, 0.0, 1.0);\n' +
+    '  vec2 caDir = clampedUV - 0.5;\n' +
+    '  float caAmt = mix(0.0012, 0.0048, uChromatic);\n' +
+    '  vec2 caShift = caDir * caAmt;\n' +
+    '\n' +
+    '  vec3 baseCol;\n' +
+    '  if (cocNorm < 0.025) {\n' +
+    '    float rC = texture2D(uTex, clamp(clampedUV + caShift, 0.0, 1.0)).r;\n' +
+    '    float gC = texture2D(uTex, clampedUV).g;\n' +
+    '    float bC = texture2D(uTex, clamp(clampedUV - caShift, 0.0, 1.0)).b;\n' +
+    '    baseCol = vec3(rC, gC, bC);\n' +
+    '  } else {\n' +
+    '    vec2 blurRad = vec2(cocNorm * maxBlurUV / uAspect, cocNorm * maxBlurUV);\n' +
+    '    vec3 acc = vec3(0.0);\n' +
+    '    float wSum = 0.0;\n' +
+    '    for (int i = 0; i < 28; i++) {\n' +
+    '      if (float(i) >= uTapCount) break;\n' +
+    '      float fi = float(i);\n' +
+    '      float rr = sqrt((fi + 0.5) / max(1.0, uTapCount));\n' +
+    '      float theta = fi * 2.39996323;\n' +
+    '      vec2 off = vec2(cos(theta), sin(theta)) * rr * blurRad;\n' +
+    '      vec2 suv = clamp(clampedUV + off, 0.0, 1.0);\n' +
+    '      vec3 s = texture2D(uTex, suv).rgb;\n' +
+    '      float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));\n' +
+    '      float w = 1.0 + luma * luma * 2.2;\n' +
+    '      acc += s * w;\n' +
+    '      wSum += w;\n' +
+    '    }\n' +
+    '    baseCol = acc / max(wSum, 0.0001);\n' +
+    '    if (uChromatic > 0.5) {\n' +
+    '      float rE = texture2D(uTex, clamp(clampedUV + caShift * 1.15, 0.0, 1.0)).r;\n' +
+    '      float bE = texture2D(uTex, clamp(clampedUV - caShift * 1.15, 0.0, 1.0)).b;\n' +
+    '      baseCol = mix(baseCol, vec3(rE, baseCol.g, bE), 0.34 * (1.0 - cocNorm * 0.45));\n' +
+    '    }\n' +
+    '  }\n' +
+    '\n' +
+    '  if (uSubpixelAlpha > 0.001) {\n' +
+    '    float sharpFocus = exp(-cocNorm * 4.5);\n' +
+    '    vec3 subMask = vec3(1.0);\n' +
+    '    if (uFinish < 0.5) {\n' +
+    '      vec2 subGrid = vec2(260.0 * uAspect, 260.0);\n' +
+    '      vec2 cell = fract(planeUV * subGrid);\n' +
+    '      float sx = cell.x * 3.0;\n' +
+    '      float dR = smoothstep(0.04, 0.14, sx) * (1.0 - smoothstep(0.86, 0.96, sx));\n' +
+    '      float dG = smoothstep(1.04, 1.14, sx) * (1.0 - smoothstep(1.86, 1.96, sx));\n' +
+    '      float dB = smoothstep(2.04, 2.14, sx) * (1.0 - smoothstep(2.86, 2.96, sx));\n' +
+    '      float rowGap = smoothstep(0.04, 0.16, cell.y) * (1.0 - smoothstep(0.84, 0.96, cell.y));\n' +
+    '      subMask = clamp(vec3(dR, dG, dB) * rowGap * 4.573, 0.0, 2.6);\n' +
+    '    } else if (uFinish < 1.5) {\n' +
+    '      vec2 subGrid = vec2(190.0 * uAspect, 190.0);\n' +
+    '      vec2 idx = floor(planeUV * subGrid);\n' +
+    '      vec2 cell = fract(planeUV * subGrid);\n' +
+    '      cell.y = fract(cell.y + mod(idx.x, 2.0) * 0.5);\n' +
+    '      float sx = cell.x * 3.0;\n' +
+    '      float dR = smoothstep(0.02, 0.16, sx) * (1.0 - smoothstep(0.84, 0.98, sx));\n' +
+    '      float dG = smoothstep(1.02, 1.16, sx) * (1.0 - smoothstep(1.84, 1.98, sx));\n' +
+    '      float dB = smoothstep(2.02, 2.16, sx) * (1.0 - smoothstep(2.84, 2.98, sx));\n' +
+    '      float slot = 0.55 + 0.45 * sin(cell.y * 3.14159265);\n' +
+    '      subMask = clamp(vec3(dR, dG, dB) * slot * 4.374, 0.0, 2.6);\n' +
+    '    } else {\n' +
+    '      vec2 subGrid = vec2(230.0 * uAspect, 230.0);\n' +
+    '      vec2 cell = fract(planeUV * subGrid);\n' +
+    '      float sx = cell.x * 3.0;\n' +
+    '      float dR = 0.45 + 0.55 * smoothstep(0.0, 0.25, sx) * (1.0 - smoothstep(0.75, 1.0, sx));\n' +
+    '      float dG = 0.45 + 0.55 * smoothstep(1.0, 1.25, sx) * (1.0 - smoothstep(1.75, 2.0, sx));\n' +
+    '      float dB = 0.45 + 0.55 * smoothstep(2.0, 2.25, sx) * (1.0 - smoothstep(2.75, 3.0, sx));\n' +
+    '      subMask = vec3(dR, dG, dB) * 1.702;\n' +
+    '    }\n' +
+    '    float maskStrength = clamp(uSubpixelAlpha * sharpFocus, 0.0, 1.0);\n' +
+    '    baseCol *= mix(vec3(1.0), subMask, maskStrength);\n' +
+    '  }\n' +
+    '\n' +
+    '  vec3 bloom = vec3(0.0);\n' +
+    '  float bloomRadY = (uFinish > 0.5 && uFinish < 1.5) ? 0.022 : ((uFinish >= 1.5) ? 0.026 : 0.015);\n' +
+    '  vec2 bloomRad = vec2(bloomRadY / uAspect, bloomRadY);\n' +
+    '  for (int k = 0; k < 8; k++) {\n' +
+    '    float ang = float(k) * 0.78539816;\n' +
+    '    float ring = (mod(float(k), 2.0) < 0.5) ? 0.55 : 1.0;\n' +
+    '    vec2 buv = clamp(clampedUV + vec2(cos(ang), sin(ang)) * bloomRad * ring, 0.0, 1.0);\n' +
+    '    vec3 bs = texture2D(uTex, buv).rgb;\n' +
+    '    float bl = dot(bs, vec3(0.2126, 0.7152, 0.0722));\n' +
+    '    bloom += bs * smoothstep(0.08, 0.85, bl);\n' +
+    '  }\n' +
+    '  bloom *= 0.125;\n' +
+    '  float bloomAmt = (uFinish > 0.5 && uFinish < 1.5) ? 0.46 : ((uFinish >= 1.5) ? 0.30 : 0.22);\n' +
+    '  vec3 bloomTint = (uFinish > 0.5 && uFinish < 1.5) ? vec3(1.06, 0.99, 0.90) : vec3(1.0);\n' +
+    '  baseCol += bloom * bloomAmt * bloomTint;\n' +
+    '\n' +
+    '  if (uFinish > 0.5 && uFinish < 1.5) {\n' +
+    '    float scan = 0.91 + 0.09 * sin(planeUV.y * 540.0);\n' +
+    '    baseCol *= scan;\n' +
+    '  }\n' +
+    '\n' +
+    '  vec3 glassLift = (uFinish > 0.5 && uFinish < 1.5)\n' +
+    '    ? vec3(0.011, 0.013, 0.015)\n' +
+    '    : ((uFinish >= 1.5) ? vec3(0.010, 0.011, 0.012) : vec3(0.007, 0.008, 0.011));\n' +
+    '  float panelSheen = 1.0 - 0.35 * length((planeUV - 0.5) * vec2(uAspect * 0.6, 1.0));\n' +
+    '  vec3 col = (baseCol + glassLift * max(0.3, panelSheen)) * bezelMask;\n' +
+    '\n' +
+    '  float rim = smoothstep(0.0, 0.0018, edgeDist) * (1.0 - smoothstep(0.0018, 0.0055, edgeDist));\n' +
+    '  col += vec3(0.032, 0.036, 0.044) * rim;\n' +
+    '\n' +
+    '  float vigDist = length((uv - 0.5) * vec2(uAspect * 0.72, 1.0));\n' +
+    '  float vig = 1.0 - smoothstep(0.48, 1.08, vigDist) * 0.78;\n' +
+    '  col *= vig;\n' +
+    '  col *= uMasterOpacity;\n' +
+    '\n' +
+    '  if (uGrainAlpha > 0.001) {\n' +
+    '    float g = hash12(gl_FragCoord.xy + vec2(fract(uTime * 17.3) * 256.0, fract(uTime * 31.7) * 256.0));\n' +
+    '    col += (g - 0.5) * (uGrainAlpha * 1.45) * uMasterOpacity;\n' +
+    '  }\n' +
+    '\n' +
+    '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n' +
+    '}\n';
+
+  function compileGLShader(gl, type, src) {
+    var sh = gl.createShader(type);
+    if (!sh) return null;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      try { gl.deleteShader(sh); } catch (_) {}
+      return null;
+    }
+    return sh;
+  }
+
+  function initLensResources(gl) {
+    var vs = compileGLShader(gl, gl.VERTEX_SHADER, LENS_VERT_SRC);
+    var fs = compileGLShader(gl, gl.FRAGMENT_SHADER, LENS_FRAG_SRC);
+    if (!vs || !fs) return null;
+
+    var prog = gl.createProgram();
+    if (!prog) return null;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      try {
+        gl.deleteProgram(prog);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      } catch (_) {}
+      return null;
+    }
+
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1,
+       1, -1,
+      -1,  1,
+       1,  1
+    ]), gl.STATIC_DRAW);
+
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    return {
+      gl: gl,
+      prog: prog,
+      buf: buf,
+      tex: tex,
+      lost: false,
+      aPos: gl.getAttribLocation(prog, 'aPos'),
+      uTex: gl.getUniformLocation(prog, 'uTex'),
+      uRes: gl.getUniformLocation(prog, 'uRes'),
+      uAspect: gl.getUniformLocation(prog, 'uAspect'),
+      uScale: gl.getUniformLocation(prog, 'uScale'),
+      uRot: gl.getUniformLocation(prog, 'uRot'),
+      uBreathe: gl.getUniformLocation(prog, 'uBreathe'),
+      uFocusUV: gl.getUniformLocation(prog, 'uFocusUV'),
+      uDofStrength: gl.getUniformLocation(prog, 'uDofStrength'),
+      uRackBlur: gl.getUniformLocation(prog, 'uRackBlur'),
+      uTapCount: gl.getUniformLocation(prog, 'uTapCount'),
+      uFinish: gl.getUniformLocation(prog, 'uFinish'),
+      uSubpixelAlpha: gl.getUniformLocation(prog, 'uSubpixelAlpha'),
+      uChromatic: gl.getUniformLocation(prog, 'uChromatic'),
+      uGrainAlpha: gl.getUniformLocation(prog, 'uGrainAlpha'),
+      uMasterOpacity: gl.getUniformLocation(prog, 'uMasterOpacity'),
+      uTime: gl.getUniformLocation(prog, 'uTime')
+    };
+  }
+
+  function ensureLensGL() {
+    if (lensGlFailed || !lensCanvas) return false;
+    if (lensGL && !lensGL.lost) return true;
+
+    try {
+      var opts = {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: false
+      };
+      var gl = lensCanvas.getContext('webgl', opts) || lensCanvas.getContext('experimental-webgl', opts);
+      if (!gl) {
+        lensGlFailed = true;
+        CFG.renderEngine = 'dom';
+        return false;
+      }
+      var res = initLensResources(gl);
+      if (!res) {
+        lensGlFailed = true;
+        CFG.renderEngine = 'dom';
+        return false;
+      }
+      lensGL = res;
+
+      if (!lensCanvas.__lensContextBound) {
+        lensCanvas.__lensContextBound = true;
+        lensCanvas.addEventListener('webglcontextlost', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          if (lensGL) lensGL.lost = true;
+          syncRenderEngineDisplay();
+        }, false);
+        lensCanvas.addEventListener('webglcontextrestored', function () {
+          if (!lensCanvas) return;
+          var rGl = lensCanvas.getContext('webgl', opts) || lensCanvas.getContext('experimental-webgl', opts);
+          var nextRes = rGl ? initLensResources(rGl) : null;
+          if (nextRes) {
+            lensGL = nextRes;
+            lensGlFailed = false;
+            handleResize();
+          } else {
+            lensGlFailed = true;
+            CFG.renderEngine = 'dom';
+          }
+          syncRenderEngineDisplay();
+        }, false);
+      }
+      return true;
+    } catch (_) {
+      lensGlFailed = true;
+      CFG.renderEngine = 'dom';
+      return false;
+    }
+  }
+
+  function applyRotJS(vx, vy, vz, rx, ry, rz) {
+    var cz = Math.cos(rz), sz = Math.sin(rz);
+    var x1 = vx * cz - vy * sz;
+    var y1 = vx * sz + vy * cz;
+    var z1 = vz;
+
+    var cy = Math.cos(ry), sy = Math.sin(ry);
+    var x2 = x1 * cy + z1 * sy;
+    var y2 = y1;
+    var z2 = -x1 * sy + z1 * cy;
+
+    var cx = Math.cos(rx), sx = Math.sin(rx);
+    var x3 = x2;
+    var y3 = y2 * cx - z2 * sx;
+    var z3 = y2 * sx + z2 * cx;
+    return [x3, y3, z3];
+  }
+
+  function projectPlaneUVToScreen(u, v, scale, rotX, rotY, rotZ, breatheX, breatheY) {
+    var aspect = W / Math.max(1, H);
+    var fovScale = 1.15;
+    var su = u;
+    var sv = v;
+    if (CFG.lensFinish === 'crt') {
+      var cx = su - 0.5;
+      var cy = sv - 0.5;
+      var r2 = cx * cx + cy * cy;
+      var inv = 1.0 / (1.0 + 0.065 * r2);
+      su = 0.5 + cx * inv;
+      sv = 0.5 + cy * inv;
+    }
+
+    var deg2rad = Math.PI / 180;
+    var rx = -rotX * deg2rad;
+    var ry = rotY * deg2rad;
+    var rz = -rotZ * deg2rad;
+
+    var uAxis = applyRotJS(1, 0, 0, rx, ry, rz);
+    var vAxis = applyRotJS(0, 1, 0, rx, ry, rz);
+
+    var localX = (su - 0.5) * 2.0 * aspect;
+    var localY = (sv - 0.5) * 2.0;
+
+    var wx = uAxis[0] * localX + vAxis[0] * localY;
+    var wy = uAxis[1] * localX + vAxis[1] * localY;
+    var wz = uAxis[2] * localX + vAxis[2] * localY;
+
+    var bx = -breatheX * 2.0 / Math.max(1, H);
+    var by = breatheY * 2.0 / Math.max(1, H);
+    var oz = fovScale / Math.max(0.25, scale);
+
+    var dx = wx - bx;
+    var dy = wy - by;
+    var dz = wz - oz;
+    var negDz = Math.max(0.01, -dz);
+
+    var px = fovScale * dx / negDz;
+    var py = fovScale * dy / negDz;
+    var ndcX = px / Math.max(0.01, aspect);
+    var ndcY = py;
+
+    return {
+      x: (ndcX * 0.5 + 0.5) * W,
+      y: (1.0 - (ndcY * 0.5 + 0.5)) * H
+    };
+  }
+
+  function resolveClampFontPx(fontSizeStr) {
+    if (typeof fontSizeStr === 'number') return fontSizeStr;
+    var s = String(fontSizeStr || '');
+    var m = s.match(/clamp\(\s*([0-9.]+)px\s*,\s*([0-9.]+)vw\s*,\s*([0-9.]+)px\s*\)/i);
+    if (m) {
+      return clamp(parseFloat(m[2]) * W / 100, parseFloat(m[1]), parseFloat(m[3]));
+    }
+    var px = parseFloat(s);
+    return isFinite(px) ? px : 28;
+  }
+
+  function isCjkOrWideChar(ch) {
+    if (!ch) return true;
+    var code = ch.charCodeAt(0);
+    return code > 0x2e00 || isSpaceChar(ch);
+  }
+
+  function buildHorizontalCanvasLayout(ctx, graphemes, fontStr, fontPx, letterSpacingEm, includeCursor) {
+    ctx.font = fontStr;
+    var lsPx = fontPx * letterSpacingEm;
+    var n = graphemes.length;
+    var charLeft = new Array(n);
+    var charWidth = new Array(n);
+    var charCenter = new Array(n);
+    var x = 0;
+    for (var i = 0; i < n; i++) {
+      var w = ctx.measureText(graphemes[i]).width;
+      charLeft[i] = x;
+      charWidth[i] = w;
+      charCenter[i] = x + w * 0.5;
+      x += w + (i < n - 1 ? lsPx : 0);
+    }
+    var glyphsW = x;
+    var cursorW = includeCursor ? (0.52 * fontPx + 3) : 0;
+    var totalW = glyphsW + cursorW;
+    return {
+      vertical: false,
+      fontStr: fontStr,
+      fontPx: fontPx,
+      charLeft: charLeft,
+      charWidth: charWidth,
+      charCenter: charCenter,
+      glyphsW: glyphsW,
+      totalW: totalW,
+      lineCenterX: totalW * 0.5,
+      halfH: fontPx * 0.56
+    };
+  }
+
+  function buildVerticalCanvasLayout(ctx, graphemes, fontStr, fontPx, letterSpacingEm, includeCursor) {
+    ctx.font = fontStr;
+    var lsPx = fontPx * letterSpacingEm;
+    var n = graphemes.length;
+    var charTop = new Array(n);
+    var charHeight = new Array(n);
+    var charCenterY = new Array(n);
+    var charRotated = new Array(n);
+    var y = 0;
+    for (var i = 0; i < n; i++) {
+      var ch = graphemes[i];
+      var upright = isCjkOrWideChar(ch);
+      var adv = upright ? (fontPx * 1.12) : Math.max(fontPx * 0.6, ctx.measureText(ch).width);
+      charTop[i] = y;
+      charHeight[i] = adv;
+      charCenterY[i] = y + adv * 0.5;
+      charRotated[i] = !upright;
+      y += adv + (i < n - 1 ? lsPx : 0);
+    }
+    var glyphsH = y;
+    var cursorH = includeCursor ? (0.48 * fontPx + 3) : 0;
+    var totalH = glyphsH + cursorH;
+    return {
+      vertical: true,
+      fontStr: fontStr,
+      fontPx: fontPx,
+      charTop: charTop,
+      charHeight: charHeight,
+      charCenterY: charCenterY,
+      charRotated: charRotated,
+      glyphsH: glyphsH,
+      totalH: totalH,
+      halfW: fontPx * 0.56
+    };
+  }
+
+  function ensureCutCanvasLayout(shot) {
+    if (mountedState.canvasLayout && mountedState.canvasLayout.showCursor === CFG.showCursor) {
+      return mountedState.canvasLayout;
+    }
+    var graphemes = mountedState.graphemes || [];
+    var px = mountedState.fittedPx || resolveClampFontPx(shot.fontSize);
+    var isPanShot = shot.panMode === 'follow_cursor' || shot.panMode === 'left_to_right';
+    var safeW = isPanShot ? (W * 1.05) : (W * 0.86);
+    var fitScale = Math.max(shot.scaleFrom, shot.scaleTo);
+
+    var fontStr = '500 ' + px.toFixed(2) + 'px ' + CUT_FONT_FAMILY;
+    var layout = buildHorizontalCanvasLayout(flatCtx, graphemes, fontStr, px, -0.02, CFG.showCursor);
+    if (layout.totalW * fitScale > safeW && layout.totalW > 0) {
+      px = Math.max(14, px * (safeW / (layout.totalW * fitScale)));
+      fontStr = '500 ' + px.toFixed(2) + 'px ' + CUT_FONT_FAMILY;
+      layout = buildHorizontalCanvasLayout(flatCtx, graphemes, fontStr, px, -0.02, CFG.showCursor);
+    }
+    if (graphemes.length > 0) {
+      var tailIdx = clamp(mountedState.tailStart, 0, graphemes.length - 1);
+      var tailRight = layout.charLeft[graphemes.length - 1] + layout.charWidth[graphemes.length - 1];
+      var tailCenter = (layout.charLeft[tailIdx] + tailRight) * 0.5;
+      layout.tailDeltaX = tailCenter - layout.lineCenterX;
+    } else {
+      layout.tailDeltaX = 0;
+    }
+    layout.showCursor = CFG.showCursor;
+    mountedState.canvasLayout = layout;
+    return layout;
+  }
+
+  function ensureOnerNodeCanvasLayout(node, isActive) {
+    var wantCursor = isActive && CFG.showCursor;
+    if (node.canvasLayout && node.canvasLayout.wantCursor === wantCursor) {
+      return node.canvasLayout;
+    }
+    var shot = node.shot;
+    var typo = node.typo;
+    var graphemes = node.graphemes || [];
+    var px = node.fittedPx || (resolveClampFontPx(shot.fontSize) * typo.sizeMul);
+    var lsEm = parseFloat(typo.letterSpacing) || 0;
+    var fitScale = Math.max(shot.scaleFrom, shot.scaleTo, 1);
+    var fontStr = typo.fontStyle + ' ' + typo.fontWeight + ' ' + px.toFixed(2) + 'px ' + typo.fontFamily;
+    var layout;
+    if (node.isVertical) {
+      layout = buildVerticalCanvasLayout(flatCtx, graphemes, fontStr, px, lsEm, wantCursor);
+      var safeH = H * 0.64;
+      if (layout.totalH * fitScale > safeH && layout.totalH > 0) {
+        px = Math.max(12, px * (safeH / (layout.totalH * fitScale)));
+        fontStr = typo.fontStyle + ' ' + typo.fontWeight + ' ' + px.toFixed(2) + 'px ' + typo.fontFamily;
+        layout = buildVerticalCanvasLayout(flatCtx, graphemes, fontStr, px, lsEm, wantCursor);
+      }
+    } else {
+      layout = buildHorizontalCanvasLayout(flatCtx, graphemes, fontStr, px, lsEm, wantCursor);
+      var safeW = W * 0.72;
+      if (layout.totalW * fitScale > safeW && layout.totalW > 0) {
+        px = Math.max(12, px * (safeW / (layout.totalW * fitScale)));
+        fontStr = typo.fontStyle + ' ' + typo.fontWeight + ' ' + px.toFixed(2) + 'px ' + typo.fontFamily;
+        layout = buildHorizontalCanvasLayout(flatCtx, graphemes, fontStr, px, lsEm, wantCursor);
+      }
+    }
+    layout.wantCursor = wantCursor;
+    node.canvasLayout = layout;
+    return layout;
+  }
+
+  function getCursorBlinkAlpha(clockSec) {
+    var phase = (clockSec % 1.1) / 1.1;
+    if (phase < 0.45) return 0.85;
+    if (phase < 0.55) return lerp(0.85, 0.08, (phase - 0.45) / 0.10);
+    return 0.08;
+  }
+
+  function drawNodeCanvas(ctx, layout, graphemes, visibleCount, color, showCursorNow, blinkAlpha) {
+    var n = Math.min(visibleCount, graphemes.length);
+    ctx.font = layout.fontStr;
+    ctx.fillStyle = color;
+
+    if (layout.vertical) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      var startY = -layout.totalH * 0.5;
+      for (var i = 0; i < n; i++) {
+        var cy = startY + layout.charCenterY[i];
+        if (layout.charRotated[i]) {
+          ctx.save();
+          ctx.translate(0, cy);
+          ctx.rotate(Math.PI * 0.5);
+          ctx.fillText(graphemes[i], 0, 0);
+          ctx.restore();
+        } else {
+          ctx.fillText(graphemes[i], 0, cy);
+        }
+      }
+      if (showCursorNow) {
+        var curTop = startY + (n > 0 ? (layout.charTop[n - 1] + layout.charHeight[n - 1] + 3) : 0);
+        var cw = 1.08 * layout.fontPx;
+        var ch = 0.48 * layout.fontPx;
+        ctx.save();
+        ctx.globalAlpha *= blinkAlpha;
+        ctx.fillRect(-cw * 0.5, curTop, cw, ch);
+        ctx.restore();
+      }
+    } else {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      var startX = -layout.totalW * 0.5;
+      for (var j = 0; j < n; j++) {
+        ctx.fillText(graphemes[j], startX + layout.charLeft[j], 0);
+      }
+      if (showCursorNow) {
+        var curLeft = startX + (n > 0 ? (layout.charLeft[n - 1] + layout.charWidth[n - 1] + 3) : 0);
+        var hcw = 0.52 * layout.fontPx;
+        var hch = 1.08 * layout.fontPx;
+        ctx.save();
+        ctx.globalAlpha *= blinkAlpha;
+        ctx.fillRect(curLeft, -hch * 0.5, hcw, hch);
+        ctx.restore();
+      }
+    }
+  }
+
+  function getLayoutLocalBox(layout, graphemes, cursorIndex, tailStart, boxMode, visibleCount) {
+    var total = graphemes.length;
+    if (total === 0) {
+      if (!CFG.showCursor) return null;
+      if (layout.vertical) {
+        var cw = 1.08 * layout.fontPx;
+        var ch = 0.48 * layout.fontPx;
+        return { left: -cw * 0.5, top: -ch * 0.5, right: cw * 0.5, bottom: ch * 0.5 };
+      }
+      var hcw = 0.52 * layout.fontPx;
+      var hch = 1.08 * layout.fontPx;
+      return { left: -hcw * 0.5, top: -hch * 0.5, right: hcw * 0.5, bottom: hch * 0.5 };
+    }
+
+    var safeCursor = clamp(cursorIndex, 0, total - 1);
+    var idxA = safeCursor;
+    var idxB = safeCursor;
+    if (boxMode === 'word_smooth' || boxMode === 'final_lock') {
+      idxA = 0;
+    } else if (boxMode === 'tail_number') {
+      idxA = clamp(tailStart, 0, total - 1);
+    }
+
+    var lo = Math.min(idxA, idxB);
+    var hi = Math.max(idxA, idxB);
+
+    if (layout.vertical) {
+      var startY = -layout.totalH * 0.5;
+      return {
+        left: -layout.halfW,
+        top: startY + layout.charTop[lo],
+        right: layout.halfW,
+        bottom: startY + layout.charTop[hi] + layout.charHeight[hi]
+      };
+    }
+
+    var startX = -layout.totalW * 0.5;
+    var left = startX + layout.charLeft[lo];
+    var right = startX + layout.charLeft[hi] + Math.max(4, layout.charWidth[hi]);
+    if (visibleCount === 0 && CFG.showCursor) {
+      right = Math.max(right, left + 0.52 * layout.fontPx);
+    }
+    return {
+      left: left,
+      top: -layout.halfH,
+      right: right,
+      bottom: layout.halfH
+    };
+  }
+
+  function transformLocalPointToFlatUV(lx, ly, cx, cy, rotZDeg, cosRotY) {
+    var rad = rotZDeg * Math.PI / 180;
+    var c = Math.cos(rad);
+    var s = Math.sin(rad);
+    var sx = lx * cosRotY;
+    var sy = ly;
+    var fx = cx + sx * c - sy * s;
+    var fy = cy + sx * s + sy * c;
+    return {
+      u: fx / Math.max(1, W),
+      v: 1.0 - (fy / Math.max(1, H))
+    };
+  }
+
+  function resolveDofStrength(shot) {
+    switch (shot.dofType) {
+      case 'cursor_ultra': return 1.35;
+      case 'cursor_razor': return 1.05;
+      case 'tail_lock': return 0.85;
+      case 'focus_sweep': return 0.75;
+      case 'soft_edges': return 0.45;
+      default: return 0.0;
+    }
+  }
+
+  function computeFocusUVOnNode(layout, graphemes, shot, p, cursorIndex, tailStart, cx, cy, rotZDeg, cosRotY) {
+    var total = graphemes.length;
+    if (total === 0) {
+      return { u: cx / Math.max(1, W), v: 1.0 - cy / Math.max(1, H) };
+    }
+    var lx = 0;
+    var ly = 0;
+    var safeCursor = clamp(cursorIndex, 0, total - 1);
+
+    if (shot.dofType === 'none') {
+      lx = 0;
+      ly = 0;
+    } else if (shot.dofType === 'focus_sweep') {
+      var focalPos = p * Math.max(0, total - 1);
+      var i0 = clamp(Math.floor(focalPos), 0, total - 1);
+      var i1 = clamp(i0 + 1, 0, total - 1);
+      var frac = focalPos - i0;
+      if (layout.vertical) {
+        ly = -layout.totalH * 0.5 + lerp(layout.charCenterY[i0], layout.charCenterY[i1], frac);
+      } else {
+        lx = -layout.totalW * 0.5 + lerp(layout.charCenter[i0], layout.charCenter[i1], frac);
+      }
+    } else if (shot.dofType === 'tail_lock') {
+      var tIdx = clamp(tailStart, 0, total - 1);
+      if (layout.vertical) {
+        ly = -layout.totalH * 0.5 + (layout.charTop[tIdx] + layout.charTop[total - 1] + layout.charHeight[total - 1]) * 0.5;
+      } else {
+        lx = -layout.totalW * 0.5 + (layout.charLeft[tIdx] + layout.charLeft[total - 1] + layout.charWidth[total - 1]) * 0.5;
+      }
+    } else {
+      if (layout.vertical) {
+        ly = -layout.totalH * 0.5 + layout.charCenterY[safeCursor];
+      } else {
+        lx = -layout.totalW * 0.5 + layout.charCenter[safeCursor];
+      }
+    }
+    return transformLocalPointToFlatUV(lx, ly, cx, cy, rotZDeg, cosRotY);
+  }
+
+  function renderLensTracking(shot, localBox, cx, cy, rotZDeg, cosRotY, scale, rotX, rotY, rotZ, breatheX, breatheY, masterOpacity, dt) {
+    if (!CFG.trackingBox) {
+      trackCtx.clearRect(0, 0, W, H);
+      return;
+    }
+    trackCtx.clearRect(0, 0, W, H);
+    if (masterOpacity <= 0.02 || !localBox) return;
+
+    var corners = [
+      [localBox.left, localBox.top],
+      [localBox.right, localBox.top],
+      [localBox.right, localBox.bottom],
+      [localBox.left, localBox.bottom]
+    ];
+
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (var i = 0; i < 4; i++) {
+      var fuv = transformLocalPointToFlatUV(corners[i][0], corners[i][1], cx, cy, rotZDeg, cosRotY);
+      var sp = projectPlaneUVToScreen(fuv.u, fuv.v, scale, rotX, rotY, rotZ, breatheX, breatheY);
+      if (sp.x < minX) minX = sp.x;
+      if (sp.y < minY) minY = sp.y;
+      if (sp.x > maxX) maxX = sp.x;
+      if (sp.y > maxY) maxY = sp.y;
+    }
+
+    var padX = 6, padY = 5, minW = 18, minH = 20;
+    if (shot.boxMode === 'word_smooth' || shot.boxMode === 'final_lock') {
+      padX = 10; padY = 8; minW = 30; minH = 28;
+    } else if (shot.boxMode === 'tail_number') {
+      padX = 8; padY = 8; minW = 40; minH = 28;
+    }
+
+    var targetX = minX - padX;
+    var targetY = minY - padY;
+    var targetW = Math.max(minW, (maxX - minX) + padX * 2);
+    var targetH = Math.max(minH, (maxY - minY) + padY * 2);
+    drawTrackingBox(shot, targetX, targetY, targetW, targetH, masterOpacity, dt);
+  }
+
+  function drawLensPass2(shot, scale, rotX, rotY, rotZ, breatheX, breatheY, focusUV, rackBlur, subpixelAlpha, grainAlpha, masterOpacity) {
+    if (!lensGL || lensGL.lost) return;
+    var gl = lensGL.gl;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, lensGL.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, flatCanvas);
+
+    gl.viewport(0, 0, lensCanvas.width, lensCanvas.height);
+    gl.useProgram(lensGL.prog);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, lensGL.buf);
+    gl.enableVertexAttribArray(lensGL.aPos);
+    gl.vertexAttribPointer(lensGL.aPos, 2, gl.FLOAT, false, 0, 0);
+
+    var deg2rad = Math.PI / 180;
+    var tapCount = CFG.quality === 'low' ? 12.0 : (CFG.quality === 'mid' ? 20.0 : 28.0);
+    var finishId = CFG.lensFinish === 'crt' ? 1.0 : (CFG.lensFinish === 'matte' ? 2.0 : 0.0);
+
+    gl.uniform1i(lensGL.uTex, 0);
+    gl.uniform2f(lensGL.uRes, lensCanvas.width, lensCanvas.height);
+    gl.uniform1f(lensGL.uAspect, W / Math.max(1, H));
+    gl.uniform1f(lensGL.uScale, scale);
+    gl.uniform3f(lensGL.uRot, -rotX * deg2rad, rotY * deg2rad, -rotZ * deg2rad);
+    gl.uniform2f(lensGL.uBreathe, -breatheX * 2.0 / Math.max(1, H), breatheY * 2.0 / Math.max(1, H));
+    gl.uniform2f(lensGL.uFocusUV, focusUV.u, focusUV.v);
+    gl.uniform1f(lensGL.uDofStrength, resolveDofStrength(shot));
+    gl.uniform1f(lensGL.uRackBlur, rackBlur);
+    gl.uniform1f(lensGL.uTapCount, tapCount);
+    gl.uniform1f(lensGL.uFinish, finishId);
+    gl.uniform1f(lensGL.uSubpixelAlpha, CFG.microMatrix ? subpixelAlpha : 0.0);
+    gl.uniform1f(lensGL.uChromatic, shot.chromaticAberration ? 1.0 : 0.0);
+    gl.uniform1f(lensGL.uGrainAlpha, CFG.filmGrain ? grainAlpha : 0.0);
+    gl.uniform1f(lensGL.uMasterOpacity, masterOpacity);
+    gl.uniform1f(lensGL.uTime, ambientClock);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function renderLensCutFrame(dt) {
+    var idx = targetIdxAt(S.t);
+    S.idx = idx;
+    var line = (idx >= 0 && idx < S.lines.length) ? S.lines[idx] : null;
+    var shotIdx = resolveShotIdx(idx);
+    var desiredKey = line
+      ? ('L:' + idx + ':' + line.t + ':' + line.text + ':' + shotIdx)
+      : ('IDLE:' + (S.song ? S.song.name : '') + ':' + shotIdx);
+
+    if (desiredKey !== mountedKey) {
+      mountedKey = desiredKey;
+      mountView(idx, line);
+    }
+
+    var shot = SHOTS[mountedShotIdx];
+    var graphemes = mountedState.graphemes || [];
+    var spanMeta = mountedState.spanMeta;
+    var totalChars = graphemes.length;
+
+    var p = 0;
+    var localT = 0;
+    var dur = 3.0;
+    if (line) {
+      dur = Math.max(0.4, line.dur);
+      localT = Math.max(0, S.t - line.t);
+      p = clamp(localT / dur, 0, 1);
+    } else {
+      p = 0.5 - 0.5 * Math.cos(ambientClock * 0.45);
+    }
+    var smoothP = easeInOutSine(p);
+
+    var visibleCount = computeVisibleCharCount(line, totalChars, spanMeta, mountedState.hasYrc, shot, p, false);
+    var cursorIndex = totalChars > 0 ? clamp(visibleCount - 1, 0, totalChars - 1) : 0;
+
+    var rackFactor = (line && shot.rackFocus && p < 0.28)
+      ? (1 - easeInOutSine(clamp(p / 0.28, 0, 1)))
+      : 0;
+    var rackBlur = rackFactor * 0.42;
+    var rackScale = RM ? 0 : rackFactor * 0.025;
+
+    var masterOpacity = 1.0;
+    if (CFG.lineBlackout) {
+      if (line) {
+        if (shot.fadeOutEnd && p > 0.7167) {
+          var fadeP = clamp((p - 0.7167) / 0.2833, 0, 1);
+          masterOpacity = Math.max(0, 1 - easeInOutSine(fadeP));
+        } else if (localT > dur) {
+          var tailFadeP = clamp((localT - dur) / 0.85, 0, 1);
+          masterOpacity = Math.max(0, 1 - easeInOutSine(tailFadeP));
+        }
+      } else if (S.lines.length > 0 && S.t > S.lines[S.lines.length - 1].t) {
+        masterOpacity = 0.55;
+      }
+    }
+
+    var scale = lerp(shot.scaleFrom, shot.scaleTo, smoothP) + rackScale;
+    var rotX = RM ? 0 : lerp(shot.rotXFrom, shot.rotXTo, smoothP);
+    var rotY = RM ? 0 : lerp(shot.rotYFrom, shot.rotYTo, smoothP);
+    var rotZ = RM ? 0 : lerp(shot.rotZFrom, shot.rotZTo, smoothP);
+
+    var breatheClock = line ? S.t : ambientClock;
+    var breatheAmp = RM ? 0 : shot.breatheAmp;
+    var breatheX = Math.sin(breatheClock * 0.9) * breatheAmp;
+    var breatheY = Math.cos(breatheClock * 0.7 + 0.8) * (breatheAmp * 0.7);
+
+    var layout = ensureCutCanvasLayout(shot);
+    var panOffsetX = 0;
+    if (line) {
+      if (shot.panMode === 'follow_cursor' && layout.charCenter.length > 0) {
+        var cIdx = clamp(cursorIndex, 0, layout.charCenter.length - 1);
+        var charDelta = layout.charCenter[cIdx] - layout.lineCenterX;
+        var targetPanX = clamp(-charDelta, -W * 0.42, W * 0.42);
+        if (!mountedState.panInit || RM) {
+          mountedState.panX = targetPanX;
+          mountedState.panInit = true;
+        } else {
+          var panDamp = 1 - Math.exp(-Math.max(0.001, dt) * 6.5);
+          mountedState.panX += (targetPanX - mountedState.panX) * panDamp;
+        }
+        panOffsetX = mountedState.panX;
+      } else if (shot.panMode === 'left_to_right' && layout.totalW > 0) {
+        var panSpan = Math.min(W * 0.32, layout.totalW * 0.35);
+        panOffsetX = RM ? 0 : lerp(panSpan, -panSpan, smoothP);
+      } else if (shot.id === 5 && layout.tailDeltaX !== 0) {
+        panOffsetX = clamp(-layout.tailDeltaX, -W * 0.34, W * 0.34) * smoothP;
+      }
+    }
+
+    var cx = W * 0.5 + panOffsetX;
+    var cy = H * 0.5;
+    var activeColor = resolveShotColor(shot);
+    var blinkAlpha = getCursorBlinkAlpha(ambientClock);
+
+    // Pass 1: 离屏 2D 锐利平面像素
+    flatCtx.setTransform(1, 0, 0, 1, 0, 0);
+    flatCtx.fillStyle = '#000000';
+    flatCtx.fillRect(0, 0, texW, texH);
+    flatCtx.setTransform(texW / W, 0, 0, texH / H, 0, 0);
+
+    flatCtx.save();
+    flatCtx.translate(cx, cy);
+    drawNodeCanvas(flatCtx, layout, graphemes, visibleCount, activeColor, CFG.showCursor, blinkAlpha);
+    flatCtx.restore();
+
+    var focusUV = computeFocusUVOnNode(layout, graphemes, shot, p, cursorIndex, mountedState.tailStart, cx, cy, 0, 1);
+
+    // Pass 2: WebGL 物理光学镜头与显示器材质
+    drawLensPass2(shot, scale, rotX, rotY, rotZ, breatheX, breatheY, focusUV, rackBlur, shot.subpixelOpacity, shot.grainAlpha, masterOpacity);
+
+    // 1px AF 定位框投影对齐
+    var localBox = getLayoutLocalBox(layout, graphemes, cursorIndex, mountedState.tailStart, shot.boxMode, visibleCount);
+    renderLensTracking(shot, localBox, cx, cy, 0, 1, scale, rotX, rotY, rotZ, breatheX, breatheY, masterOpacity, dt);
+  }
+
+  function renderLensOnerFrame(dt) {
+    var idx = targetIdxAt(S.t);
+    S.idx = idx;
+    var line = (idx >= 0 && idx < S.lines.length) ? S.lines[idx] : null;
+    var shotIdx = resolveShotIdx(idx);
+    var desiredKey = line
+      ? ('L:' + idx + ':' + line.t + ':' + line.text)
+      : ('IDLE:' + (S.song ? S.song.name : ''));
+
+    if (desiredKey !== mountedKey) {
+      if (idx >= 0 && onerState.lastLineIdx >= 0 && idx < onerState.lastLineIdx) {
+        resetOnerState();
+      }
+      mountedKey = desiredKey;
+      mountOnerNode(idx, line, shotIdx);
+      if (idx >= 0) onerState.lastLineIdx = idx;
+    }
+
+    var activeNode = onerState.activeNode;
+    if (!activeNode) return;
+
+    activeNode.shot = SHOTS[shotIdx];
+    mountedShotIdx = shotIdx;
+    var shot = activeNode.shot;
+
+    var graphemes = activeNode.graphemes || [];
+    var spanMeta = activeNode.spanMeta;
+    var totalChars = graphemes.length;
+
+    var p = 0;
+    var localT = 0;
+    var dur = 3.0;
+    if (line) {
+      dur = Math.max(0.4, line.dur);
+      localT = Math.max(0, S.t - line.t);
+      p = clamp(localT / dur, 0, 1);
+    } else {
+      p = 0.5 - 0.5 * Math.cos(ambientClock * 0.45);
+    }
+    var smoothP = easeInOutSine(p);
+
+    var visibleCount = computeVisibleCharCount(line, totalChars, spanMeta, activeNode.hasYrc, shot, p, true);
+    var cursorIndex = totalChars > 0 ? clamp(visibleCount - 1, 0, totalChars - 1) : 0;
+
+    var rackFactor = (line && shot.rackFocus && p < 0.28)
+      ? (1 - easeInOutSine(clamp(p / 0.28, 0, 1)))
+      : 0;
+    var rackBlur = rackFactor * 0.42;
+    var rackScale = RM ? 0 : rackFactor * 0.025;
+
+    var nodes = onerState.nodes;
+    var nCount = nodes.length;
+    var recedeDamp = 1 - Math.exp(-Math.max(0.001, dt) * 4.5);
+    for (var ni = 0; ni < nCount; ni++) {
+      var node = nodes[ni];
+      var age = clamp((nCount - 1) - ni, 0, 3);
+      var targetNodeOp = RECEDE_OPACITY[age];
+      var targetNodeBlur = RECEDE_BLUR[age];
+      if (age === 0) {
+        node.curOpacity = 1;
+        node.curBlur = 0;
+      } else {
+        node.curOpacity += (targetNodeOp - node.curOpacity) * recedeDamp;
+        node.curBlur += (targetNodeBlur - node.curBlur) * recedeDamp;
+      }
+    }
+
+    var masterOpacity = 1.0;
+    if (CFG.lineBlackout) {
+      if (line && localT > dur) {
+        var tailFadeP = clamp((localT - dur) / 0.85, 0, 1);
+        masterOpacity = Math.max(0, 1 - easeInOutSine(tailFadeP));
+      } else if (!line && S.lines.length > 0 && S.t > S.lines[S.lines.length - 1].t) {
+        masterOpacity = 0.55;
+      }
+    }
+
+    var targetX = -activeNode.wx;
+    var targetY = -activeNode.wy;
+    var targetScale = lerp(shot.scaleFrom, shot.scaleTo, smoothP) + rackScale;
+    var targetRotX = RM ? 0 : lerp(shot.rotXFrom, shot.rotXTo, smoothP);
+    var targetRotY = RM ? 0 : lerp(shot.rotYFrom, shot.rotYTo, smoothP);
+    var targetRotZ = RM ? 0 : lerp(shot.rotZFrom, shot.rotZTo, smoothP);
+    var targetSubpixel = shot.subpixelOpacity;
+    var targetGrain = shot.grainAlpha;
+
+    if (!onerCam.initialized) {
+      onerCam.x = targetX;
+      onerCam.y = targetY;
+      onerCam.scale = targetScale;
+      onerCam.rotX = targetRotX;
+      onerCam.rotY = targetRotY;
+      onerCam.rotZ = targetRotZ;
+      onerCam.subpixel = targetSubpixel;
+      onerCam.grain = targetGrain;
+      onerCam.initialized = true;
+    } else {
+      var camDamp = 1 - Math.exp(-Math.max(0.001, dt) * 2.35);
+      onerCam.x += (targetX - onerCam.x) * camDamp;
+      onerCam.y += (targetY - onerCam.y) * camDamp;
+      onerCam.scale += (targetScale - onerCam.scale) * camDamp;
+      onerCam.rotX += (targetRotX - onerCam.rotX) * camDamp;
+      onerCam.rotY += (targetRotY - onerCam.rotY) * camDamp;
+      onerCam.rotZ += (targetRotZ - onerCam.rotZ) * camDamp;
+      onerCam.subpixel += (targetSubpixel - onerCam.subpixel) * camDamp;
+      onerCam.grain += (targetGrain - onerCam.grain) * camDamp;
+    }
+
+    var breatheClock = line ? S.t : ambientClock;
+    var breatheAmp = RM ? 0 : shot.breatheAmp;
+    var breatheX = Math.sin(breatheClock * 0.9) * breatheAmp;
+    var breatheY = Math.cos(breatheClock * 0.7 + 0.8) * (breatheAmp * 0.7);
+    var blinkAlpha = getCursorBlinkAlpha(ambientClock);
+
+    // Pass 1: 离屏 2D 连续多字体平面渲染
+    flatCtx.setTransform(1, 0, 0, 1, 0, 0);
+    flatCtx.fillStyle = '#000000';
+    flatCtx.fillRect(0, 0, texW, texH);
+    flatCtx.setTransform(texW / W, 0, 0, texH / H, 0, 0);
+
+    for (var nj = 0; nj < nCount; nj++) {
+      var nd = nodes[nj];
+      var isAct = (nd === activeNode);
+      var ndLayout = ensureOnerNodeCanvasLayout(nd, isAct);
+      var ndGraphemes = nd.graphemes || [];
+      var ndVis = isAct ? visibleCount : ndGraphemes.length;
+      var ndColor = resolveShotColor(nd.shot || shot);
+      var ndCx = W * 0.5 + onerCam.x + nd.wx;
+      var ndCy = H * 0.5 + onerCam.y + nd.wy;
+      var cosRy = Math.cos(nd.rotY * Math.PI / 180);
+
+      flatCtx.save();
+      flatCtx.translate(ndCx, ndCy);
+      flatCtx.rotate(nd.rotZ * Math.PI / 180);
+      flatCtx.scale(cosRy, 1);
+      flatCtx.globalAlpha = clamp(nd.curOpacity, 0, 1);
+      drawNodeCanvas(flatCtx, ndLayout, ndGraphemes, ndVis, ndColor, isAct && CFG.showCursor, blinkAlpha);
+      flatCtx.restore();
+    }
+
+    var actLayout = ensureOnerNodeCanvasLayout(activeNode, true);
+    var actCx = W * 0.5 + onerCam.x + activeNode.wx;
+    var actCy = H * 0.5 + onerCam.y + activeNode.wy;
+    var actCosRy = Math.cos(activeNode.rotY * Math.PI / 180);
+    var focusUV = computeFocusUVOnNode(actLayout, graphemes, shot, p, cursorIndex, activeNode.tailStart, actCx, actCy, activeNode.rotZ, actCosRy);
+
+    // Pass 2: WebGL 物理光学镜头与显示器材质
+    drawLensPass2(shot, onerCam.scale, onerCam.rotX, onerCam.rotY, onerCam.rotZ, breatheX, breatheY, focusUV, rackBlur, onerCam.subpixel, onerCam.grain, masterOpacity);
+
+    // 1px AF 定位框投影对齐活跃行
+    var localBox = getLayoutLocalBox(actLayout, graphemes, cursorIndex, activeNode.tailStart, shot.boxMode, visibleCount);
+    renderLensTracking(shot, localBox, actCx, actCy, activeNode.rotZ, actCosRy, onerCam.scale, onerCam.rotX, onerCam.rotY, onerCam.rotZ, breatheX, breatheY, masterOpacity, dt);
+  }
+
+  /* =========================================================================
+     8) 主渲染循环
+     ========================================================================= */
+  function setSpanStyleCached(span, meta, vis, filterStr, opacityStr) {
+    if (meta.lastVis !== vis) {
+      meta.lastVis = vis;
+      span.style.visibility = vis;
+    }
+    if (vis === 'hidden') return;
+    if (meta.lastFilter !== filterStr) {
+      meta.lastFilter = filterStr;
+      span.style.filter = filterStr;
+    }
+    if (meta.lastOpacity !== opacityStr) {
+      meta.lastOpacity = opacityStr;
+      span.style.opacity = opacityStr;
+    }
+  }
+
+  function computeVisibleCharCount(line, totalChars, spanMeta, hasYrc, shot, p, isOner) {
+    if (!line || totalChars <= 0) return totalChars;
+    if (hasYrc) {
+      var count = 0;
+      for (var k = 0; k < totalChars; k++) {
+        if (spanMeta[k].atT <= S.t + 0.015) count = k + 1;
+      }
+      return Math.max(1, count);
+    }
+    var typeRatio = Math.min(1, p / 0.65);
+    return (!isOner && shot.id === 6)
+      ? totalChars
+      : Math.max(1, Math.ceil(typeRatio * totalChars));
+  }
+
+  function applyCharDofAndReveal(spans, spanMeta, line, shot, p, cursorIndex, visibleCount, rackBlur, tailStart) {
+    var totalChars = spans.length;
+    var isLowQ = CFG.quality === 'low';
+    for (var i = 0; i < totalChars; i++) {
+      var span = spans[i];
+      var meta = spanMeta[i];
+      if (i >= visibleCount) {
+        setSpanStyleCached(span, meta, 'hidden', 'none', '0');
+        continue;
+      }
+
+      var blurPx = 0;
+      var charOpacity = 1;
+
+      if (line) {
+        if (shot.dofType === 'cursor_razor') {
+          var distRazor = Math.abs(i - cursorIndex);
+          blurPx = distRazor <= 2 ? 0 : Math.min(6.5, (distRazor - 2) * 0.72);
+          charOpacity = distRazor <= 3 ? 1 : Math.max(0.28, 1 - (distRazor - 3) * 0.08);
+        } else if (shot.dofType === 'cursor_ultra') {
+          var distUltra = Math.abs(i - cursorIndex);
+          blurPx = distUltra <= 1.2 ? 0 : Math.min(8.0, (distUltra - 1.2) * 0.95);
+          charOpacity = distUltra <= 1.5 ? 1 : Math.max(0.22, 1 - (distUltra - 1.5) * 0.11);
+        } else if (shot.dofType === 'soft_edges') {
+          var distSoft = Math.abs(i - cursorIndex);
+          blurPx = distSoft <= 4 ? 0 : Math.min(2.8, (distSoft - 4) * 0.35);
+          charOpacity = distSoft <= 5 ? 0.94 : 0.75;
+        } else if (shot.dofType === 'focus_sweep') {
+          var focalPos = p * Math.max(0, totalChars - 1);
+          var distSweep = Math.abs(i - focalPos);
+          blurPx = distSweep <= 2.5 ? 0 : Math.min(4.2, (distSweep - 2.5) * 0.45);
+          charOpacity = distSweep <= 3 ? 0.96 : 0.65;
+        } else if (shot.dofType === 'tail_lock') {
+          if (i < tailStart) {
+            var distTail = tailStart - i;
+            blurPx = Math.min(5.5, distTail * 0.52);
+            charOpacity = Math.max(0.32, 1 - distTail * 0.07);
+          } else {
+            blurPx = 0;
+            charOpacity = 1;
+          }
+        }
+        blurPx += rackBlur;
+      }
+
+      var filterStr;
+      var opacityStr;
+      if (isLowQ) {
+        if (blurPx < 1.2) {
+          filterStr = 'none';
+        } else {
+          filterStr = 'blur(' + (Math.round(blurPx * 2) / 2).toFixed(1) + 'px)';
+        }
+        opacityStr = (Math.round(charOpacity * 20) / 20).toFixed(2);
+      } else {
+        filterStr = blurPx > 0.05 ? ('blur(' + blurPx.toFixed(2) + 'px)') : 'none';
+        opacityStr = charOpacity.toFixed(2);
+      }
+
+      setSpanStyleCached(span, meta, 'visible', filterStr, opacityStr);
+    }
+  }
+
+  function renderCutFrame(dt) {
+    var idx = targetIdxAt(S.t);
+    S.idx = idx;
+    var line = (idx >= 0 && idx < S.lines.length) ? S.lines[idx] : null;
+    var shotIdx = resolveShotIdx(idx);
+    var desiredKey = line
+      ? ('L:' + idx + ':' + line.t + ':' + line.text + ':' + shotIdx)
+      : ('IDLE:' + (S.song ? S.song.name : '') + ':' + shotIdx);
+
+    if (desiredKey !== mountedKey) {
+      mountedKey = desiredKey;
+      mountView(idx, line);
+    }
+
+    var shot = SHOTS[mountedShotIdx];
+    var spans = mountedState.spans;
+    var spanMeta = mountedState.spanMeta;
+    var totalChars = spans.length;
+
+    var p = 0;
+    var localT = 0;
+    var dur = 3.0;
+    if (line) {
+      dur = Math.max(0.4, line.dur);
+      localT = Math.max(0, S.t - line.t);
+      p = clamp(localT / dur, 0, 1);
+    } else {
+      // 闲置态缓慢呼吸循环
+      p = 0.5 - 0.5 * Math.cos(ambientClock * 0.45);
+    }
+    var smoothP = easeInOutSine(p);
+
+    // 1) 逐字键入显现
+    var visibleCount = computeVisibleCharCount(line, totalChars, spanMeta, mountedState.hasYrc, shot, p, false);
+    var cursorIndex = totalChars > 0 ? clamp(visibleCount - 1, 0, totalChars - 1) : 0;
+
+    // 1.5) 拉焦呼吸（p < 0.28 自动对焦呼吸寻焦）
+    var rackFactor = (line && shot.rackFocus && p < 0.28)
+      ? (1 - easeInOutSine(clamp(p / 0.28, 0, 1)))
+      : 0;
+    var rackBlur = rackFactor * 3.4;
+    var rackScale = RM ? 0 : rackFactor * 0.025;
+
+    // 2) 逐字符浅景深虚化（DOF）
+    applyCharDofAndReveal(spans, spanMeta, line, shot, p, cursorIndex, visibleCount, rackBlur, mountedState.tailStart);
+
+    // 3) 结尾淡入纯黑（Shot 6 / 20 最后 28.3%，或歌曲最后一行超出 dur 后淡出；受句尾黑场开关控制）
+    var masterOpacity = 1.0;
+    if (CFG.lineBlackout) {
+      if (line) {
+        if (shot.fadeOutEnd && p > 0.7167) {
+          var fadeP = clamp((p - 0.7167) / 0.2833, 0, 1);
+          masterOpacity = Math.max(0, 1 - easeInOutSine(fadeP));
+        } else if (localT > dur) {
+          var tailFadeP = clamp((localT - dur) / 0.85, 0, 1);
+          masterOpacity = Math.max(0, 1 - easeInOutSine(tailFadeP));
+        }
+      } else if (S.lines.length > 0 && S.t > S.lines[S.lines.length - 1].t) {
+        masterOpacity = 0.55;
+      }
+    }
+    cameraRig.style.opacity = masterOpacity.toFixed(3);
+
+    // 4) 慢节奏摄影机空间推进、倾斜、水平横移与极微弱呼吸微移
+    var scale = lerp(shot.scaleFrom, shot.scaleTo, smoothP) + rackScale;
+    var rotX = RM ? 0 : lerp(shot.rotXFrom, shot.rotXTo, smoothP);
+    var rotY = RM ? 0 : lerp(shot.rotYFrom, shot.rotYTo, smoothP);
+    var rotZ = RM ? 0 : lerp(shot.rotZFrom, shot.rotZTo, smoothP);
+
+    var breatheClock = line ? S.t : ambientClock;
+    var breatheAmp = RM ? 0 : shot.breatheAmp;
+    var breatheX = Math.sin(breatheClock * 0.9) * breatheAmp;
+    var breatheY = Math.cos(breatheClock * 0.7 + 0.8) * (breatheAmp * 0.7);
+
+    var offsetX = 0;
+    var rotYRad = rotY * Math.PI / 180;
+    var cosRotY = Math.cos(rotYRad);
+    if (line) {
+      if (shot.panMode === 'follow_cursor' && mountedState.charCenterX.length > 0) {
+        var cIdx = clamp(cursorIndex, 0, mountedState.charCenterX.length - 1);
+        var charDelta = mountedState.charCenterX[cIdx] - mountedState.lineCenterX;
+        var targetPanX = clamp(-charDelta * scale * cosRotY, -W * 0.48, W * 0.48);
+        if (!mountedState.panInit || RM) {
+          mountedState.panX = targetPanX;
+          mountedState.panInit = true;
+        } else {
+          var panDamp = 1 - Math.exp(-Math.max(0.001, dt) * 6.5);
+          mountedState.panX += (targetPanX - mountedState.panX) * panDamp;
+        }
+        offsetX = mountedState.panX;
+      } else if (shot.panMode === 'left_to_right' && mountedState.lineWidth > 0) {
+        var panSpan = Math.min(W * 0.36, mountedState.lineWidth * scale * cosRotY * 0.35);
+        offsetX = RM ? 0 : lerp(panSpan, -panSpan, smoothP);
+      } else if (shot.id === 5 && mountedState.tailDeltaX !== 0) {
+        var targetOffsetX = clamp(
+          -mountedState.tailDeltaX * scale * cosRotY,
+          -W * 0.36,
+          W * 0.36
+        );
+        offsetX = targetOffsetX * smoothP;
+      }
+    }
+
+    cameraRig.style.transform =
+      'translate3d(' + (breatheX + offsetX).toFixed(2) + 'px, ' + breatheY.toFixed(2) + 'px, 0px) ' +
+      'scale(' + scale.toFixed(4) + ') ' +
+      'rotateX(' + rotX.toFixed(2) + 'deg) ' +
+      'rotateY(' + rotY.toFixed(2) + 'deg) ' +
+      'rotateZ(' + rotZ.toFixed(2) + 'deg)';
+
+    // 5) 暗部流动胶片颗粒
+    renderFilmGrain(shot.grainAlpha * masterOpacity);
+
+    // 6) 1px 定位线框与 9px 坐标刻度
+    renderMinimalTracking(shot, spans, cursorIndex, masterOpacity, dt, mountedState.tailStart, cliCursor);
+  }
+
+  function renderOnerFrame(dt) {
+    var idx = targetIdxAt(S.t);
+    S.idx = idx;
+    var line = (idx >= 0 && idx < S.lines.length) ? S.lines[idx] : null;
+    var shotIdx = resolveShotIdx(idx);
+    var desiredKey = line
+      ? ('L:' + idx + ':' + line.t + ':' + line.text)
+      : ('IDLE:' + (S.song ? S.song.name : ''));
+
+    if (desiredKey !== mountedKey) {
+      if (idx >= 0 && onerState.lastLineIdx >= 0 && idx < onerState.lastLineIdx) {
+        resetOnerState();
+      }
+      mountedKey = desiredKey;
+      mountOnerNode(idx, line, shotIdx);
+      if (idx >= 0) onerState.lastLineIdx = idx;
+    }
+
+    var activeNode = onerState.activeNode;
+    if (!activeNode) return;
+
+    activeNode.shot = SHOTS[shotIdx];
+    mountedShotIdx = shotIdx;
+    var shot = activeNode.shot;
+
+    var spans = activeNode.spans;
+    var spanMeta = activeNode.spanMeta;
+    var totalChars = spans.length;
+
+    var p = 0;
+    var localT = 0;
+    var dur = 3.0;
+    if (line) {
+      dur = Math.max(0.4, line.dur);
+      localT = Math.max(0, S.t - line.t);
+      p = clamp(localT / dur, 0, 1);
+    } else {
+      p = 0.5 - 0.5 * Math.cos(ambientClock * 0.45);
+    }
+    var smoothP = easeInOutSine(p);
+
+    // 1) 当前活跃行逐字键入与浅景深
+    var visibleCount = computeVisibleCharCount(line, totalChars, spanMeta, activeNode.hasYrc, shot, p, true);
+    var cursorIndex = totalChars > 0 ? clamp(visibleCount - 1, 0, totalChars - 1) : 0;
+
+    var rackFactor = (line && shot.rackFocus && p < 0.28)
+      ? (1 - easeInOutSine(clamp(p / 0.28, 0, 1)))
+      : 0;
+    var rackBlur = rackFactor * 3.4;
+    var rackScale = RM ? 0 : rackFactor * 0.025;
+
+    applyCharDofAndReveal(spans, spanMeta, line, shot, p, cursorIndex, visibleCount, rackBlur, activeNode.tailStart);
+
+    // 2) 多行同框层次退隐（前序行逐渐淡出并叠加景深虚化）
+    var nodes = onerState.nodes;
+    var nCount = nodes.length;
+    var isLowQ = CFG.quality === 'low';
+    var recedeDamp = 1 - Math.exp(-Math.max(0.001, dt) * 4.5);
+    for (var ni = 0; ni < nCount; ni++) {
+      var node = nodes[ni];
+      var age = clamp((nCount - 1) - ni, 0, 3);
+      var targetNodeOp = RECEDE_OPACITY[age];
+      var targetNodeBlur = RECEDE_BLUR[age];
+
+      if (age === 0) {
+        node.curOpacity = 1;
+        node.curBlur = 0;
+      } else {
+        for (var si = 0; si < node.spans.length; si++) {
+          setSpanStyleCached(node.spans[si], node.spanMeta[si], 'visible', 'none', '1');
+        }
+        if (node.cursorEl && node.cursorEl.style.display !== 'none') {
+          node.cursorEl.style.display = 'none';
+        }
+        node.curOpacity += (targetNodeOp - node.curOpacity) * recedeDamp;
+        node.curBlur += (targetNodeBlur - node.curBlur) * recedeDamp;
+      }
+
+      var nodeOpStr = isLowQ
+        ? (Math.round(node.curOpacity * 20) / 20).toFixed(2)
+        : node.curOpacity.toFixed(3);
+      var nodeFilterStr;
+      if (isLowQ) {
+        nodeFilterStr = node.curBlur < 0.6 ? 'none' : ('blur(' + (Math.round(node.curBlur * 2) / 2).toFixed(1) + 'px)');
+      } else {
+        nodeFilterStr = node.curBlur > 0.05 ? ('blur(' + node.curBlur.toFixed(2) + 'px)') : 'none';
+      }
+
+      if (node.lastNodeOpacity !== nodeOpStr) {
+        node.lastNodeOpacity = nodeOpStr;
+        node.el.style.opacity = nodeOpStr;
+      }
+      if (node.lastNodeFilter !== nodeFilterStr) {
+        node.lastNodeFilter = nodeFilterStr;
+        node.el.style.filter = nodeFilterStr;
+      }
+    }
+
+    // 3) 整场透明度（仅在曲末超出 dur 或歌尾闲置时柔和收束，不在切句处黑场截断；受句尾黑场开关控制）
+    var masterOpacity = 1.0;
+    if (CFG.lineBlackout) {
+      if (line && localT > dur) {
+        var tailFadeP = clamp((localT - dur) / 0.85, 0, 1);
+        masterOpacity = Math.max(0, 1 - easeInOutSine(tailFadeP));
+      } else if (!line && S.lines.length > 0 && S.t > S.lines[S.lines.length - 1].t) {
+        masterOpacity = 0.55;
+      }
+    }
+    cameraRig.style.opacity = masterOpacity.toFixed(3);
+
+    // 4) 一镜到底连续指数阻尼运镜（跨句绝不硬切跳变）
+    var targetX = -activeNode.wx;
+    var targetY = -activeNode.wy;
+    var targetScale = lerp(shot.scaleFrom, shot.scaleTo, smoothP) + rackScale;
+    var targetRotX = RM ? 0 : lerp(shot.rotXFrom, shot.rotXTo, smoothP);
+    var targetRotY = RM ? 0 : lerp(shot.rotYFrom, shot.rotYTo, smoothP);
+    var targetRotZ = RM ? 0 : lerp(shot.rotZFrom, shot.rotZTo, smoothP);
+    var targetSubpixel = shot.subpixelOpacity;
+    var targetGrain = shot.grainAlpha;
+
+    if (!onerCam.initialized) {
+      onerCam.x = targetX;
+      onerCam.y = targetY;
+      onerCam.scale = targetScale;
+      onerCam.rotX = targetRotX;
+      onerCam.rotY = targetRotY;
+      onerCam.rotZ = targetRotZ;
+      onerCam.subpixel = targetSubpixel;
+      onerCam.grain = targetGrain;
+      onerCam.initialized = true;
+    } else {
+      var camDamp = 1 - Math.exp(-Math.max(0.001, dt) * 2.35);
+      onerCam.x += (targetX - onerCam.x) * camDamp;
+      onerCam.y += (targetY - onerCam.y) * camDamp;
+      onerCam.scale += (targetScale - onerCam.scale) * camDamp;
+      onerCam.rotX += (targetRotX - onerCam.rotX) * camDamp;
+      onerCam.rotY += (targetRotY - onerCam.rotY) * camDamp;
+      onerCam.rotZ += (targetRotZ - onerCam.rotZ) * camDamp;
+      onerCam.subpixel += (targetSubpixel - onerCam.subpixel) * camDamp;
+      onerCam.grain += (targetGrain - onerCam.grain) * camDamp;
+    }
+
+    var breatheClock = line ? S.t : ambientClock;
+    var breatheAmp = RM ? 0 : shot.breatheAmp;
+    var breatheX = Math.sin(breatheClock * 0.9) * breatheAmp;
+    var breatheY = Math.cos(breatheClock * 0.7 + 0.8) * (breatheAmp * 0.7);
+
+    microMatrixLayer.style.opacity = CFG.microMatrix ? onerCam.subpixel.toFixed(3) : '0';
+
+    cameraRig.style.transform =
+      'translate3d(' + breatheX.toFixed(2) + 'px, ' + breatheY.toFixed(2) + 'px, 0px) ' +
+      'scale(' + onerCam.scale.toFixed(4) + ') ' +
+      'rotateX(' + onerCam.rotX.toFixed(2) + 'deg) ' +
+      'rotateY(' + onerCam.rotY.toFixed(2) + 'deg) ' +
+      'rotateZ(' + onerCam.rotZ.toFixed(2) + 'deg)';
+
+    onerWorld.style.transform =
+      'translate3d(' + onerCam.x.toFixed(2) + 'px, ' + onerCam.y.toFixed(2) + 'px, 0px)';
+
+    // 5) 暗部流动胶片颗粒
+    renderFilmGrain(onerCam.grain * masterOpacity);
+
+    // 6) 1px 定位线框连续跟随当前活跃行（跨句保持 tracker 平滑过渡）
+    renderMinimalTracking(shot, spans, cursorIndex, masterOpacity, dt, activeNode.tailStart, activeNode.cursorEl);
+  }
+
+  function renderFrame(dt) {
+    if (isLensActive()) {
+      if (CFG.flowMode === 'oner') {
+        renderLensOnerFrame(dt);
+      } else {
+        renderLensCutFrame(dt);
+      }
+      return;
+    }
+    if (CFG.flowMode === 'oner') {
+      renderOnerFrame(dt);
+    } else {
+      renderCutFrame(dt);
+    }
+  }
+
+  function frame(now) {
+    if (stopped) return;
+    if (!readySent) sendReady();
+
+    var dt = (now - lastFrameMs) / 1000;
+    lastFrameMs = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.1) dt = 0.1;
+
+    ambientClock += dt;
+    S.beat *= Math.exp(-dt * 5.2);
+
+    if (S.playing && lastTickAt > 0 && (now - lastTickAt) < 420) {
+      S.t += dt;
+    }
+
+    try {
+      renderFrame(dt);
+    } catch (e) {
+      fail(e, 'frame');
+    }
+
+    S.frames++;
+    if (!stopped) rafId = requestAnimationFrame(frame);
+  }
+
+  /* =========================================================================
+     9) 宿主协议消息与生命周期管理
+     ========================================================================= */
+  function handleResize() {
+    W = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+    H = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+
+    var rawDpr = window.devicePixelRatio || 1;
+    var maxDpr = CFG.quality === 'low' ? 1.25 : (CFG.quality === 'mid' ? 1.5 : 2);
+    var dpr = Math.min(rawDpr, maxDpr);
+    trackingCanvas.width = Math.max(1, Math.floor(W * dpr));
+    trackingCanvas.height = Math.max(1, Math.floor(H * dpr));
+    trackCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    grainCanvas.width = Math.max(1, Math.floor(W * 0.5));
+    grainCanvas.height = Math.max(1, Math.floor(H * 0.5));
+
+    var texScale = (CFG.quality === 'low') ? 0.70 : (CFG.quality === 'mid' ? 0.90 : Math.min(rawDpr, 1.4));
+    texW = clamp(Math.round(W * texScale), 360, 1920);
+    texH = clamp(Math.round(H * texScale), 240, 1200);
+    if (flatCanvas.width !== texW || flatCanvas.height !== texH) {
+      flatCanvas.width = texW;
+      flatCanvas.height = texH;
+    }
+
+    if (lensCanvas) {
+      var lensMaxDpr = CFG.quality === 'low' ? 1.0 : (CFG.quality === 'mid' ? 1.35 : 1.75);
+      var lensDpr = Math.min(rawDpr, lensMaxDpr);
+      var lw = Math.max(1, Math.floor(W * lensDpr));
+      var lh = Math.max(1, Math.floor(H * lensDpr));
+      if (lensCanvas.width !== lw || lensCanvas.height !== lh) {
+        lensCanvas.width = lw;
+        lensCanvas.height = lh;
+      }
+      if (lensGL && lensGL.gl && !lensGL.lost) {
+        lensGL.gl.viewport(0, 0, lw, lh);
+      }
+    }
+
+    mountedState.canvasLayout = null;
+    if (CFG.flowMode === 'oner') {
+      for (var ni = 0; ni < onerState.nodes.length; ni++) {
+        fitOnerNodeFontAndMeasure(onerState.nodes[ni]);
+      }
+    } else if (SHOTS[mountedShotIdx]) {
+      fitLineFontAndMeasure(SHOTS[mountedShotIdx]);
+    }
+    /* 2026-11-16 舞台尺寸变了按新 W/H 重算取景裁切 */
+    applyBgCrop();
+  }
+
+  function handleInit(p) {
+    var song = p.song || {};
+    var id = song.id == null ? '' : String(song.id);
+    var nm = song.name != null ? String(song.name) : (song.title != null ? String(song.title) : '');
+    var ar = song.artists;
+    if (Array.isArray(ar)) ar = ar.join(' / ');
+    else ar = (ar == null) ? '' : String(ar);
+
+    S.song = { id: id, name: nm, artists: ar };
+    loadCover(song.cover, p.accent);
+    S.duration = num(p.duration, 0);
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    S.lines = parseLines(p.lines);
+    S.didInit = true;
+    var at = num(p.time, NaN);
+    if (isFinite(at)) S.t = at;
+    else if (!isFinite(S.t)) S.t = 0;
+
+    lastTickAt = nowMs();
+    lastTickT = S.t;
+    S.beat = 0;
+    mountedKey = '';
+    resetOnerState();
+    onerCam.initialized = false;
+    tracker.initialized = false;
+  }
+
+  function handleTick(p) {
+    var t = num(p.time, num(p.t, NaN));
+    if (!isFinite(t)) return;
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    var now = nowMs();
+    var jumped = lastTickAt > 0 && Math.abs(t - lastTickT) > 0.5;
+    lastTickT = t;
+    lastTickAt = now;
+
+    if (jumped) {
+      S.t = t;
+      lastFrameMs = now;
+      tracker.initialized = false;
+      mountedState.panInit = false;
+      mountedKey = '';
+      resetOnerState();
+      onerCam.initialized = false;
+    } else if (!S.playing) {
+      S.t = t;
+    } else {
+      var diff = t - S.t;
+      if (Math.abs(diff) > 0.45) S.t = t;
+      else if (Math.abs(diff) > 0.10) S.t += diff * 0.55;
+    }
+  }
+
+  function applySetting(key, value) {
+    if (!key) return;
+    switch (key) {
+      case 'bgImg':
+        /* 2026-11-16：空串 = 关闭并 100% 还原原形态 */
+        CFG.bgImg = (typeof value === 'string') ? value : '';
+        applyCustomBg();
+        break;
+      /* 2026-11-16 伴随键：kind 缺省 image，crop 缺省整幅；重复值不重建 */
+      case 'bgImgKind':
+        CFG.bgImgKind = (value === 'video') ? 'video' : 'image';
+        applyCustomBg();
+        break;
+      case 'bgImgCrop':
+        CFG.bgImgCrop = normCrop(value);
+        bgCrop = CFG.bgImgCrop;
+        applyBgCrop();
+        break;
+      case 'quality':
+        CFG.quality = (value === 'low' || value === 'mid' || value === 'high') ? value : autoQuality();
+        handleResize();
+        break;
+      case 'renderEngine':
+        var nextEngine = (value === 'dom') ? 'dom' : 'lens';
+        if (nextEngine === 'lens' && (lensGlFailed || !ensureLensGL())) {
+          nextEngine = 'dom';
+        }
+        CFG.renderEngine = nextEngine;
+        syncRenderEngineDisplay();
+        mountedKey = '';
+        resetOnerState();
+        onerCam.initialized = false;
+        tracker.initialized = false;
+        handleResize();
+        refreshColors();
+        break;
+      case 'lensFinish':
+        CFG.lensFinish = (value === 'crt' || value === 'matte') ? value : 'oled';
+        tracker.initialized = false;
+        break;
+      case 'flowMode':
+        CFG.flowMode = (value === 'cut') ? 'cut' : 'oner';
+        mountedKey = '';
+        resetOnerState();
+        onerCam.initialized = false;
+        tracker.initialized = false;
+        syncFlowModeDisplay();
+        applyCursorVisibility();
+        break;
+      case 'shotMode':
+        var shotNum = parseInt(value, 10);
+        CFG.shotMode = (value === 'auto')
+          ? 'auto'
+          : (isFinite(shotNum) && String(shotNum) === String(value) && shotNum >= 1 && shotNum <= SHOTS.length
+            ? String(shotNum)
+            : 'auto');
+        if (CFG.flowMode === 'oner') {
+          if (onerState.activeNode) {
+            var nextShotIdx = resolveShotIdx(S.idx);
+            onerState.activeNode.shot = SHOTS[nextShotIdx];
+            onerState.activeNode.canvasLayout = null;
+            mountedShotIdx = nextShotIdx;
+            fitOnerNodeFontAndMeasure(onerState.activeNode);
+            refreshColors();
+          }
+        } else {
+          mountedKey = '';
+        }
+        break;
+      case 'colorMode':
+        CFG.colorMode = (value === 'cover') ? 'cover' : 'preset';
+        refreshColors();
+        break;
+      case 'microMatrix':
+        CFG.microMatrix = !!value;
+        if (CFG.flowMode === 'oner') {
+          microMatrixLayer.style.opacity = CFG.microMatrix ? onerCam.subpixel.toFixed(3) : '0';
+        } else {
+          microMatrixLayer.style.opacity = CFG.microMatrix && SHOTS[mountedShotIdx]
+            ? String(SHOTS[mountedShotIdx].subpixelOpacity)
+            : '0';
+        }
+        break;
+      case 'filmGrain':
+        CFG.filmGrain = !!value;
+        if (!CFG.filmGrain) {
+          grainCtx.clearRect(0, 0, grainCanvas.width, grainCanvas.height);
+        }
+        break;
+      case 'trackingBox':
+        CFG.trackingBox = !!value;
+        if (!CFG.trackingBox) {
+          trackCtx.clearRect(0, 0, W, H);
+        }
+        break;
+      case 'showCursor':
+        CFG.showCursor = !!value;
+        applyCursorVisibility();
+        break;
+      case 'lineBlackout':
+        CFG.lineBlackout = !!value;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onMessage(ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') {
+        handleInit(p);
+      } else if (d.type === 'tick') {
+        handleTick(p);
+      } else if (d.type === 'beat') {
+        var lv = clamp(num(p.level, 0), 0, 1);
+        if (lv > 0.01) S.beat = Math.max(S.beat, lv);
+        if (p.playing !== undefined) S.playing = !!p.playing;
+      } else if (d.type === 'live') {
+        S.live.bpm = num(p.bpm, S.live.bpm);
+        S.live.level = clamp(num(p.level, S.live.level), 0, 1);
+        S.live.bass = clamp(num(p.bass, S.live.bass), 0, 1);
+        S.live.mid = clamp(num(p.mid, S.live.mid), 0, 1);
+        S.live.treble = clamp(num(p.treble, S.live.treble), 0, 1);
+        if (p.playing !== undefined) S.playing = !!p.playing;
+      } else if (d.type === 'setting') {
+        applySetting(p.key, p.value);
+      }
+    } catch (e) {
+      fail(e, 'message:' + d.type);
+    }
+  }
+
+  function onResize() {
+    if (stopped) return;
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(function () {
+      try {
+        handleResize();
+        tracker.initialized = false;
+      } catch (e) {
+        fail(e, 'resize');
+      }
+    }, 80);
+  }
+
+  function onKeyDown(e) {
+    postActivity();
+    if (!e) return;
+    if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+      try { e.preventDefault(); } catch (_) {}
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+    }
+  }
+
+  function onVisibility() {
+    if (!document.hidden) {
+      lastFrameMs = nowMs();
+      /* 2026-11-16 回到前台且自定义背景仍生效时续播视频 */
+      resumeBgVideo();
+    } else {
+      /* 页面隐藏时不能继续解码视频 */
+      pauseBgVideo();
+    }
+  }
+
+  function onRMChange() {
+    RM = !!(mqRM && mqRM.matches);
+  }
+
+  function onPageHide() {
+    stopped = true;
+    /* 2026-11-16 页面切走时自定义视频必须停 */
+    pauseBgVideo();
+    if (rafId) {
+      try { cancelAnimationFrame(rafId); } catch (_) {}
+      rafId = 0;
+    }
+    clearTimeout(rzTimer);
+    clearTimeout(readyTimer);
+    rzTimer = 0;
+    readyTimer = 0;
+    unbindEvents();
+  }
+
+  function onPageShow() {
+    lastFrameMs = nowMs();
+    lastTickAt = 0;
+    if (stopped) {
+      stopped = false;
+      bindEvents(false);
+      if (!rafId) rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function bindEvents(withShow) {
+    window.addEventListener('message', onMessage);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('pointermove', postActivity, { passive: true });
+    window.addEventListener('touchmove', postActivity, { passive: true });
+    window.addEventListener('pointerdown', postActivity, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    if (withShow !== false) window.addEventListener('pageshow', onPageShow);
+    if (mqRM) {
+      if (mqRM.addEventListener) mqRM.addEventListener('change', onRMChange);
+      else if (mqRM.addListener) mqRM.addListener(onRMChange);
+    }
+  }
+
+  function unbindEvents() {
+    try { window.removeEventListener('message', onMessage); } catch (_) {}
+    try { window.removeEventListener('resize', onResize); } catch (_) {}
+    try { window.removeEventListener('pointermove', postActivity); } catch (_) {}
+    try { window.removeEventListener('touchmove', postActivity); } catch (_) {}
+    try { window.removeEventListener('pointerdown', postActivity); } catch (_) {}
+    try { window.removeEventListener('keydown', onKeyDown); } catch (_) {}
+    try { document.removeEventListener('visibilitychange', onVisibility); } catch (_) {}
+    try { window.removeEventListener('pagehide', onPageHide); } catch (_) {}
+    if (mqRM) {
+      if (mqRM.removeEventListener) { try { mqRM.removeEventListener('change', onRMChange); } catch (_) {} }
+      else if (mqRM.removeListener) { try { mqRM.removeListener(onRMChange); } catch (_) {} }
+    }
+  }
+
+  function boot() {
+    syncRenderEngineDisplay();
+    syncFlowModeDisplay();
+    applyCursorVisibility();
+    handleResize();
+    bindEvents(true);
+    lastFrameMs = nowMs();
+    readyTimer = setTimeout(sendReady, 600);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  boot();
+})();
+</script>
+<script src="assets/we-bg-pick.js"></script>
+</body>
+</html>

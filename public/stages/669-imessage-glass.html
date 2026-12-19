@@ -1,0 +1,2702 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>669 · 已发送 · iOS 26</title>
+<script src="assets/custom-bg.js"></script>
+<script>/* 安卓标记要早于首帧，CSS 里 html.lz-android 的 zoom 修正才能第一帧就生效 */
+try { if (/Android/i.test(navigator.userAgent || '')) document.documentElement.classList.add('lz-android'); } catch (e) {}</script>
+<style>
+*,*::before,*::after{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+body{font-family:"SF Pro Text",-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+     -webkit-user-select:none;user-select:none;cursor:default}
+
+/* ================= 舞台外暗场 ================= */
+.bg{position:fixed;inset:0;
+    background:radial-gradient(118% 88% at 66% 40%,#141418 0%,#0b0b0e 42%,#050507 72%,#000 100%)}
+.glow{position:fixed;inset:-25%;pointer-events:none;
+      background:radial-gradient(circle at 64% 44%,rgba(var(--ac),.20),rgba(var(--ac),.07) 30%,rgba(var(--ac),0) 56%);
+      transition:background 1.6s ease}
+#grain{position:fixed;inset:0;pointer-events:none;opacity:.18;background-repeat:repeat}
+
+/* ================= 舞台与 3D 机身 ================= */
+.stage{position:fixed;inset:0}
+#chassis{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.anchor{position:absolute;left:63%;top:50%;transform:translate(-50%,-50%);
+        perspective:1250px;perspective-origin:48% 44%;z-index:1}
+
+.tilt{position:relative;transform-style:preserve-3d;will-change:transform;
+      transform:rotateX(11deg) rotateY(23deg) rotateZ(-1.3deg)}
+.par{transform-style:preserve-3d}
+.float{transform-style:preserve-3d}
+.box{position:relative;transform-style:preserve-3d;transform:scale(calc(var(--k,1) * 0.5))}
+
+.layers{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
+.layers i{position:absolute;inset:0;border-radius:110px;background:#2a2a30;
+          -webkit-backface-visibility:hidden;backface-visibility:hidden}
+
+.halo{position:absolute;left:50%;top:50%;width:760px;height:1060px;pointer-events:none;
+      transform:translate(-50%,-50%) scale(var(--k,1));
+      background:radial-gradient(46% 44% at 50% 50%,rgba(150,165,255,.11),rgba(120,130,190,.05) 42%,rgba(0,0,0,0) 70%)}
+
+/* iPhone Pro 钛金属边框 + 纯黑 OLED 玻璃黑边几何：55px 外圆角 + 8px 框边 + 47px 屏圆角 */
+.phone{position:relative;width:390px;height:844px;border-radius:55px;transform-origin:50% 50%;
+       zoom:2;
+       background:linear-gradient(146deg, #4b4d56 0%, #1d1e24 16%, #616470 30%, #121318 48%, #42444d 64%, #16171c 82%, #393b44 100%);
+       box-shadow:
+         0 0 0 .7px rgba(255,255,255,.28) inset,
+         0 1.5px 2.5px rgba(255,255,255,.32) inset,
+         0 -2px 4px rgba(0,0,0,.88) inset,
+         0 0 0 .5px rgba(255,255,255,.10),
+         0 18px 38px -16px rgba(0,0,0,.78)}
+
+html.lz-android .phone,html.lz-compact .phone{zoom:1}
+html.lz-android .box,html.lz-compact .box{transform:scale(var(--k,1))}
+html.lz-android .layers i,html.lz-compact .layers i{border-radius:55px}
+
+/* ================= 屏幕：纯正 iOS 26 液态玻璃 ================= */
+.screen{position:absolute;inset:8px;border-radius:47px;overflow:hidden;background:#1c2329;
+        box-shadow:0 0 0 5.5px #040406, 0 0 0 6.3px rgba(255,255,255,.11);
+        isolation:isolate;display:flex;flex-direction:column}
+
+/* 实拍雨滴玻璃壁纸 + 无黑闪渐变兜底 */
+.wall{position:absolute;inset:0;z-index:0;overflow:hidden;
+      background:linear-gradient(180deg,#aab8c4 0%,#c7d1d8 24%,#6d8c42 46%,#466628 63%,#ced5d9 67%,#4d555b 74%,#252b30 100%)}
+#wallBg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.wall__shade{position:absolute;inset:0;pointer-events:none;
+             background:
+               linear-gradient(180deg,rgba(0,0,0,.26) 0%,rgba(0,0,0,.12) 13%,rgba(0,0,0,0) 25%,rgba(0,0,0,0) 76%,rgba(0,0,0,.22) 100%),
+               rgba(0,0,0,var(--wall-dim,.04))}
+
+/* 灵动岛：114×33px 静态开孔 / 184×34px 播放态胶囊 / 268×66px 切歌展开态 */
+.island{position:absolute;top:9px;left:50%;z-index:60;transform:translateX(-50%);
+        width:114px;height:33px;border-radius:16.5px;background:#050507;
+        pointer-events:none;display:flex;align-items:center;justify-content:space-between;padding:0 10px;gap:0;
+        overflow:hidden;
+        box-shadow:inset 0 0 0 .5px rgba(255,255,255,.08),0 1px 2px rgba(0,0,0,.35);
+        transition:width .54s cubic-bezier(.22,1.22,.36,1), height .54s cubic-bezier(.22,1.22,.36,1), border-radius .45s ease, padding .45s ease, transform .38s cubic-bezier(.22,1.2,.36,1)}
+.island__art{width:0;height:20px;border-radius:6px;overflow:hidden;flex:none;position:relative;
+             display:grid;place-items:center;opacity:0;
+             background:linear-gradient(145deg,rgba(var(--ac),.42),rgba(32,36,48,.92));
+             box-shadow:inset 0 0 0 .5px rgba(255,255,255,.16);
+             transition:width .44s cubic-bezier(.22,1.2,.36,1), height .44s cubic-bezier(.22,1.2,.36,1), border-radius .4s ease, opacity .24s ease}
+.island__art b{font-size:11px;font-weight:700;color:rgba(255,255,255,.85);line-height:1}
+.island__art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.island__meta{display:none;flex:1 1 auto;min-width:0;flex-direction:column;justify-content:center;gap:1.5px;
+              opacity:1;transition:opacity .24s ease}
+.island__n{font-size:13px;font-weight:600;color:#fff;letter-spacing:-.15px;line-height:1.25;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.island__a{font-size:11px;font-weight:500;color:rgba(255,255,255,.58);line-height:1.25;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.island__lens{position:absolute;left:calc(100% - 15px);top:50%;transform:translate(-50%,-50%) scale(1);
+              width:10px;height:10px;border-radius:50%;
+              background:radial-gradient(circle at 35% 35%,#22304c 0%,#0b0d14 68%,#040406 100%);
+              box-shadow:0 0 0 1px rgba(255,255,255,.05);
+              transition:opacity .22s ease, transform .3s ease, left .38s cubic-bezier(.22,1.15,.36,1)}
+.island__wave{display:none;align-items:center;gap:2px;height:13px;flex:none;
+              transition:height .4s cubic-bezier(.22,1.2,.36,1)}
+.island__wave i{display:block;width:2.5px;height:100%;border-radius:1.5px;
+                background:rgba(var(--ac),.95);
+                transform-origin:center;transform:scaleY(.22);
+                transition:transform .12s linear}
+
+.island.is-playing{width:184px;height:34px;border-radius:17px;padding:0 9px;gap:7px}
+.island.is-playing .island__art{width:20px;height:20px;border-radius:6px;opacity:1}
+.island.is-playing .island__lens{left:50%}
+.island.is-playing .island__wave{display:flex}
+
+.island.open{width:268px;height:66px;border-radius:26px;padding:0 14px;gap:11px;justify-content:flex-start}
+.island.open .island__art{width:42px;height:42px;border-radius:11px;opacity:1}
+.island.open .island__art b{font-size:17px}
+.island.open .island__meta{display:flex}
+.island.open .island__lens{left:50%;opacity:0;transform:translate(-50%,-50%) scale(.15)}
+.island.open .island__wave{display:flex;height:18px;gap:2.5px}
+
+.island.is-swapping{transform:translateX(-50%) scale(1.035)}
+.island.is-swapping .island__art,
+.island.is-swapping .island__meta{opacity:.25;transition:opacity .14s ease}
+
+/* --- 状态栏 --- */
+.sbar{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;
+      padding:0 22px;position:relative;z-index:40;pointer-events:none}
+.sbar__t{font-size:15.5px;font-weight:600;color:#fff;letter-spacing:-.2px;
+         font-variant-numeric:tabular-nums;text-shadow:0 1px 4px rgba(0,0,0,.30);
+         transition:opacity .32s ease}
+.sbar__i{display:flex;align-items:center;gap:5px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.28));
+         transition:opacity .32s ease}
+.screen.island-open .sbar__t,
+.screen.island-open .sbar__i{opacity:.12}
+.sbar__i svg{display:block}
+
+/* --- 顶栏液态玻璃胶囊（视觉玻璃由 #glassGl 实时光学折射绘制） --- */
+.nav{position:absolute;top:47px;left:0;right:0;height:44px;padding:0 12px;
+     display:flex;align-items:center;justify-content:space-between;z-index:30;pointer-events:none}
+.nav__b{min-width:86px;height:44px;padding:0 9px 0 13px;border-radius:22px;flex:none;
+        display:inline-flex;align-items:center;justify-content:space-between;gap:8px;
+        background:transparent}
+.nav__b svg{width:11px;height:19px;flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.24))}
+.nav__cnt{display:inline-flex;align-items:center;justify-content:center;
+          min-width:32px;height:23px;padding:0 8px;border-radius:999px;
+          background:#fff;color:#2b3542;font-size:12.5px;font-weight:700;line-height:1;
+          font-variant-numeric:tabular-nums;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.nav__cam{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;
+          background:transparent}
+.nav__cam svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.24))}
+
+/* --- 联系人头像 + 歌名胶囊 + iMessage信息 / 已加密 --- */
+.hd{position:absolute;top:41px;left:0;right:0;z-index:30;
+    display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.hd__av{width:60px;height:60px;border-radius:50%;overflow:hidden;position:relative;z-index:2;
+        background:linear-gradient(180deg,#3a3e4c 0%,#232630 100%);
+        display:grid;place-items:center;
+        box-shadow:0 6px 18px -6px rgba(0,0,0,.46),0 0 0 1px rgba(255,255,255,.16) inset}
+.hd__av::after{content:'';position:absolute;inset:0;border-radius:50%;z-index:3;pointer-events:none;
+               background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,0) 44%)}
+.hd__person{display:block;width:32px;height:32px;position:relative;z-index:1}
+.hd__av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:2}
+.hd__pill{display:inline-flex;align-items:center;justify-content:center;
+          height:30px;margin-top:3px;padding:0 15px;border-radius:15px;
+          min-width:102px;max-width:212px;z-index:4;background:transparent}
+.hd__n{font-size:14px;font-weight:600;color:#fff;letter-spacing:-.15px;
+       max-width:184px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+       text-shadow:0 1px 4px rgba(0,0,0,.38)}
+.hd__s{margin-top:5px;font-size:11px;font-weight:500;color:rgba(255,255,255,.92);
+       letter-spacing:.25px;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+.hd__enc{display:inline-flex;align-items:center;gap:3.5px;margin-top:2px;font-size:10.5px;
+         color:rgba(255,255,255,.82);letter-spacing:.15px;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+
+/* --- 全屏透底对话区（气泡滑过顶/底玻璃胶囊背后并被折射） --- */
+.chat{position:absolute;inset:0;z-index:2;overflow:hidden;background:transparent;
+      clip-path:inset(82px 0px 58px 0px);contain:layout style paint}
+.stamp{position:absolute;left:0;right:0;top:174px;z-index:5;text-align:center;
+       font-size:11px;font-weight:500;color:rgba(255,255,255,.84);letter-spacing:.35px;
+       pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.38);transition:opacity .35s ease}
+.thread{position:absolute;left:0;right:0;top:0;height:0;
+        transition:transform .56s cubic-bezier(.24,.86,.3,1)}
+
+/* 实时 GLSL 光学液态玻璃层（仅渲染 5 枚胶囊及其投影） */
+#glassGl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:25}
+
+/* --- iOS 26 气泡 --- */
+.bub{position:absolute;max-width:var(--bw,272px);padding:10.5px 15px;border-radius:20px;
+     font-size:15.5px;line-height:21.5px;letter-spacing:0;word-break:break-word;z-index:1;
+     transition:opacity .52s ease,transform .62s cubic-bezier(.22,1.26,.34,1)}
+.bub span{opacity:.58;transition:opacity .30s ease}
+.bub span.on{opacity:1}
+
+.bub.r{right:12px;color:#fff;border-bottom-right-radius:5px;transform-origin:92% 100%;
+       background:linear-gradient(180deg,rgba(34,144,255,.91) 0%,rgba(15,118,246,.91) 100%);
+       box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 18px -6px rgba(6,74,170,.42)}
+.bub.r.cur{box-shadow:inset 0 1px 0 rgba(255,255,255,.36),0 8px 24px -6px rgba(15,118,246,.54)}
+
+.bub.l{left:12px;color:#fff;border-bottom-left-radius:5px;transform-origin:8% 100%;
+       background:rgba(30,34,40,.74);
+       box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 6px 20px -6px rgba(0,0,0,.36)}
+.bub.l.cur{box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 24px -6px rgba(0,0,0,.44)}
+
+/* 有机弧线气泡尾 */
+.bub::after{content:'';position:absolute;bottom:0;width:10px;height:17px;
+            background-repeat:no-repeat;background-size:10px 17px;pointer-events:none}
+.bub.r::after{right:-5px;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='17' viewBox='0 0 10 17'><path d='M3.5 0 C3.6 7.8 5.6 12.6 10 16.6 C6.5 17.2 3.2 16.4 1.5 14.5 L3.5 17 Z' fill='rgba(15,118,246,0.91)'/></svg>")}
+.bub.l::after{left:-5px;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='17' viewBox='0 0 10 17'><path d='M6.5 0 C6.4 7.8 4.4 12.6 0 16.6 C3.5 17.2 6.8 16.4 8.5 14.5 L6.5 17 Z' fill='rgba(30,34,40,0.74)'/></svg>")}
+
+/* 正在输入… */
+.typing{position:absolute;height:36px;padding:0 15px;border-radius:20px;display:flex;align-items:center;
+        gap:4.5px;z-index:2;pointer-events:none;opacity:0;
+        transform:scale(.9) translateY(6px);transform-origin:0 100%;
+        transition:opacity .3s ease,transform .36s cubic-bezier(.2,1.2,.4,1)}
+.typing.on{opacity:1;transform:none}
+.typing.l{left:12px;background:rgba(30,34,40,.74);
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 6px 20px -6px rgba(0,0,0,.36);
+          transform-origin:0 100%}
+.typing.r{right:12px;background:linear-gradient(180deg,rgba(34,144,255,.91) 0%,rgba(15,118,246,.91) 100%);
+          transform-origin:100% 100%}
+.typing i{width:6px;height:6px;border-radius:50%;display:block;background:rgba(255,255,255,.92);
+          animation:dot 1.15s ease-in-out infinite}
+.typing i:nth-child(2){animation-delay:.16s}
+.typing i:nth-child(3){animation-delay:.32s}
+@keyframes dot{0%,62%,100%{transform:translateY(0);opacity:.4}32%{transform:translateY(-3.4px);opacity:1}}
+
+/* --- 底部液态玻璃输入栏 --- */
+.bar{position:absolute;left:12px;right:12px;bottom:16px;height:44px;
+     display:flex;align-items:center;gap:10px;z-index:30;pointer-events:none}
+.bar__p{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;
+        background:transparent}
+.bar__p svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.24))}
+.bar__in{position:relative;flex:1 1 auto;height:44px;border-radius:22px;padding:0 8px 0 16px;
+         display:flex;align-items:center;justify-content:space-between;background:transparent;overflow:hidden}
+.bar__txt{position:relative;z-index:2;font-size:15px;letter-spacing:-.1px;
+          color:rgba(255,255,255,.60);text-shadow:0 1px 3px rgba(0,0,0,.28)}
+.bar__act{position:relative;z-index:2;width:28px;height:28px;flex:none;display:grid;place-items:center}
+.bar__mic{position:absolute;inset:0;display:grid;place-items:center}
+.bar__mic svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.24))}
+
+.home{position:absolute;left:0;right:0;bottom:0;height:18px;display:grid;place-items:center;
+      z-index:30;pointer-events:none}
+.home i{width:138px;height:5px;border-radius:3px;background:rgba(255,255,255,.90);display:block}
+
+/* 屏幕外层柔和环境反光 */
+.glass{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:80;opacity:.14;
+       background:
+         linear-gradient(116deg,rgba(255,255,255,.54) 0%,rgba(255,255,255,0) 18%,
+            rgba(255,255,255,0) 64%,rgba(60,64,92,.05) 84%,rgba(60,64,92,.10) 100%)}
+
+/* 空歌词 */
+.empty{position:absolute;left:0;right:0;top:44%;text-align:center;opacity:0;
+       transition:opacity .7s ease;pointer-events:none;z-index:4}
+.empty.on{opacity:1}
+.empty__i{width:38px;height:38px;margin:0 auto 12px;border-radius:50%;
+          border:1.2px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);
+          display:grid;place-items:center}
+.empty__t{font-size:13px;color:rgba(255,255,255,.72);letter-spacing:.4px;
+          text-shadow:0 1px 3px rgba(0,0,0,.32)}
+
+/* ================= 左侧可选曲目信息 ================= */
+.meta{position:fixed;left:7vw;top:50%;transform:translateY(-50%);
+      color:#8a8a96;pointer-events:none;opacity:0;transition:opacity 1s ease}
+.meta.on{opacity:1}
+.meta__k{display:flex;align-items:center;gap:7px;font-size:9.5px;font-weight:600;
+         letter-spacing:2.2px;color:#5a5a66;margin-bottom:16px}
+.meta__dot{width:5px;height:5px;border-radius:50%;background:rgb(var(--ac));flex:none;
+           box-shadow:0 0 8px 1px rgba(var(--ac),.7)}
+.meta__n{font-size:clamp(19px,1.35vw,23px);font-weight:600;color:#ededf2;letter-spacing:-.4px;
+         line-height:1.32;max-width:min(30vw,330px);margin-bottom:9px}
+.meta__a{font-size:12.5px;color:#84848f;letter-spacing:.35px;
+         max-width:min(30vw,330px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta__p{width:min(19vw,240px);height:2px;background:rgba(255,255,255,.11);margin-top:22px;
+         position:relative;overflow:hidden;border-radius:1.5px;
+         box-shadow:0 0 0 .5px rgba(255,255,255,.08) inset}
+.meta__p i{position:absolute;left:0;top:0;height:100%;width:100%;background:rgba(255,255,255,.84);border-radius:1.5px;
+           transform:scaleX(0);transform-origin:left center;transition:transform .28s linear}
+.meta__t{margin-top:10px;font-size:10px;letter-spacing:1px;color:#5e5e6a;
+         font-variant-numeric:tabular-nums;display:flex;gap:9px}
+.meta__t b{font-weight:500;color:#9a9aa6}
+
+/* ================= 适配 ================= */
+@media (max-width:1100px){
+  .meta{left:5vw}
+  .meta__n{font-size:17px}
+}
+@media (min-aspect-ratio: 9/10){
+  html.lz-gl .box{transform:scale(0.5)}
+  html.lz-gl.lz-android .box,
+  html.lz-gl.lz-compact .box{transform:none}
+}
+@media (max-aspect-ratio: 9/10){
+  #chassis{display:none}
+  .anchor{left:50%;top:50%;perspective:none}
+  .halo{display:none}
+  .tilt{transform:none}
+  .par{transform:none}
+  .float{transform:none}
+  .box{transform:scale(var(--k,1))}
+  .layers{display:none}
+  .phone{border-radius:44px;box-shadow:none}
+  .screen{inset:3.5px;border-radius:40.5px}
+  .meta{display:none}
+  .glass{display:none}
+}
+@media (prefers-reduced-motion: reduce){
+  .phone{animation:none}
+  .typing i{animation:none;opacity:.6}
+  .bub{transition:opacity .3s ease}
+  .island,.island__art,.island__meta,.island__lens,.island__wave,.island__wave i,.sbar__t,.sbar__i{transition:none}
+}
+</style>
+</head>
+<body>
+
+<div class="bg"></div>
+<div class="glow" id="glow"></div>
+<div id="grain" aria-hidden="true"></div>
+
+<div class="stage">
+  <canvas id="chassis"></canvas>
+  <div class="anchor" id="anchor">
+    <div class="halo"></div>
+    <div class="tilt" id="tilt">
+    <div class="par" id="par">
+    <div class="float" id="float">
+    <div class="box" id="box">
+      <div class="layers" id="layers"></div>
+      <div class="phone" id="phone">
+
+      <div class="screen">
+
+        <!-- 实拍雨滴玻璃壁纸 / DIY 自定义壁纸 -->
+        <div class="wall" id="wall">
+          <img id="wallBg" src="assets/669-rain-wallpaper.jpg" alt="">
+          <div class="wall__shade" id="wallShade"></div>
+        </div>
+
+        <!-- 灵动岛：静态开孔 / 播放态胶囊 / 切歌展开态 -->
+        <div class="island" id="island" aria-hidden="true">
+          <div class="island__art" id="islArt"><b id="islCh">♪</b><img id="islImg" alt=""></div>
+          <div class="island__meta"><div class="island__n" id="islN">—</div><div class="island__a" id="islA">—</div></div>
+          <div class="island__lens" aria-hidden="true"></div>
+          <div class="island__wave" id="islWave" aria-hidden="true"></div>
+        </div>
+
+        <!-- 状态栏 -->
+        <div class="sbar">
+          <div class="sbar__t" id="clock">20:15</div>
+          <div class="sbar__i">
+            <!-- SF7 双卡信号格 -->
+            <svg width="18" height="12" viewBox="0 0 18 12" fill="#fff">
+              <rect x="0" y="5.7" width="3" height="3.1" rx=".9"/>
+              <rect x="4.3" y="4.0" width="3" height="4.8" rx=".9"/>
+              <rect x="8.6" y="2.0" width="3" height="6.8" rx=".9"/>
+              <rect x="12.9" y="0" width="3" height="8.8" rx=".9" fill-opacity=".38"/>
+              <rect x="0" y="9.8" width="3" height="2.0" rx=".9" fill-opacity=".92"/>
+              <rect x="4.3" y="9.8" width="3" height="2.0" rx=".9" fill-opacity=".92"/>
+              <rect x="8.6" y="9.8" width="3" height="2.0" rx=".9" fill-opacity=".44"/>
+              <rect x="12.9" y="9.8" width="3" height="2.0" rx=".9" fill-opacity=".44"/>
+            </svg>
+            <span style="font-size:11.5px;font-weight:700;color:#fff;letter-spacing:-.2px;line-height:1">4G</span>
+            <!-- 白色实心电池胶囊 + 镂空电量 51 -->
+            <svg width="27" height="13" viewBox="0 0 27 13" fill="none">
+              <defs>
+                <mask id="batCut">
+                  <rect width="27" height="13" fill="#fff"/>
+                  <text x="12" y="9.6" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="9" font-weight="800" fill="#000">51</text>
+                </mask>
+              </defs>
+              <rect x="0.5" y="0.5" width="23" height="12" rx="3.8" fill="#fff" fill-opacity=".38"/>
+              <rect x="0.5" y="0.5" width="23" height="12" rx="3.8" fill="#fff" mask="url(#batCut)"/>
+              <path d="M24.6 4.4v4.2a1.9 1.9 0 0 0 0-4.2Z" fill="#fff" fill-opacity=".55"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 顶栏液态玻璃胶囊 -->
+        <div class="nav">
+          <div class="nav__b" id="navBack">
+            <svg width="11" height="19" viewBox="0 0 11 19" fill="none" aria-hidden="true">
+              <path d="M9.4 1.6 1.8 9.5l7.6 7.9" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="nav__cnt" id="navCnt">23</span>
+          </div>
+          <div class="nav__cam" id="navCam" aria-hidden="true">
+            <svg width="22" height="15" viewBox="0 0 22 15" fill="none">
+              <rect x="1.1" y="1.4" width="13.4" height="12.2" rx="3.4" stroke="#fff" stroke-width="1.9"/>
+              <path d="M14.8 5.2l4.4-2.5a1.1 1.1 0 0 1 1.6.96v7.68a1.1 1.1 0 0 1-1.6.96l-4.4-2.5" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 联系人头像 + 歌名胶囊 + iMessage 信息 / 已加密 -->
+        <div class="hd">
+          <div class="hd__av" id="av">
+            <svg class="hd__person" id="avPerson" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <circle cx="18" cy="13" r="6.2" fill="rgba(232,236,242,0.92)"/>
+              <path d="M6.8 31.5c1.5-5.8 6-9.3 11.2-9.3s9.7 3.5 11.2 9.3" fill="rgba(232,236,242,0.92)"/>
+            </svg>
+            <img id="avImg" alt="">
+          </div>
+          <div class="hd__pill" id="hdPill">
+            <div class="hd__n" id="hdN">—</div>
+          </div>
+          <div class="hd__s" id="hdS">iMessage 信息</div>
+          <div class="hd__enc" id="hdEnc">
+            <svg width="8.5" height="10.5" viewBox="0 0 8.5 10.5" fill="none" aria-hidden="true">
+              <rect x="1" y="4.5" width="6.5" height="5" rx="1.3" fill="rgba(255,255,255,.82)"/>
+              <path d="M2.4 4.5V3.1a1.85 1.85 0 0 1 3.7 0v1.4" stroke="rgba(255,255,255,.82)" stroke-width="1.25" stroke-linecap="round"/>
+            </svg>
+            <span>已加密</span>
+          </div>
+        </div>
+
+        <!-- 对话 -->
+        <div class="chat" id="chat">
+          <div class="stamp" id="stamp">今天 20:15</div>
+          <div class="thread" id="thread">
+            <div class="typing l" id="typing"><i></i><i></i><i></i></div>
+          </div>
+          <div class="empty" id="empty">
+            <div class="empty__i">
+              <svg width="15" height="11" viewBox="0 0 15 11" fill="rgba(255,255,255,.78)"><path d="M1.2 1h12.6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4.8L2 11V9H1.2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1Z"/></svg>
+            </div>
+            <div class="empty__t">还没有歌词</div>
+          </div>
+        </div>
+
+        <!-- 实时 GLSL 光学液态玻璃层（渲染 5 枚悬浮胶囊与实时折射） -->
+        <canvas id="glassGl"></canvas>
+
+        <!-- 底部液态玻璃输入栏 -->
+        <div class="bar">
+          <div class="bar__p" id="barPlus" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
+              <path d="M8.5 2.4v12.2M2.4 8.5h12.2" stroke="#fff" stroke-width="1.85" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="bar__in" id="barIn">
+            <span class="bar__txt" id="barTxt">iMessage信息</span>
+            <div class="bar__act" aria-hidden="true">
+              <span class="bar__mic">
+                <svg width="15" height="19" viewBox="0 0 15 19" fill="none">
+                  <rect x="4.8" y="1.1" width="5.4" height="9.8" rx="2.7" stroke="rgba(255,255,255,.92)" stroke-width="1.65"/>
+                  <path d="M1.8 8.5a5.7 5.7 0 0 0 11.4 0" stroke="rgba(255,255,255,.92)" stroke-width="1.65" stroke-linecap="round"/>
+                  <path d="M7.5 14.3V17.4" stroke="rgba(255,255,255,.92)" stroke-width="1.65" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="home"><i></i></div>
+        <div class="glass"></div>
+      </div>
+    </div>
+      </div>
+    </div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<div class="meta" id="meta">
+  <div class="meta__k"><span class="meta__dot"></span>NOW PLAYING</div>
+  <div class="meta__n" id="mN">—</div>
+  <div class="meta__a" id="mA">—</div>
+  <div class="meta__p"><i id="mBar"></i></div>
+  <div class="meta__t"><b id="mCur">0:00</b><span>/</span><span id="mDur">0:00</span></div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* 可选背景：DOM 形态走挂载层。背景层插在 .bg 之后，.glow/#grain/.stage 仍在它上面；
+   选自定义并加载成功后模块才隐藏原生 .bg，失败则原生背景照常显示。 */
+if (window.LIZI_BG) {
+  try { LIZI_BG.mountDOM(document.body, document.querySelector(".bg")); } catch (e) {}
+}
+
+/* ==========================================================
+   1) 自检口 —— 最外层、无条件、直接算
+   ========================================================== */
+var S = { lines: [], idx: -1, t: 0, playing: true, frames: 0, js: 0, err: "" };
+var RM = false;
+try { RM = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch(e){}
+
+var glActive = false;
+
+window.__stage = function(){
+  var i = S.idx;
+  return {
+    lines:   S.lines.length,
+    idx:     i,
+    t:       S.t,
+    playing: S.playing,
+    frames:  S.frames,
+    js:      Math.round(S.js * 100) / 100,
+    err:     S.err,
+    text:    (i >= 0 && S.lines[i] && S.lines[i].text) ? String(S.lines[i].text) : "",
+    gl:      !!glActive,
+    rm:      RM
+  };
+};
+
+var lastErrAt = 0;
+function fail(e){
+  try { S.err = String((e && e.message) || e); } catch(_){ S.err = 'error'; }
+  var n = performance.now();
+  if (n - lastErrAt > 1000){ lastErrAt = n; try { console.error(e); } catch(_){} }
+}
+
+/* ==========================================================
+   1.5) 设置面板（纯正 iOS 26 形态设置）
+   ========================================================== */
+window.__stagePanel = {
+  title: '已发送 · iOS 26',
+  hint: '调完自动记住，切歌不变。「自由视角」可以直接拖手机、滚轮缩放。',
+  items: [
+    { key:'wallImg', label:'自定义壁纸 (DIY)', type:'image', def:'' },
+    { key:'wallDim', label:'壁纸暗化', type:'range', min:0, max:0.5, step:0.04, def:0.04 },
+    { key:'mode',  label:'镜头', type:'segment', def:'auto',
+      options:[{v:'auto',t:'自动运镜'},{v:'hold',t:'固定视角'},{v:'free',t:'自由视角'}] },
+    { key:'shot',  label:'固定在哪', type:'select', def:'0',
+      options:[
+        {v:'0',t:'① 近景·偏左'}, {v:'1',t:'② 近景·偏右'},
+        {v:'2',t:'③ 中景·左倾'}, {v:'3',t:'④ 特写'   },
+        {v:'4',t:'⑤ 仰拍'     }, {v:'5',t:'⑥ 全景'   },
+        {v:'6',t:'⑦ 微距'     }, {v:'7',t:'⑧ 侧移'   }
+      ] },
+    { key:'every', label:'几句换一次镜', type:'select', def:'1',
+      options:[{v:'1',t:'每句都换'},{v:'2',t:'2 句'},{v:'3',t:'3 句'},{v:'4',t:'4 句'}] },
+    { key:'meta',  label:'左侧歌曲信息', type:'switch', def:false }
+  ]
+};
+
+var P = { wallImg:'', wallDim:0.04, mode:'auto', shot:'0', every:'1', meta:false };
+
+/* ==========================================================
+   2) ready —— 第一个 rAF 无条件发，全局只发一次
+   ========================================================== */
+var readySent = false;
+function sendReady(){
+  if (readySent) return;
+  readySent = true;
+  try { parent.postMessage({ __c100:1, type:"ready" }, "*"); } catch(e){ console.error(e); }
+}
+requestAnimationFrame(sendReady);
+setTimeout(sendReady, 800);
+
+/* ==========================================================
+   3) 工具
+   ========================================================== */
+function $(id){ return document.getElementById(id); }
+function clamp(v,a,b){ return v < a ? a : (v > b ? b : v); }
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function mmss(s){
+  if (!isFinite(s) || s < 0) s = 0;
+  return Math.floor(s/60) + ':' + pad2(Math.floor(s%60));
+}
+function toRGB(a){
+  if (!Array.isArray(a) || a.length < 3) return null;
+  var r = Math.round(Number(a[0])), g = Math.round(Number(a[1])), b = Math.round(Number(a[2]));
+  if (!isFinite(r) || !isFinite(g) || !isFinite(b)) return null;
+  r = clamp(r,0,255)|0; g = clamp(g,0,255)|0; b = clamp(b,0,255)|0;
+  if (r + g + b < 26) return null;
+  return [r,g,b];
+}
+
+/* ==========================================================
+   4) DOM
+   ========================================================== */
+var root       = document.documentElement;
+var screenEl   = document.querySelector('.screen');
+var anchor     = $('anchor'), chassisEl = $('chassis');
+var chat       = $('chat'), thread = $('thread'), stamp = $('stamp'), typing = $('typing');
+var emptyEl    = $('empty');
+var avImg      = $('avImg'), avPerson = $('avPerson');
+var metaEl     = $('meta');
+var mBar       = $('mBar'), mCur = $('mCur');
+var tiltEl     = $('tilt'), parEl = $('par'), floatEl = $('float');
+var wallBgEl   = $('wallBg');
+var glassGlEl  = $('glassGl');
+var navBackEl  = $('navBack'), navCamEl = $('navCam'), hdPillEl = $('hdPill');
+var barPlusEl  = $('barPlus'), barInEl  = $('barIn');
+var navCntEl   = $('navCnt');
+var islandEl   = $('island'), islArtEl = $('islArt'), islChEl = $('islCh'), islImgEl = $('islImg');
+var islNEl     = $('islN'), islAEl = $('islA'), islWaveEl = $('islWave');
+var ANDROID    = /Android/i.test(navigator.userAgent || '');
+
+/* ==========================================================
+   5) 尺寸
+   ========================================================== */
+var CW = 374, CH = 828, TW = 272, GAP = 9;
+var VW = innerWidth || 1440, VH = innerHeight || 900;
+var songDur = 0;
+var SMAX = 1.5, PORTRAIT = false;
+var screenW = 374, screenH = 828;
+var chatTopInScreen = 0;
+var cachedAnchorRect = null;
+
+function syncAnchorRect(){
+  try {
+    if (anchor) cachedAnchorRect = anchor.getBoundingClientRect();
+  } catch(e){}
+}
+
+function fit(){
+  var W = innerWidth || 1440, H = innerHeight || 900;
+  if (!isFinite(W) || W <= 0) W = 1440;
+  if (!isFinite(H) || H <= 0) H = 900;
+  VW = W; VH = H;
+
+  var portrait = (W / H) < 0.9;
+  PORTRAIT = portrait;
+  var k;
+  if (portrait){
+    k = Math.min(W / 390, H / 844);
+    root.style.setProperty('--k', String(k));
+    K = k;
+    SMAX = 1;
+  } else {
+    k = Math.min((H * 0.82) / 844, (W * 0.46) / 390, 1.26);
+    root.style.setProperty('--k', String(k));
+    K = k;
+    anchor.style.left = W > 1180 ? '62%' : '56%';
+    SMAX = Math.min(1.40, (H * 1.00) / (844 * k), (W * 0.84) / (390 * k));
+  }
+
+  var compact = ANDROID || (Math.min(W, H) < 620) || ((window.devicePixelRatio || 1) >= 2 && k < 0.65);
+  root.classList.toggle('lz-compact', !!compact);
+
+  resizeChassis(W, H, portrait);
+  if (!glActive) buildLayersFallback();
+
+  if (screenEl){
+    screenW = screenEl.clientWidth || 374;
+    screenH = screenEl.clientHeight || 828;
+  }
+
+  var cw = chat.clientWidth || screenW;
+  var ch = chat.clientHeight || screenH;
+  var changed = (cw !== CW || ch !== CH);
+  CW = cw; CH = ch;
+  TW = Math.max(120, Math.round((CW - 24) * 0.76));
+  root.style.setProperty('--bw', TW + 'px');
+  if (changed) layout();
+
+  try {
+    chatTopInScreen = chat.offsetTop || 0;
+    chatTopLocal = 8 + chatTopInScreen;
+    anchorPx = (W > 1180 ? 0.62 : 0.56) * W;
+  } catch(e){}
+
+  resizeGlassCanvas();
+  measureGlassPills();
+  syncFloatAnim();
+  syncAnchorRect();
+}
+
+/* ==========================================================
+   6) 颗粒
+   ========================================================== */
+var grainDone = false;
+function grain(){
+  if (grainDone) return;
+  grainDone = true;
+  try {
+    var el = $('grain');
+    if (!el) return;
+    var t = document.createElement('canvas'); t.width = t.height = 96;
+    var tg = t.getContext('2d');
+    if (!tg) return;
+    var id = tg.createImageData(96, 96), d = id.data;
+    for (var i = 0; i < d.length; i += 4){
+      var v = 100 + (Math.random() * 150 | 0);
+      d[i] = v; d[i+1] = v; d[i+2] = v; d[i+3] = 12;
+    }
+    tg.putImageData(id, 0, 0);
+    el.style.backgroundImage = 'url(' + t.toDataURL('image/png') + ')';
+  } catch(e){}
+}
+
+/* ==========================================================
+   7) 时间轴
+   ========================================================== */
+function lineTimes(line){
+  var arr = Array.from(line.text || ''), n = arr.length, out = [], i;
+  var cs = line.chars;
+  if (cs && cs.length){
+    var c0 = cs[0];
+    var rel = !!(c0 && isFinite(Number(c0.t)) && Number(c0.t) < line.t - 0.08);
+    for (i = 0; i < n; i++){
+      var j = cs.length === n ? i : Math.min(cs.length - 1, Math.floor(i * cs.length / n));
+      var rec = cs[j];
+      var ct = (rec && typeof rec === 'object') ? Number(rec.t) : NaN;
+      out.push(isFinite(ct) ? (rel ? line.t + ct : ct) : null);
+    }
+    return out;
+  }
+  var d = line.dur > 0 ? line.dur : 3.4;
+  for (i = 0; i < n; i++) out.push(line.t + d * 0.9 * i / Math.max(1, n));
+  return out;
+}
+
+function idxAt(t){
+  var a = S.lines, lo = 0, hi = a.length - 1, best = -1;
+  while (lo <= hi){
+    var m = (lo + hi) >> 1;
+    if (a[m].t <= t + 0.02){ best = m; lo = m + 1; } else hi = m - 1;
+  }
+  return best;
+}
+
+function charW(cp){
+  if (cp >= 0x2E80) return 15.5;
+  if (cp === 32) return 4.5;
+  if (cp >= 65 && cp <= 90) return 10.1;
+  if (cp === 105 || cp === 108 || cp === 106 || cp === 116 || cp === 102 || cp === 114 ||
+      cp === 46 || cp === 44 || cp === 58 || cp === 59 || cp === 39 || cp === 33 || cp === 124) return 5.0;
+  return 8.6;
+}
+function estSize(text, tw){
+  if (!text) return { w: 0, h: 0 };
+  var w = 0, maxW = 0, n = 1, arr = Array.from(text), i, cw;
+  for (i = 0; i < arr.length; i++){
+    cw = charW(arr[i].codePointAt(0));
+    if (w + cw > tw && w > 0){
+      if (w > maxW) maxW = w;
+      n++; w = cw;
+    } else {
+      w += cw;
+    }
+  }
+  if (w > maxW) maxW = w;
+  var bw = clamp(Math.ceil(maxW) + 30, 46, TW);
+  return { w: bw, h: n * 21.5 + 21 };
+}
+
+/* ==========================================================
+   8) 对话布局与 iOS 26 发送动效
+   ========================================================== */
+var offs = [], hgt = [], wid = [], bubbles = {}, curIdx = -2, TEXTW = 240;
+var threadTY = 0, threadTYCur = 0, threadAnim = null;
+
+function clearBubbles(){
+  var keys = Object.keys(bubbles), b;
+  for (var n = 0; n < keys.length; n++){
+    b = bubbles[keys[n]];
+    if (b && b.el && b.el.parentNode) b.el.parentNode.removeChild(b.el);
+  }
+  bubbles = {};
+}
+
+function layout(){
+  TEXTW = Math.max(80, TW - 30);
+  clearBubbles();
+  offs = []; hgt = []; wid = [];
+  var y = 0;
+  for (var i = 0; i < S.lines.length; i++){
+    var txt = S.lines[i].text || '';
+    var sz = txt ? estSize(txt, TEXTW) : { w: 0, h: 0 };
+    hgt.push(sz.h);
+    wid.push(sz.w);
+    offs.push(y);
+    if (sz.h > 0) y += sz.h + GAP;
+  }
+  stamp.style.opacity = S.lines.length ? '1' : '0';
+  emptyEl.classList.toggle('on', S.lines.length === 0);
+  curIdx = -2;
+}
+
+function fadeFor(j){
+  if (curIdx < 0) return 1;
+  return clamp(1 - Math.abs(j - curIdx) * 0.05, 0.76, 1);
+}
+
+function calcScrollEdge(k){
+  var h = hgt[k] || 0;
+  if (h <= 0) return 1;
+  var topY = chatTopInScreen + threadTYCur + (offs[k] || 0);
+  var botY = topY + h;
+  var edgeOp = 1;
+  if (topY < 205){
+    var tDepth = clamp((205 - topY) / 69, 0, 1);
+    tDepth = tDepth * tDepth * (3 - 2 * tDepth);
+    edgeOp = Math.min(edgeOp, 1 - tDepth * 0.94);
+  }
+  if (botY > screenH - 106){
+    var bDepth = clamp((botY - (screenH - 106)) / 48, 0, 1);
+    bDepth = bDepth * bDepth * (3 - 2 * bDepth);
+    edgeOp = Math.min(edgeOp, 1 - bDepth * 0.92);
+  }
+  return edgeOp;
+}
+
+function applyBubbleEdge(b, k){
+  if (!b) return;
+  var edgeOp = calcScrollEdge(k);
+  b.edgeOp = edgeOp;
+  var base = (b.baseOp != null) ? b.baseOp : fadeFor(k);
+  var target = Math.round(base * edgeOp * 1000) / 1000;
+  b.want = target;
+  if (b.__ready){
+    var opStr = String(target);
+    if (b.__opStr !== opStr){
+      b.__opStr = opStr;
+      b.el.style.opacity = opStr;
+    }
+  }
+}
+
+function updateScrollEdge(){
+  var keys = Object.keys(bubbles);
+  for (var n = 0; n < keys.length; n++){
+    var k = +keys[n];
+    var b = bubbles[k];
+    if (b) applyBubbleEdge(b, k);
+  }
+}
+
+function makeBubble(i){
+  var line = S.lines[i];
+  var isR = (i % 2 === 0);
+  var el = document.createElement('div');
+  el.className = 'bub ' + (isR ? 'r' : 'l');
+  el.style.top = offs[i] + 'px';
+  var chars = Array.from(line.text || '');
+  var times = lineTimes(line);
+  var spans = [];
+  for (var k = 0; k < chars.length; k++){
+    var sp = document.createElement('span');
+    sp.textContent = chars[k] === ' ' ? '\u00A0' : chars[k];
+    el.appendChild(sp);
+    spans.push({ el: sp, t: times[k], on: false });
+    if (times[k] != null && S.t >= times[k]){ sp.className = 'on'; spans[k].on = true; }
+  }
+  /* iOS 26 气泡弹簧升起入场 */
+  el.style.opacity = '0';
+  el.style.transform = isR ? 'translateY(32px) scale(.86)' : 'translateY(22px) scale(.90)';
+  var base = fadeFor(i);
+  var edgeOp = calcScrollEdge(i);
+  var target = Math.round(base * edgeOp * 1000) / 1000;
+  var b = {
+    el: el,
+    spans: spans,
+    baseOp: base,
+    edgeOp: edgeOp,
+    want: target,
+    __opStr: '0',
+    __ready: false
+  };
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+      b.__ready = true;
+      var op = Math.round(b.baseOp * b.edgeOp * 1000) / 1000;
+      var opStr = String(op);
+      b.want = op;
+      b.__opStr = opStr;
+      el.style.opacity = opStr;
+      el.style.transform = 'none';
+    });
+  });
+  return b;
+}
+
+function windowRange(i){
+  var base = i < 0 ? 0 : i;
+  return [Math.max(0, base - 16), Math.min(S.lines.length - 1, base + 1)];
+}
+
+function paintWindow(i){
+  var r = windowRange(i), lo = r[0], hi = r[1], k, j, n;
+  var keys = Object.keys(bubbles);
+  for (n = 0; n < keys.length; n++){
+    k = +keys[n];
+    if (k < lo || k > hi){
+      if (bubbles[k] && bubbles[k].el.parentNode) bubbles[k].el.parentNode.removeChild(bubbles[k].el);
+      delete bubbles[k];
+    }
+  }
+  for (j = lo; j <= hi; j++){
+    if (bubbles[j]) continue;
+    if (!S.lines[j] || !S.lines[j].text) continue;
+    if (S.lines[j].t > S.t + 0.02) continue;
+    bubbles[j] = makeBubble(j);
+    thread.appendChild(bubbles[j].el);
+  }
+}
+
+function ensureBubble(j){
+  if (j < 0 || j >= S.lines.length) return;
+  if (bubbles[j]) return;
+  if (!S.lines[j] || !S.lines[j].text) return;
+  var lo = curIdx < 0 ? 0 : curIdx - 16;
+  if (j < lo || j > curIdx + 1) return;
+  bubbles[j] = makeBubble(j);
+  thread.appendChild(bubbles[j].el);
+}
+
+function restyle(){
+  var keys = Object.keys(bubbles), b, k, f;
+  for (var n = 0; n < keys.length; n++){
+    k = +keys[n];
+    b = bubbles[k];
+    if (!b) continue;
+    f = fadeFor(k);
+    b.baseOp = f;
+    var edgeOp = (b.edgeOp != null) ? b.edgeOp : 1;
+    var op = Math.round(f * edgeOp * 1000) / 1000;
+    b.want = op;
+    if (b.__ready){
+      var opStr = String(op);
+      if (b.__opStr !== opStr){
+        b.__opStr = opStr;
+        b.el.style.opacity = opStr;
+      }
+    }
+    var cur = (k === curIdx);
+    if (b.__cur !== cur){
+      b.__cur = cur;
+      b.el.className = 'bub ' + (k % 2 === 0 ? 'r' : 'l') + (cur ? ' cur' : '');
+    }
+  }
+}
+
+function syncStampVisibility(){
+  if (!stamp || !S.lines.length){
+    if (stamp) stamp.style.opacity = '0';
+    return;
+  }
+  var keys = Object.keys(bubbles);
+  var overlap = false;
+  for (var n = 0; n < keys.length; n++){
+    var k = +keys[n];
+    if ((hgt[k] || 0) <= 0) continue;
+    var topY = threadTYCur + (offs[k] || 0);
+    if (topY < 196){ overlap = true; break; }
+  }
+  stamp.style.opacity = overlap ? '0' : '1';
+}
+
+function setIdx(i){
+  var prev = curIdx;
+  curIdx = i; S.idx = i;
+  var h = (i >= 0 && hgt[i]) ? hgt[i] : 0;
+  /* 当前气泡底边停在底部玻璃栏上方约 60px，新气泡从底栏后方弹射而出，历史气泡向上滑入顶栏玻璃折射区 */
+  var anchorBottom = Math.max(240, CH - 122);
+  var ty = anchorBottom - h - (i >= 0 ? (offs[i] || 0) : 0);
+  var jump = Math.abs(i - prev) > 3 || prev === -2 || i < prev;
+  threadTY = ty;
+  if (jump || RM){
+    threadAnim = null;
+    threadTYCur = ty;
+  } else {
+    threadAnim = { from: threadTYCur, to: ty, t0: performance.now(), dur: 560 };
+  }
+  thread.style.transitionDuration = jump ? '0s' : '.56s';
+  thread.style.transform = 'translate3d(0,' + (Math.round(ty * 10) / 10) + 'px,0)';
+  paintWindow(i);
+  restyle();
+  updateScrollEdge();
+  syncStampVisibility();
+  gForceDirty = true;
+  if (i >= 0) applyShot(i);
+}
+
+function reveal(b, t){
+  if (!b) return;
+  var sp = b.spans;
+  for (var k = 0; k < sp.length; k++){
+    var on = sp[k].t != null && t >= sp[k].t;
+    if (on !== sp[k].on){
+      sp[k].on = on;
+      sp[k].el.className = on ? 'on' : '';
+    }
+  }
+}
+
+/* 正在输入… */
+var typingAt = -99, typingOn = false;
+function updateTyping(){
+  var nxt = curIdx + 1, show = false, gap;
+  if (S.playing && nxt >= 0 && nxt < S.lines.length && S.lines[nxt].text){
+    gap = S.lines[nxt].t - S.t;
+    if (gap > 0.2 && gap < 2.6) show = true;
+  }
+  if (show){
+    if (typingAt !== nxt){
+      typingAt = nxt;
+      typing.style.top = (offs[nxt] || 0) + 'px';
+      typing.className = 'typing ' + (nxt % 2 === 0 ? 'r' : 'l');
+    }
+    if (!typingOn){ typingOn = true; typing.classList.add('on'); }
+  } else if (typingOn || typingAt !== -99){
+    typingOn = false;
+    typingAt = -99;
+    typing.classList.remove('on');
+  }
+}
+
+/* ==========================================================
+   9) 机械臂运镜
+   ========================================================== */
+var SHOTS = [
+  { n:'tight-l', rx:  5, ry: -7, rz:-1.4, s:1.95, ox:-4.0, d:1150, b:[.62,.02,.18,1] },
+  { n:'tight-r', rx:  2, ry:  8, rz: 1.1, s:1.70, ox: 4.0, d: 900, b:[.72,  0,.14,1] },
+  { n:'angle',   rx: 10, ry:  5, rz:-2.2, s:1.46, ox: 0.0, d:1320, b:[.25,1.06,.32,1] },
+  { n:'extreme', rx:  1, ry: -4, rz: 0.7, s:2.15, ox:-2.0, d:1520, b:[.38,1.08,.30,1] },
+  { n:'low',     rx: -9, ry:  6, rz: 1.6, s:1.60, ox: 2.5, d:1200, b:[.30,.92,.26,1] },
+  { n:'breathe', rx:  7, ry:-10, rz:-1.0, s:1.18, ox: 0.0, d:1440, b:[.58,.02,.20,1] },
+  { n:'macro',   rx:  0, ry: 11, rz: 2.0, s:2.05, ox:-3.0, d:1660, b:[.50,  0,.12,1] },
+  { n:'drift',   rx:  4, ry: -6, rz:-2.6, s:1.52, ox: 3.0, d:1780, b:[.55,  0,.20,1] }
+];
+var K = 1;
+var shotIdx = -1;
+var lastBucket = -9999;
+var settleTimer = 0, settleToken = 0;
+var chatTopLocal = 8;
+var anchorPx = 0;
+
+var camCur = { px: 0, py: 0, rx: 11, ry: 23, rz: -1.3, s: 1 };
+var camAnim = null;
+var floatY = 0;
+var floatAnim = null, floatFloatK = 0;
+
+function syncFloatAnim(){
+  if (!floatEl) return;
+  if (PORTRAIT || RM || typeof floatEl.animate !== 'function'){
+    if (floatAnim){
+      try { floatAnim.cancel(); } catch(e){}
+      floatAnim = null;
+    }
+    floatFloatK = 0;
+    if (PORTRAIT || RM){
+      floatEl.style.transform = '';
+      lastFloatStr = '';
+    }
+    return;
+  }
+  if (!floatAnim || Math.abs(K - floatFloatK) > 0.005){
+    var prevT = floatAnim ? floatAnim.currentTime : 0;
+    if (floatAnim){
+      try { floatAnim.cancel(); } catch(e){}
+      floatAnim = null;
+    }
+    var dScale = glActive ? Math.max(0.1, K) : 1;
+    var y0 = (-7 / dScale).toFixed(2) + 'px';
+    var y1 = (8 / dScale).toFixed(2) + 'px';
+    floatAnim = floatEl.animate(
+      [{ transform: 'translate3d(0,' + y0 + ',0)' }, { transform: 'translate3d(0,' + y1 + ',0)' }],
+      { duration: 12000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }
+    );
+    if (prevT) try { floatAnim.currentTime = prevT; } catch(e){}
+    floatFloatK = K;
+  }
+  floatEl.style.transform = '';
+  lastFloatStr = '';
+}
+
+function solveBezier(x1, y1, x2, y2, x){
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  var cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  var cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  var lo = 0, hi = 1, u = x, i, xu, dx;
+  for (i = 0; i < 8; i++){
+    xu = ((ax * u + bx) * u + cx) * u - x;
+    if (Math.abs(xu) < 1e-6) break;
+    if (xu < 0) lo = u; else hi = u;
+    dx = (3 * ax * u + 2 * bx) * u + cx;
+    if (Math.abs(dx) < 1e-6){
+      u = 0.5 * (lo + hi);
+    } else {
+      u = u - xu / dx;
+      if (u <= lo || u >= hi) u = 0.5 * (lo + hi);
+    }
+  }
+  if (Math.abs(((ax * u + bx) * u + cx) * u - x) > 1e-5){
+    for (i = 0; i < 14; i++){
+      xu = ((ax * u + bx) * u + cx) * u - x;
+      if (Math.abs(xu) < 1e-6) break;
+      if (xu < 0) lo = u; else hi = u;
+      u = 0.5 * (lo + hi);
+    }
+  }
+  return ((ay * u + by) * u + cy) * u;
+}
+
+function cloneCam(c){
+  return { px: c.px, py: c.py, rx: c.rx, ry: c.ry, rz: c.rz, s: c.s };
+}
+
+function stepCamAnim(now){
+  if (!camAnim) return;
+  var u = camAnim.dur > 0 ? (now - camAnim.t0) / camAnim.dur : 1;
+  if (u >= 1){
+    camCur.px = camAnim.to.px; camCur.py = camAnim.to.py;
+    camCur.rx = camAnim.to.rx; camCur.ry = camAnim.to.ry; camCur.rz = camAnim.to.rz;
+    camCur.s  = camAnim.to.s;
+    camAnim = null;
+    gForceDirty = true;
+    return;
+  }
+  if (u < 0) u = 0;
+  var b = camAnim.bez;
+  var e = solveBezier(b[0], b[1], b[2], b[3], u);
+  var f = camAnim.from, t = camAnim.to;
+  camCur.px = f.px + (t.px - f.px) * e;
+  camCur.py = f.py + (t.py - f.py) * e;
+  camCur.rx = f.rx + (t.rx - f.rx) * e;
+  camCur.ry = f.ry + (t.ry - f.ry) * e;
+  camCur.rz = f.rz + (t.rz - f.rz) * e;
+  camCur.s  = f.s  + (t.s  - f.s)  * e;
+}
+
+function startCamTween(to, dur, bez, now){
+  stepCamAnim(now);
+  if (RM || dur <= 0){
+    camAnim = null;
+    camCur.px = to.px; camCur.py = to.py;
+    camCur.rx = to.rx; camCur.ry = to.ry; camCur.rz = to.rz;
+    camCur.s  = to.s;
+    return;
+  }
+  camAnim = {
+    from: cloneCam(camCur),
+    to:   cloneCam(to),
+    t0:   now,
+    dur:  dur,
+    bez:  bez
+  };
+}
+
+var metaZoomHide = false;
+function syncMeta(){
+  var want = !(P.meta === false || P.meta === 'false' || P.meta === 0 || P.meta === '0');
+  metaEl.style.opacity = (want && !metaZoomHide) ? '1' : '0';
+}
+
+function shotTransform(c){
+  var sEff = (!PORTRAIT && glActive) ? (c.s * K) : c.s;
+  return 'translate3d(' + c.px.toFixed(2) + 'px,' + c.py.toFixed(2) + 'px,0) ' +
+    'rotateX(' + c.rx.toFixed(3) + 'deg) rotateY(' + c.ry.toFixed(3) + 'deg) rotateZ(' + c.rz.toFixed(3) + 'deg) ' +
+    'scale(' + sEff.toFixed(4) + ')';
+}
+
+function rezoom(){
+  if (curIdx >= 0) applyShot(curIdx, true);
+}
+
+function applyShot(i, force, durOverride){
+  if (RM || !tiltEl) return;
+  if (camChoreoActive) return;
+  if (i < 0) return;
+  if (PORTRAIT){ camAnim = null; tiltEl.style.transform = ''; return; }
+  if (P.mode === 'free') return;
+
+  var si, sh, dur, bez;
+  if (P.mode === 'hold'){
+    si = clamp(parseInt(P.shot, 10) || 0, 0, SHOTS.length - 1);
+  } else {
+    var ev = Math.max(1, parseInt(P.every, 10) || 1);
+    var bucket = Math.floor(i / ev);
+    if (!force && bucket === lastBucket){ si = shotIdx; }
+    else {
+      if (bucket !== lastBucket) lastBucket = bucket;
+      si = ((bucket % SHOTS.length) + SHOTS.length) % SHOTS.length;
+    }
+  }
+  sh = SHOTS[si];
+  var same = (si === shotIdx) && !force;
+  dur = (durOverride > 0) ? durOverride : (same ? 780 : sh.d);
+  bez = same ? [.33, .7, .3, 1] : sh.b;
+
+  var s = sh.s;
+  var W = VW, H = VH;
+
+  var bh = (hgt[i] > 0) ? hgt[i] : 44;
+  var by = chatTopLocal + threadTY + (offs[i] || 0) + bh * 0.5;
+  var dy = by - 422;
+
+  if (P.mode === 'hold'){
+    var holdDur = (durOverride > 0) ? durOverride : (force ? 900 : 420);
+    startCamTween(
+      { px: W * 0.5 - anchorPx, py: 0, rx: sh.rx, ry: sh.ry, rz: sh.rz, s: s },
+      holdDur, [.33, .72, .28, 1], performance.now()
+    );
+    shotIdx = si;
+    metaZoomHide = (s > 1.55); syncMeta();
+    return;
+  }
+
+  var px = (W * 0.5 - anchorPx) + (sh.ox || 0) * W / 100;
+  var py = (H * 0.58 - H * 0.5) - dy * K * s;
+
+  startCamTween(
+    { px: px, py: py, rx: sh.rx, ry: sh.ry, rz: sh.rz, s: s },
+    dur, bez, performance.now()
+  );
+  shotIdx = si;
+
+  metaZoomHide = (s > 1.55); syncMeta();
+
+  var tok = ++settleToken;
+  if (settleTimer) clearTimeout(settleTimer);
+  if (same) return;
+  settleTimer = setTimeout(function(){
+    if (tok !== settleToken || camChoreoActive || P.mode === 'free' || PORTRAIT || RM) return;
+    var dx = (si % 2 ? 1.4 : -1.4), dy2 = (si % 3 ? -1.1 : 1.1);
+    startCamTween(
+      { px: px + dx, py: py + dy2, rx: sh.rx, ry: sh.ry, rz: sh.rz, s: s },
+      300, [.28, .9, .36, 1], performance.now()
+    );
+  }, Math.max(200, dur - 140));
+}
+
+/* ==========================================================
+   10) 自由视角
+   ========================================================== */
+var freeRX = 9, freeRY = 22, freeS = 1.35;
+var freeDrag = null;
+
+function applyFree(){
+  if (!tiltEl || PORTRAIT) return;
+  var px = VW * 0.5 - anchorPx;
+  var target = { px: px, py: 0, rx: freeRX, ry: freeRY, rz: 0, s: freeS };
+  if (ANDROID || RM){
+    camAnim = null;
+    camCur.px = target.px; camCur.py = 0;
+    camCur.rx = target.rx; camCur.ry = target.ry; camCur.rz = 0;
+    camCur.s  = target.s;
+  } else {
+    startCamTween(target, 90, [0, 0, 1, 1], performance.now());
+  }
+  metaZoomHide = (freeS > 1.55); syncMeta();
+}
+
+function enterFree(){
+  var sh = SHOTS[clamp(shotIdx < 0 ? 0 : shotIdx, 0, SHOTS.length - 1)];
+  freeRX = sh.rx; freeRY = sh.ry; freeS = sh.s;
+  applyFree();
+}
+
+addEventListener('pointerdown', function(e){
+  if (P.mode !== 'free' || PORTRAIT) return;
+  if (e.button !== undefined && e.button !== 0) return;
+  freeDrag = { x: e.clientX, y: e.clientY, rx: freeRX, ry: freeRY };
+  document.body.style.cursor = 'grabbing';
+  try { e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); } catch(_){}
+}, { passive: true });
+
+addEventListener('pointermove', function(e){
+  if (!freeDrag) return;
+  var dx = e.clientX - freeDrag.x;
+  var dy = e.clientY - freeDrag.y;
+  freeRY = clamp(freeDrag.ry + dx * 0.26, -62, 62);
+  freeRX = clamp(freeDrag.rx - dy * 0.20, -34, 34);
+  applyFree();
+}, { passive: true });
+
+function endDrag(){
+  if (!freeDrag) return;
+  freeDrag = null;
+  document.body.style.cursor = '';
+}
+addEventListener('pointerup', endDrag, { passive: true });
+addEventListener('pointercancel', endDrag, { passive: true });
+addEventListener('blur', endDrag);
+
+addEventListener('wheel', function(e){
+  if (P.mode !== 'free' || PORTRAIT) return;
+  e.preventDefault();
+  freeS = clamp(freeS * (e.deltaY > 0 ? 0.93 : 1.075), 0.80, 2.60);
+  applyFree();
+}, { passive: false });
+
+/* ==========================================================
+   11) 实拍雨滴壁纸 + DIY 上传 + 实时 GLSL 液态玻璃光学透镜 (#glassGl)
+   ========================================================== */
+var DEFAULT_WALL_SRC = 'assets/669-rain-wallpaper.jpg';
+var WALL_W = 585, WALL_H = 1266;
+var wallActiveSrc = DEFAULT_WALL_SRC;
+var bgTexCanvas = null;
+
+var pillRects = new Float32Array(20);
+var pillRads  = new Float32Array(5);
+var bubRects  = new Float32Array(40);
+var bubCols   = new Float32Array(40);
+
+var gGl = null, gProg = null, gMode2d = false, gCtx2d = null;
+var gVbo = null, gTex = null, gTexReady = false, gTexDirty = true;
+var gForceDirty = true, lastGlassTx = 999, lastGlassTy = 999, lastGlassCur = -999, lastGlassCamAt = 0;
+var gLoc = {};
+var gBackingW = 0, gBackingH = 0;
+
+function paintFallbackGradient(ctx){
+  var grad = ctx.createLinearGradient(0, 0, 0, WALL_H);
+  grad.addColorStop(0.00, '#aab8c4');
+  grad.addColorStop(0.24, '#c7d1d8');
+  grad.addColorStop(0.46, '#6d8c42');
+  grad.addColorStop(0.63, '#466628');
+  grad.addColorStop(0.67, '#ced5d9');
+  grad.addColorStop(0.74, '#4d555b');
+  grad.addColorStop(1.00, '#252b30');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, WALL_W, WALL_H);
+}
+
+function makeFallbackCanvas(){
+  var c = document.createElement('canvas');
+  c.width = WALL_W;
+  c.height = WALL_H;
+  var ctx = c.getContext('2d');
+  if (ctx) paintFallbackGradient(ctx);
+  return c;
+}
+
+function updateBgTexCanvas(){
+  var nextC = document.createElement('canvas');
+  nextC.width = WALL_W;
+  nextC.height = WALL_H;
+  var ctx = nextC.getContext('2d');
+  if (!ctx) return;
+
+  paintFallbackGradient(ctx);
+  if (wallBgEl && wallBgEl.complete && wallBgEl.naturalWidth > 0){
+    try {
+      var iw = wallBgEl.naturalWidth, ih = wallBgEl.naturalHeight;
+      var scale = Math.max(WALL_W / iw, WALL_H / ih);
+      var dw = iw * scale, dh = ih * scale;
+      var dx = (WALL_W - dw) * 0.5, dy = (WALL_H - dh) * 0.5;
+      ctx.drawImage(wallBgEl, dx, dy, dw, dh);
+    } catch(e){}
+  }
+  bgTexCanvas = nextC;
+  gTexDirty = true;
+  gForceDirty = true;
+}
+
+function measureInScreen(el){
+  if (!el || !screenEl) return { cx: 0, cy: 0, hw: 0, hh: 0 };
+  var x = 0, y = 0, w = el.offsetWidth || 0, h = el.offsetHeight || 0;
+  var cur = el;
+  while (cur && cur !== screenEl){
+    x += cur.offsetLeft || 0;
+    y += cur.offsetTop || 0;
+    cur = cur.offsetParent;
+  }
+  return { cx: x + w * 0.5, cy: y + h * 0.5, hw: w * 0.5, hh: h * 0.5 };
+}
+
+function measureGlassPills(){
+  if (!screenEl) return;
+  var els = [navBackEl, navCamEl, hdPillEl, barPlusEl, barInEl];
+  for (var i = 0; i < 5; i++){
+    var r = measureInScreen(els[i]);
+    pillRects[i * 4 + 0] = r.cx;
+    pillRects[i * 4 + 1] = r.cy;
+    pillRects[i * 4 + 2] = r.hw;
+    pillRects[i * 4 + 3] = r.hh;
+    pillRads[i] = Math.min(r.hw, r.hh);
+  }
+  gForceDirty = true;
+}
+
+function initGlassGL(){
+  if (!glassGlEl || gGl || gMode2d) return;
+  try {
+    var opts = { alpha: true, antialias: false, depth: false, premultipliedAlpha: true, preserveDrawingBuffer: true };
+    gGl = glassGlEl.getContext('webgl', opts) || glassGlEl.getContext('experimental-webgl', opts);
+    if (!gGl) throw new Error('no webgl');
+
+    var vsSrc =
+      'attribute vec2 a_uv;\n' +
+      'varying vec2 v_uv;\n' +
+      'void main(){\n' +
+      '  v_uv = a_uv;\n' +
+      '  gl_Position = vec4(a_uv.x * 2.0 - 1.0, 1.0 - a_uv.y * 2.0, 0.0, 1.0);\n' +
+      '}\n';
+
+    var fsSrc =
+      'precision highp float;\n' +
+      'varying vec2 v_uv;\n' +
+      'uniform sampler2D uBgTex;\n' +
+      'uniform vec2 uScreen;\n' +
+      'uniform vec4 uPills[5];\n' +
+      'uniform float uPillRad[5];\n' +
+      'uniform vec4 uBub[10];\n' +
+      'uniform vec4 uBubCol[10];\n' +
+      'uniform vec2 uTilt;\n' +
+      'uniform float uWallDim;\n' +
+      '\n' +
+      'float sdRoundedBox(vec2 p, vec2 b, float r){\n' +
+      '  vec2 q = abs(p) - b + vec2(r);\n' +
+      '  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n' +
+      '}\n' +
+      '\n' +
+      'vec2 gradRoundedBox(vec2 p, vec2 b, float r){\n' +
+      '  vec2 s = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);\n' +
+      '  vec2 q = abs(p) - b + vec2(r);\n' +
+      '  vec2 n = (q.x > 0.0 || q.y > 0.0)\n' +
+      '    ? normalize(max(q, 0.0) + vec2(1e-5))\n' +
+      '    : ((q.x > q.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0));\n' +
+      '  return s * n;\n' +
+      '}\n' +
+      '\n' +
+      'vec3 sampleWall(vec2 uv){\n' +
+      '  vec2 u = clamp(uv, vec2(0.001), vec2(0.999));\n' +
+      '  vec2 eps = vec2(1.8) / uScreen;\n' +
+      '  vec3 c = texture2D(uBgTex, u).rgb * 0.40;\n' +
+      '  c += texture2D(uBgTex, clamp(u + vec2( eps.x,  eps.y), vec2(0.001), vec2(0.999))).rgb * 0.15;\n' +
+      '  c += texture2D(uBgTex, clamp(u + vec2(-eps.x,  eps.y), vec2(0.001), vec2(0.999))).rgb * 0.15;\n' +
+      '  c += texture2D(uBgTex, clamp(u + vec2( eps.x, -eps.y), vec2(0.001), vec2(0.999))).rgb * 0.15;\n' +
+      '  c += texture2D(uBgTex, clamp(u + vec2(-eps.x, -eps.y), vec2(0.001), vec2(0.999))).rgb * 0.15;\n' +
+      '  float shade = 0.0;\n' +
+      '  if (u.y < 0.22) shade = 0.18 * (1.0 - u.y / 0.22);\n' +
+      '  else if (u.y > 0.78) shade = 0.18 * ((u.y - 0.78) / 0.22);\n' +
+      '  c *= (1.0 - shade);\n' +
+      '  c *= (1.0 - uWallDim);\n' +
+      '  return c;\n' +
+      '}\n' +
+      '\n' +
+      'vec3 compositeBubbles(vec3 bg, vec2 sampleCss, float softness){\n' +
+      '  vec3 col = bg;\n' +
+      '  float edgeVis = smoothstep(76.0, 178.0, sampleCss.y) * (1.0 - smoothstep(uScreen.y - 98.0, uScreen.y - 54.0, sampleCss.y));\n' +
+      '  for (int k = 0; k < 10; k++){\n' +
+      '    vec4 br = uBub[k];\n' +
+      '    if (br.z <= 0.5) continue;\n' +
+      '    float d = sdRoundedBox(sampleCss - br.xy, br.zw, min(20.0, min(br.z, br.w)));\n' +
+      '    if (d < softness){\n' +
+      '      float a = smoothstep(softness, -softness, d);\n' +
+      '      vec4 bc = uBubCol[k];\n' +
+      '      if (bc.w > 0.5){\n' +
+      '        float gy = clamp((sampleCss.y - (br.y - br.w)) / max(1.0, br.w * 2.0), 0.0, 1.0);\n' +
+      '        vec3 rCol = mix(vec3(0.133, 0.565, 1.0), vec3(0.059, 0.463, 0.965), gy);\n' +
+      '        col = mix(col, rCol, a * 0.36 * edgeVis);\n' +
+      '      } else {\n' +
+      '        vec3 lCol = mix(bg, bc.rgb, 0.54);\n' +
+      '        col = mix(col, lCol, a * 0.38 * edgeVis);\n' +
+      '      }\n' +
+      '    }\n' +
+      '  }\n' +
+      '  return col;\n' +
+      '}\n' +
+      '\n' +
+      'void main(){\n' +
+      '  vec2 css = v_uv * uScreen;\n' +
+      '  int hitIdx = -1;\n' +
+      '  float minD = 1e5;\n' +
+      '  float minShadowD = 1e5;\n' +
+      '  vec2 hitP = vec2(0.0);\n' +
+      '  vec2 hitB = vec2(0.0);\n' +
+      '  float hitR = 0.0;\n' +
+      '\n' +
+      '  for (int i = 0; i < 5; i++){\n' +
+      '    vec4 pr = uPills[i];\n' +
+      '    if (pr.z <= 0.5 || pr.w <= 0.5) continue;\n' +
+      '    float rad = min(uPillRad[i], min(pr.z, pr.w));\n' +
+      '    vec2 p = css - pr.xy;\n' +
+      '    float d = sdRoundedBox(p, pr.zw, rad);\n' +
+      '    if (d < minD){\n' +
+      '      minD = d;\n' +
+      '      hitIdx = i;\n' +
+      '      hitP = p;\n' +
+      '      hitB = pr.zw;\n' +
+      '      hitR = rad;\n' +
+      '    }\n' +
+      '    float sd = sdRoundedBox(p - vec2(0.0, 4.0), pr.zw, rad);\n' +
+      '    if (sd < minShadowD) minShadowD = sd;\n' +
+      '  }\n' +
+      '\n' +
+      '  if (hitIdx < 0 || minD > 20.0){\n' +
+      '    gl_FragColor = vec4(0.0);\n' +
+      '    return;\n' +
+      '  }\n' +
+      '\n' +
+      '  float shadowA = 0.0;\n' +
+      '  if (minShadowD > -1.0 && minShadowD < 18.0){\n' +
+      '    shadowA = exp(-max(0.0, minShadowD) * 0.24) * 0.16 * smoothstep(18.0, 1.5, minShadowD);\n' +
+      '  }\n' +
+      '\n' +
+      '  float pillA = smoothstep(0.60, -0.60, minD);\n' +
+      '  if (pillA <= 0.001){\n' +
+      '    gl_FragColor = vec4(0.0, 0.0, 0.0, shadowA);\n' +
+      '    return;\n' +
+      '  }\n' +
+      '\n' +
+      '  float inDist = max(0.0, -minD);\n' +
+      '  float bezel = min(hitR * 0.88, 8.8);\n' +
+      '  vec2 outN = gradRoundedBox(hitP, hitB, hitR);\n' +
+      '\n' +
+      '  /* 晶体级透亮透镜：中心 1.06x 轻微放大，8-9px 边缘强 Snell 曲率折射 + 轻微色散 */\n' +
+      '  vec2 coreCss = (css - hitP) + hitP / 1.06;\n' +
+      '  vec2 coreUV = coreCss / uScreen;\n' +
+      '\n' +
+      '  float bend = 0.0;\n' +
+      '  if (inDist < bezel){\n' +
+      '    bend = pow(clamp(1.0 - inDist / max(1.0, bezel), 0.0, 1.0), 1.65);\n' +
+      '  }\n' +
+      '  float rimPx = 14.5;\n' +
+      '  vec2 uvR = coreUV - outN * (bend * 0.88 * rimPx) / uScreen;\n' +
+      '  vec2 uvG = coreUV - outN * (bend * 1.00 * rimPx) / uScreen;\n' +
+      '  vec2 uvB = coreUV - outN * (bend * 1.12 * rimPx) / uScreen;\n' +
+      '\n' +
+      '  vec3 bgR = sampleWall(uvR);\n' +
+      '  vec3 bgG = sampleWall(uvG);\n' +
+      '  vec3 bgB = sampleWall(uvB);\n' +
+      '  vec3 refrBg = vec3(bgR.r, bgG.g, bgB.b);\n' +
+      '\n' +
+      '  float bubSoft = mix(1.2, 4.4, bend);\n' +
+      '  vec3 cR = compositeBubbles(refrBg, uvR * uScreen, bubSoft);\n' +
+      '  vec3 cG = compositeBubbles(refrBg, uvG * uScreen, bubSoft);\n' +
+      '  vec3 cB = compositeBubbles(refrBg, uvB * uScreen, bubSoft);\n' +
+      '  vec3 lensCol = vec3(cR.r, cG.g, cB.b);\n' +
+      '\n' +
+      '  /* 1.12x 饱和度增强 + 深色背景自适应晶体提亮与上穹顶反光 */\n' +
+      '  float bgLuma = dot(lensCol, vec3(0.2126, 0.7152, 0.0722));\n' +
+      '  float darkLift = 1.0 - smoothstep(0.06, 0.42, bgLuma);\n' +
+      '  lensCol = mix(vec3(bgLuma), lensCol, 1.12);\n' +
+      '  lensCol = mix(lensCol, vec3(0.88, 0.92, 0.97), 0.045 + 0.145 * darkLift + 0.045 * bend);\n' +
+      '  lensCol += vec3(0.92, 0.96, 1.0) * (0.045 * darkLift + 0.025) * clamp(0.5 - (hitP.y / max(1.0, hitB.y)) * 0.5, 0.0, 1.0);\n' +
+      '\n' +
+      '  /* 双层 Apple 高光环：极细锐利非对称主高光弧 + 反向内焦散反光 */\n' +
+      '  vec2 lightDir = normalize(vec2(-0.62, -0.78) + vec2(uTilt.x * 0.045, uTilt.y * 0.045));\n' +
+      '  float arcTL = pow(clamp(dot(outN, lightDir), 0.0, 1.0), 2.2);\n' +
+      '  float arcBR = pow(clamp(dot(outN, -lightDir), 0.0, 1.0), 2.8) * 0.56;\n' +
+      '  float rimLine = exp(-inDist * 2.55) * smoothstep(-0.20, 0.45, inDist);\n' +
+      '  lensCol += vec3(1.0) * rimLine * (0.07 + 0.68 * arcTL + 0.38 * arcBR);\n' +
+      '\n' +
+      '  float innerCaustic = pow(clamp(dot(outN, -lightDir), 0.0, 1.0), 1.6) * smoothstep(bezel * 1.25, 0.0, inDist) * (1.0 - smoothstep(1.3, 0.0, inDist));\n' +
+      '  lensCol += vec3(0.88, 0.96, 1.0) * (innerCaustic * 0.16);\n' +
+      '\n' +
+      '  float outA = clamp(pillA + shadowA * (1.0 - pillA), 0.0, 1.0);\n' +
+      '  vec3 outRgb = clamp(lensCol, 0.0, 1.0) * pillA;\n' +
+      '  gl_FragColor = vec4(outRgb, outA);\n' +
+      '}\n';
+
+    function compileG(type, src){
+      var s = gGl.createShader(type);
+      gGl.shaderSource(s, src);
+      gGl.compileShader(s);
+      if (!gGl.getShaderParameter(s, gGl.COMPILE_STATUS)){
+        throw new Error(gGl.getShaderInfoLog(s) || 'glass shader error');
+      }
+      return s;
+    }
+
+    var vs = compileG(gGl.VERTEX_SHADER, vsSrc);
+    var fs = compileG(gGl.FRAGMENT_SHADER, fsSrc);
+    gProg = gGl.createProgram();
+    gGl.attachShader(gProg, vs);
+    gGl.attachShader(gProg, fs);
+    gGl.linkProgram(gProg);
+    if (!gGl.getProgramParameter(gProg, gGl.LINK_STATUS)){
+      throw new Error(gGl.getProgramInfoLog(gProg) || 'glass link error');
+    }
+    gGl.deleteShader(vs);
+    gGl.deleteShader(fs);
+
+    gVbo = gGl.createBuffer();
+    gGl.bindBuffer(gGl.ARRAY_BUFFER, gVbo);
+    gGl.bufferData(gGl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 0,1, 1,1]), gGl.STATIC_DRAW);
+
+    gLoc.aUv      = gGl.getAttribLocation(gProg, 'a_uv');
+    gLoc.uBgTex   = gGl.getUniformLocation(gProg, 'uBgTex');
+    gLoc.uScreen  = gGl.getUniformLocation(gProg, 'uScreen');
+    gLoc.uPills   = gGl.getUniformLocation(gProg, 'uPills[0]')   || gGl.getUniformLocation(gProg, 'uPills');
+    gLoc.uPillRad = gGl.getUniformLocation(gProg, 'uPillRad[0]') || gGl.getUniformLocation(gProg, 'uPillRad');
+    gLoc.uBub     = gGl.getUniformLocation(gProg, 'uBub[0]')     || gGl.getUniformLocation(gProg, 'uBub');
+    gLoc.uBubCol  = gGl.getUniformLocation(gProg, 'uBubCol[0]')  || gGl.getUniformLocation(gProg, 'uBubCol');
+    gLoc.uTilt    = gGl.getUniformLocation(gProg, 'uTilt');
+    gLoc.uWallDim = gGl.getUniformLocation(gProg, 'uWallDim');
+
+    gTex = gGl.createTexture();
+    gGl.bindTexture(gGl.TEXTURE_2D, gTex);
+    gGl.texParameteri(gGl.TEXTURE_2D, gGl.TEXTURE_WRAP_S, gGl.CLAMP_TO_EDGE);
+    gGl.texParameteri(gGl.TEXTURE_2D, gGl.TEXTURE_WRAP_T, gGl.CLAMP_TO_EDGE);
+    gGl.texParameteri(gGl.TEXTURE_2D, gGl.TEXTURE_MIN_FILTER, gGl.LINEAR);
+    gGl.texParameteri(gGl.TEXTURE_2D, gGl.TEXTURE_MAG_FILTER, gGl.LINEAR);
+    gTexReady = true;
+    gTexDirty = true;
+
+    gGl.disable(gGl.DEPTH_TEST);
+    gGl.disable(gGl.CULL_FACE);
+    gGl.disable(gGl.BLEND);
+    gGl.clearColor(0, 0, 0, 0);
+  } catch (e) {
+    gGl = null;
+    gProg = null;
+    gMode2d = true;
+    try { gCtx2d = glassGlEl.getContext('2d'); } catch(_){ gCtx2d = null; }
+  }
+}
+
+function resizeGlassCanvas(){
+  if (!glassGlEl) return;
+  var dpr = clamp(window.devicePixelRatio || 1, 1.25, 2);
+  var pw = Math.max(1, Math.round(screenW * dpr));
+  var ph = Math.max(1, Math.round(screenH * dpr));
+  if (glassGlEl.width !== pw || glassGlEl.height !== ph){
+    glassGlEl.width = pw;
+    glassGlEl.height = ph;
+  }
+  gBackingW = pw;
+  gBackingH = ph;
+  if (gGl) gGl.viewport(0, 0, pw, ph);
+  gForceDirty = true;
+}
+
+function updateGlassBubbles(){
+  var count = 0;
+  var keys = Object.keys(bubbles);
+  for (var n = 0; n < keys.length && count < 10; n++){
+    var k = +keys[n];
+    var h = hgt[k] || 0, w = wid[k] || 0;
+    if (h <= 0 || w <= 0) continue;
+    var topY = chatTopInScreen + threadTYCur + (offs[k] || 0);
+    var botY = topY + h;
+    if (!(topY < 185 && botY > 40) && !(botY > screenH - 110 && topY < screenH - 20)) continue;
+    var isR = (k % 2 === 0);
+    var cx = isR ? (screenW - 12 - w * 0.5) : (12 + w * 0.5);
+    var cy = topY + h * 0.5;
+    var j = count * 4;
+    bubRects[j + 0] = cx;
+    bubRects[j + 1] = cy;
+    bubRects[j + 2] = w * 0.5;
+    bubRects[j + 3] = h * 0.5;
+    if (isR){
+      bubCols[j + 0] = 0.09; bubCols[j + 1] = 0.51; bubCols[j + 2] = 0.98; bubCols[j + 3] = 1.0;
+    } else {
+      bubCols[j + 0] = 30 / 255; bubCols[j + 1] = 34 / 255; bubCols[j + 2] = 40 / 255; bubCols[j + 3] = 0.0;
+    }
+    count++;
+  }
+  for (; count < 10; count++){
+    var z = count * 4;
+    bubRects[z + 0] = 0; bubRects[z + 1] = 0; bubRects[z + 2] = -1; bubRects[z + 3] = -1;
+    bubCols[z + 0] = 0;  bubCols[z + 1] = 0;  bubCols[z + 2] = 0;  bubCols[z + 3] = 0;
+  }
+}
+
+function drawGlass2DFallback(){
+  if (!gCtx2d || !glassGlEl) return;
+  var ctx = gCtx2d;
+  var sx = gBackingW / Math.max(1, screenW);
+  var sy = gBackingH / Math.max(1, screenH);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, gBackingW, gBackingH);
+  ctx.scale(sx, sy);
+
+  for (var i = 0; i < 5; i++){
+    var cx = pillRects[i * 4 + 0], cy = pillRects[i * 4 + 1];
+    var hw = pillRects[i * 4 + 2], hh = pillRects[i * 4 + 3];
+    if (hw <= 0.5 || hh <= 0.5) continue;
+    var x = cx - hw, y = cy - hh, w = hw * 2, h = hh * 2;
+    var r = Math.min(pillRads[i], hw, hh);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h);
+    ctx.shadowColor = 'rgba(0,0,0,0.26)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+    var fill = ctx.createLinearGradient(x, y, x, y + h);
+    fill.addColorStop(0, 'rgba(255,255,255,0.20)');
+    fill.addColorStop(0.55, 'rgba(235,244,252,0.08)');
+    fill.addColorStop(1, 'rgba(255,255,255,0.14)');
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    var stroke = ctx.createLinearGradient(x, y, x + w, y + h);
+    stroke.addColorStop(0, 'rgba(255,255,255,0.86)');
+    stroke.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+    stroke.addColorStop(1, 'rgba(255,255,255,0.68)');
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawGlassCanvas(now){
+  if (!glassGlEl) return;
+  if (!gGl && !gMode2d) initGlassGL();
+  if (gBackingW === 0 || gBackingH === 0) resizeGlassCanvas();
+  if (pillRects[2] <= 0.5) measureGlassPills();
+
+  if (gMode2d){
+    if (!gForceDirty) return;
+    gForceDirty = false;
+    drawGlass2DFallback();
+    return;
+  }
+  if (!gGl || !gProg || !gTexReady) return;
+
+  if (now === undefined) now = performance.now();
+  var tx = PORTRAIT ? 0 : (tiltX + (camCur.ry - 10) * 0.14);
+  var ty = PORTRAIT ? 0 : (tiltY + (camCur.rx - 5) * 0.14);
+
+  var urgent = gForceDirty || gTexDirty || !!threadAnim || (lastGlassCur !== curIdx);
+  if (!urgent){
+    if (camAnim){
+      if ((now - lastGlassCamAt) < 48 &&
+          Math.abs(tx - lastGlassTx) <= 0.4 &&
+          Math.abs(ty - lastGlassTy) <= 0.4){
+        return;
+      }
+    } else if (Math.abs(tx - lastGlassTx) < 0.008 && Math.abs(ty - lastGlassTy) < 0.008){
+      return;
+    }
+  }
+  if (camAnim) lastGlassCamAt = now;
+  gForceDirty = false;
+  lastGlassTx = tx;
+  lastGlassTy = ty;
+  lastGlassCur = curIdx;
+
+  if (gTexDirty){
+    gTexDirty = false;
+    if (!bgTexCanvas) updateBgTexCanvas();
+    if (bgTexCanvas){
+      try {
+        gGl.activeTexture(gGl.TEXTURE0);
+        gGl.bindTexture(gGl.TEXTURE_2D, gTex);
+        gGl.pixelStorei(gGl.UNPACK_FLIP_Y_WEBGL, false);
+        gGl.texImage2D(gGl.TEXTURE_2D, 0, gGl.RGBA, gGl.RGBA, gGl.UNSIGNED_BYTE, bgTexCanvas);
+      } catch(e){
+        /* 跨域 DIY 贴图污染 WebGL 时，安全回退到纯净渐变画布 */
+        try {
+          bgTexCanvas = makeFallbackCanvas();
+          gGl.texImage2D(gGl.TEXTURE_2D, 0, gGl.RGBA, gGl.RGBA, gGl.UNSIGNED_BYTE, bgTexCanvas);
+        } catch(_){}
+      }
+    }
+  }
+
+  updateGlassBubbles();
+
+  var dim = clamp(Number(P.wallDim), 0, 0.5);
+  if (!isFinite(dim)) dim = 0.04;
+
+  gGl.clear(gGl.COLOR_BUFFER_BIT);
+  gGl.useProgram(gProg);
+
+  gGl.activeTexture(gGl.TEXTURE0);
+  gGl.bindTexture(gGl.TEXTURE_2D, gTex);
+  gGl.uniform1i(gLoc.uBgTex, 0);
+  gGl.uniform2f(gLoc.uScreen, screenW, screenH);
+  gGl.uniform4fv(gLoc.uPills, pillRects);
+  gGl.uniform1fv(gLoc.uPillRad, pillRads);
+  gGl.uniform4fv(gLoc.uBub, bubRects);
+  gGl.uniform4fv(gLoc.uBubCol, bubCols);
+  gGl.uniform2f(gLoc.uTilt, tx, ty);
+  gGl.uniform1f(gLoc.uWallDim, dim);
+
+  gGl.bindBuffer(gGl.ARRAY_BUFFER, gVbo);
+  gGl.enableVertexAttribArray(gLoc.aUv);
+  gGl.vertexAttribPointer(gLoc.aUv, 2, gGl.FLOAT, false, 0, 0);
+  gGl.drawArrays(gGl.TRIANGLE_STRIP, 0, 4);
+}
+
+function applyWallMedia(){
+  if (!screenEl) return;
+  var dim = clamp(Number(P.wallDim), 0, 0.5);
+  if (!isFinite(dim)) dim = 0.04;
+  screenEl.style.setProperty('--wall-dim', dim.toFixed(2));
+  gForceDirty = true;
+
+  if (!wallBgEl) return;
+  var imgUrl = (typeof P.wallImg === 'string') ? P.wallImg.trim() : '';
+  var targetUrl = imgUrl || DEFAULT_WALL_SRC;
+
+  if (targetUrl !== wallActiveSrc){
+    wallActiveSrc = targetUrl;
+    wallBgEl.onload = function(){
+      if (wallActiveSrc !== targetUrl) return;
+      updateBgTexCanvas();
+    };
+    wallBgEl.onerror = function(){
+      if (wallActiveSrc !== targetUrl) return;
+      if (targetUrl !== DEFAULT_WALL_SRC){
+        wallActiveSrc = DEFAULT_WALL_SRC;
+        wallBgEl.removeAttribute('crossorigin');
+        wallBgEl.src = DEFAULT_WALL_SRC;
+      }
+    };
+    if (/^https?:/i.test(targetUrl)) wallBgEl.crossOrigin = 'anonymous';
+    else wallBgEl.removeAttribute('crossorigin');
+    wallBgEl.src = targetUrl;
+  } else if (wallBgEl.complete && wallBgEl.naturalWidth > 0){
+    updateBgTexCanvas();
+  }
+}
+
+if (wallBgEl){
+  wallBgEl.addEventListener('load', function(){ updateBgTexCanvas(); });
+}
+
+/* ==========================================================
+   12) 宿主消息 & 灵动岛音乐态 / 切歌运镜编排
+   ========================================================== */
+var activeTrack = { key:'', id:'', name:'', ar:'', cover:'' };
+var choreoToken = 0, choreoTimers = [], camChoreoActive = false;
+var islandRevealTimer = 0;
+var choreoPendingNewTrack = null;
+
+function mkBars(host, n){
+  if (!host) return [];
+  host.innerHTML = '';
+  var out = [];
+  for (var i = 0; i < n; i++){
+    var b = document.createElement('i');
+    host.appendChild(b);
+    out.push(b);
+  }
+  return out;
+}
+var islBars = mkBars(islWaveEl, 5);
+var islPhase = 0, lastIslBarAt = 0, islBarsIdle = false;
+
+function setIslBars(amp, force){
+  if (!islBars.length) return;
+  if (!S.playing){
+    if (!islBarsIdle){
+      islBarsIdle = true;
+      for (var j = 0; j < islBars.length; j++){
+        islBars[j].style.transform = 'scaleY(0.22)';
+      }
+    }
+    return;
+  }
+  var now = performance.now();
+  if (!force && (now - lastIslBarAt) < 55) return;
+  lastIslBarAt = now;
+  islBarsIdle = false;
+  islPhase += 0.68;
+  var n = islBars.length;
+  for (var i = 0; i < n; i++){
+    var x = n > 1 ? i / (n - 1) : 0.5;
+    var env = 0.45 + 0.55 * Math.sin(Math.PI * (0.15 + 0.70 * x));
+    var wob = 0.42 + 0.58 * Math.abs(Math.sin(i * 1.85 + islPhase * 1.65));
+    var s = clamp(amp * env * wob * 1.65 + 0.22, 0.22, 1);
+    islBars[i].style.transform = 'scaleY(' + s.toFixed(2) + ')';
+  }
+}
+
+function setIslandMeta(tr){
+  if (!tr) return;
+  if (islNEl) islNEl.textContent = tr.name || '未知歌曲';
+  if (islAEl) islAEl.textContent = tr.ar || '未知歌手';
+  var initial = (tr.name && tr.name.length) ? Array.from(tr.name)[0] : '♪';
+  if (islChEl) islChEl.textContent = initial;
+  if (!islImgEl) return;
+  var url = tr.cover;
+  var ok = !!(url && typeof url === 'string' && url.length > 4);
+  islImgEl.style.display = 'none';
+  if (islChEl) islChEl.style.display = 'block';
+  if (!ok) return;
+  islImgEl.onload = function(){
+    islImgEl.style.display = 'block';
+    if (islChEl) islChEl.style.display = 'none';
+  };
+  islImgEl.onerror = function(){
+    islImgEl.style.display = 'none';
+    if (islChEl) islChEl.style.display = 'block';
+  };
+  islImgEl.src = url;
+}
+
+function getIslandCamTarget(){
+  var sIso = 2.28;
+  metaZoomHide = true;
+  syncMeta();
+  return {
+    px: VW * 0.5 - anchorPx,
+    py: -0.04 * VH + 385 * K * sIso,
+    rx: 4,
+    ry: -5,
+    rz: 0.6,
+    s: sIso
+  };
+}
+
+function clearChoreoTimers(){
+  for (var i = 0; i < choreoTimers.length; i++){
+    clearTimeout(choreoTimers[i]);
+  }
+  choreoTimers.length = 0;
+}
+
+function cancelTrackChoreo(){
+  choreoToken++;
+  clearChoreoTimers();
+  camChoreoActive = false;
+  choreoPendingNewTrack = null;
+  if (islandRevealTimer){ clearTimeout(islandRevealTimer); islandRevealTimer = 0; }
+  if (islandEl){
+    islandEl.classList.remove('open');
+    islandEl.classList.remove('is-swapping');
+  }
+  if (screenEl) screenEl.classList.remove('island-open');
+}
+
+function startTrackSwitchChoreo(prevTrack, newTrack){
+  choreoToken++;
+  var tok = choreoToken;
+  clearChoreoTimers();
+  if (islandRevealTimer){ clearTimeout(islandRevealTimer); islandRevealTimer = 0; }
+  settleToken++;
+  if (settleTimer){ clearTimeout(settleTimer); settleTimer = 0; }
+
+  choreoPendingNewTrack = newTrack;
+  setIslandMeta(prevTrack);
+  if (islandEl){
+    islandEl.classList.remove('is-swapping');
+    islandEl.classList.add('is-playing', 'open');
+  }
+  if (screenEl) screenEl.classList.add('island-open');
+
+  var canMoveCam = !PORTRAIT && P.mode !== 'free' && !RM;
+  camChoreoActive = canMoveCam;
+  if (canMoveCam){
+    startCamTween(getIslandCamTarget(), 620, [.28,.92,.26,1], performance.now());
+  }
+
+  choreoTimers.push(setTimeout(function(){
+    if (tok !== choreoToken) return;
+    if (islandEl) islandEl.classList.add('is-swapping');
+    setIslandMeta(choreoPendingNewTrack || newTrack);
+    if (!PORTRAIT && P.mode !== 'free' && !RM){
+      var drift = getIslandCamTarget();
+      drift.py += 3;
+      drift.ry -= 2;
+      drift.s = 2.28 * 1.03;
+      startCamTween(drift, 660, [.33,.7,.3,1], performance.now());
+    }
+  }, 640));
+
+  choreoTimers.push(setTimeout(function(){
+    if (tok !== choreoToken) return;
+    if (islandEl) islandEl.classList.remove('is-swapping');
+  }, 920));
+
+  choreoTimers.push(setTimeout(function(){
+    if (tok !== choreoToken) return;
+    if (islandEl){
+      islandEl.classList.remove('is-swapping');
+      islandEl.classList.remove('open');
+    }
+    if (screenEl) screenEl.classList.remove('island-open');
+    if (!PORTRAIT && P.mode !== 'free' && !RM){
+      var fullS = Math.min(1.06, SMAX);
+      metaZoomHide = (fullS > 1.55);
+      syncMeta();
+      startCamTween(
+        { px: (VW * 0.5 - anchorPx) * 0.35, py: 0, rx: 6, ry: 10, rz: -0.8, s: fullS },
+        720, [.25,.95,.30,1], performance.now()
+      );
+    }
+  }, 1380));
+
+  choreoTimers.push(setTimeout(function(){
+    if (tok !== choreoToken) return;
+    camChoreoActive = false;
+    choreoPendingNewTrack = null;
+    if (!PORTRAIT && P.mode !== 'free'){
+      if (curIdx >= 0) applyShot(curIdx, true, 760);
+      else { metaZoomHide = false; syncMeta(); }
+    }
+  }, 2160));
+}
+
+function setAccent(a){
+  var c = toRGB(a) || [150, 165, 255];
+  root.style.setProperty('--ac', c[0] + ',' + c[1] + ',' + c[2]);
+}
+
+function setArt(url){
+  gForceDirty = true;
+  var ok = !!(url && typeof url === 'string' && url.length > 4);
+  avImg.style.display = 'none';
+  if (avPerson) avPerson.style.display = 'block';
+  if (!ok) return;
+
+  avImg.onload  = function(){
+    avImg.style.display = 'block';
+    if (avPerson) avPerson.style.display = 'none';
+    gForceDirty = true;
+  };
+  avImg.onerror = function(){
+    avImg.style.display = 'none';
+    if (avPerson) avPerson.style.display = 'block';
+    gForceDirty = true;
+  };
+  avImg.src = url;
+}
+
+function onInit(p){
+  p = (p && typeof p === 'object') ? p : {};
+  var song = (p.song && typeof p.song === 'object') ? p.song : {};
+
+  var name = (song.name == null) ? '' : String(song.name).trim();
+  if (!name) name = '未知歌曲';
+
+  var ar = song.artists;
+  if (Array.isArray(ar)){
+    ar = ar.filter(function(x){ return x != null && String(x).trim(); })
+           .map(function(x){ return String(x).trim(); }).join(' / ');
+  } else {
+    ar = (ar == null) ? '' : String(ar).trim();
+  }
+  if (!ar) ar = '未知歌手';
+
+  var sid = (song.id != null && String(song.id).trim() !== '') ? String(song.id).trim() : '';
+  var newTrackKey = sid ? ('id:' + sid) : ('na:' + name + '\u0000' + ar);
+  var newTrack = {
+    key: newTrackKey,
+    id: sid,
+    name: name,
+    ar: ar,
+    cover: (song.cover && typeof song.cover === 'string') ? song.cover : ''
+  };
+  var hadPrevTrack = !!activeTrack.key;
+  var prevTrack = hadPrevTrack ? {
+    key: activeTrack.key, id: activeTrack.id, name: activeTrack.name, ar: activeTrack.ar, cover: activeTrack.cover
+  } : null;
+  var isTrackSwitch = hadPrevTrack && newTrackKey !== activeTrack.key;
+
+  activeTrack = newTrack;
+
+  setAccent(p.accent);
+  setArt(song.cover);
+
+  $('hdN').textContent = name;
+  $('mN').textContent  = name;
+  $('mA').textContent  = ar;
+  metaEl.classList.add('on');
+  syncMeta();
+
+  if (islandEl) islandEl.classList.add('is-playing');
+  if (isTrackSwitch){
+    startTrackSwitchChoreo(prevTrack, newTrack);
+  } else if (!hadPrevTrack){
+    setIslandMeta(newTrack);
+    if (islandRevealTimer) clearTimeout(islandRevealTimer);
+    if (islandEl) islandEl.classList.add('open');
+    if (screenEl) screenEl.classList.add('island-open');
+    islandRevealTimer = setTimeout(function(){
+      islandRevealTimer = 0;
+      if (!camChoreoActive){
+        if (islandEl) islandEl.classList.remove('open');
+        if (screenEl) screenEl.classList.remove('island-open');
+      }
+    }, 1800);
+  } else {
+    /* 同一首歌二次 init（如异步歌词到达）：绝不打断正在进行的切歌运镜 */
+    if (camChoreoActive){
+      choreoPendingNewTrack = newTrack;
+    } else {
+      setIslandMeta(newTrack);
+    }
+  }
+
+  var dur = Number(p.duration);
+  songDur = (isFinite(dur) && dur > 0) ? dur : 0;
+  $('mDur').textContent = songDur ? mmss(songDur) : '—';
+
+  var arr = Array.isArray(p.lines) ? p.lines : [];
+  S.lines = arr.filter(function(l){ return l && typeof l === 'object'; })
+    .map(function(l){
+      var t = Number(l.t), du = Number(l.dur);
+      return {
+        t: isFinite(t) ? t : 0,
+        dur: isFinite(du) ? du : 0,
+        text: (l.text == null) ? '' : String(l.text),
+        chars: (Array.isArray(l.chars) && l.chars.length) ? l.chars : null
+      };
+    })
+    .sort(function(a, b){ return a.t - b.t; });
+
+  S.playing = (typeof p.playing === 'boolean') ? p.playing : true;
+  setIslBars(S.playing ? 0.35 : 0, true);
+
+  typingOn = false;
+  typingAt = -99;
+  typing.classList.remove('on');
+
+  if (isTrackSwitch || !camChoreoActive){
+    lastBucket = -9999;
+    shotIdx = -1;
+    settleToken++;
+    if (settleTimer){ clearTimeout(settleTimer); settleTimer = 0; }
+  }
+
+  layout();
+  if (navCntEl){
+    var cnt = 0;
+    for (var ci = 0; ci < S.lines.length; ci++){
+      if (S.lines[ci].text) cnt++;
+    }
+    navCntEl.textContent = String(cnt > 0 ? cnt : 23);
+  }
+  measureGlassPills();
+  requestAnimationFrame(measureGlassPills);
+
+  var first = idxAt(S.t);
+  setIdx(first >= 0 ? first : -1);
+  if (!camChoreoActive && first >= 0 && P.mode !== 'free'){
+    applyShot(first, true, 620);
+  }
+  S.err = '';
+}
+
+function onSetting(p){
+  if (!p || typeof p.key !== 'string') return;
+  var k = p.key, v = p.value;
+  if (!(k in P)) return;
+  P[k] = v;
+
+  if (k === 'mode'){
+    cancelTrackChoreo();
+    endDrag();
+    if (P.mode === 'free'){ enterFree(); }
+    else { lastBucket = -9999; rezoom(); }
+  } else if (k === 'shot'){
+    if (P.mode === 'hold'){ lastBucket = -9999; rezoom(); }
+  } else if (k === 'every'){
+    lastBucket = -9999;
+    if (P.mode === 'auto') rezoom();
+  } else if (k === 'meta'){
+    syncMeta();
+  } else if (k === 'wallImg' || k === 'wallDim'){
+    applyWallMedia();
+  }
+}
+
+/* ==========================================================
+   13) 消息总线
+   ========================================================== */
+addEventListener("message", function(ev){
+  var d = ev.data;
+  if (!d || d.__c100 !== 1) return;
+  var p = d.payload || {};
+  try {
+    if (d.type === "init"){
+      onInit(p);
+    } else if (d.type === "tick"){
+      var t = Number(p.time);
+      if (isFinite(t)) S.t = t;
+      if (typeof p.playing === 'boolean'){
+        S.playing = p.playing;
+        if (!S.playing) setIslBars(0, true);
+      }
+    } else if (d.type === "live"){
+      if (typeof p.playing === 'boolean') S.playing = p.playing;
+      var lv = Number(p.level), ba = Number(p.bass), mi = Number(p.mid), tr = Number(p.treble);
+      if (!isFinite(lv)) lv = 0; if (!isFinite(ba)) ba = 0;
+      if (!isFinite(mi)) mi = 0; if (!isFinite(tr)) tr = 0;
+      lv = clamp(lv,0,1); ba = clamp(ba,0,1); mi = clamp(mi,0,1); tr = clamp(tr,0,1);
+      var amp = clamp(ba * 0.5 + mi * 0.28 + tr * 0.22 + lv * 0.26 + 0.04, 0.03, 1);
+      setIslBars(amp);
+    } else if (d.type === "beat"){
+      var blv = Number(p.level);
+      if (!isFinite(blv)) blv = 0.5;
+      setIslBars(clamp(clamp(blv, 0, 1) * 0.85 + 0.2, 0, 1));
+    } else if (d.type === "setting"){
+      onSetting(p);
+    }
+  } catch(e){ fail(e); }
+});
+
+var tiltX = 0, tiltY = 0, tiltTX = 0, tiltTY = 0, tiltOn = false;
+addEventListener('mousemove', function(e){
+  if (RM) return;
+  tiltOn = true;
+  var nx = (e.clientX / (VW || 1)) - 0.5;
+  var ny = (e.clientY / (VH || 1)) - 0.5;
+  tiltTX = clamp(nx, -0.5, 0.5) * 5.4;
+  tiltTY = clamp(ny, -0.5, 0.5) * -3.6;
+}, { passive:true });
+
+var lastAct = 0;
+addEventListener("mousemove", function(){
+  var n = performance.now();
+  if (n - lastAct < 320) return;
+  lastAct = n;
+  try { parent.postMessage({ __c100:1, type:'activity' }, '*'); } catch(e){}
+}, { passive:true });
+
+addEventListener("keydown", function(e){
+  if (e.code === 'Space' || e.key === ' '){
+    e.preventDefault();
+    try { parent.postMessage({ __c100:1, type:'key', payload:{ key:'Space' } }, '*'); } catch(_){}
+  }
+});
+
+/* ==========================================================
+   14) WebGL 3D 圆角机身（同心 R = 55.0）
+   ========================================================== */
+var gl = null, glProg = null, glVaoPos = null, glVaoNrm = null, glVaoPart = null, glIbo = null;
+var glCount = 0, uMvpLoc = null, aPosLoc = -1, aNrmLoc = -1, aPartLoc = -1;
+var glW = 0, glH = 0;
+
+var matTmpA = new Float32Array(16);
+var matModel = new Float32Array(16);
+var matProj = new Float32Array(16);
+var matMvp = new Float32Array(16);
+var matOp = new Float32Array(16);
+
+function setIdent(m){
+  m[0]=1; m[1]=0; m[2]=0; m[3]=0;
+  m[4]=0; m[5]=1; m[6]=0; m[7]=0;
+  m[8]=0; m[9]=0; m[10]=1; m[11]=0;
+  m[12]=0; m[13]=0; m[14]=0; m[15]=1;
+}
+function mulMat4(out, a, b){
+  for (var col = 0; col < 4; col++){
+    var c = col * 4;
+    var b0 = b[c], b1 = b[c+1], b2 = b[c+2], b3 = b[c+3];
+    out[c]   = a[0]*b0 + a[4]*b1 + a[8]*b2  + a[12]*b3;
+    out[c+1] = a[1]*b0 + a[5]*b1 + a[9]*b2  + a[13]*b3;
+    out[c+2] = a[2]*b0 + a[6]*b1 + a[10]*b2 + a[14]*b3;
+    out[c+3] = a[3]*b0 + a[7]*b1 + a[11]*b2 + a[15]*b3;
+  }
+}
+function mulRight(m, op){
+  matTmpA.set(m);
+  mulMat4(m, matTmpA, op);
+}
+function mulT(m, tx, ty, tz){
+  setIdent(matOp);
+  matOp[12] = tx; matOp[13] = ty; matOp[14] = tz;
+  mulRight(m, matOp);
+}
+function mulS(m, sx, sy, sz){
+  setIdent(matOp);
+  matOp[0] = sx; matOp[5] = sy; matOp[10] = sz;
+  mulRight(m, matOp);
+}
+function mulRx(m, deg){
+  var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  setIdent(matOp);
+  matOp[5] = c;  matOp[6] = s;
+  matOp[9] = -s; matOp[10] = c;
+  mulRight(m, matOp);
+}
+function mulRy(m, deg){
+  var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  setIdent(matOp);
+  matOp[0] = c; matOp[2] = -s;
+  matOp[8] = s; matOp[10] = c;
+  mulRight(m, matOp);
+}
+function mulRz(m, deg){
+  var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  setIdent(matOp);
+  matOp[0] = c;  matOp[1] = s;
+  matOp[4] = -s; matOp[5] = c;
+  mulRight(m, matOp);
+}
+function buildCssProj(m, W, H, ox, oy, d){
+  var n = 200, f = 3000;
+  var a = -(f + n) / (f - n);
+  var b = ((f + n) * d - 2 * f * n) / (f - n);
+  m[0] = 2 * d / W;   m[1] = 0;           m[2] = 0;  m[3] = 0;
+  m[4] = 0;           m[5] = -2 * d / H;  m[6] = 0;  m[7] = 0;
+  m[8] = 1 - 2*ox/W;  m[9] = 2*oy/H - 1;  m[10] = a; m[11] = -1;
+  m[12] = -d;         m[13] = d;          m[14] = b; m[15] = d;
+}
+
+function compileShader(type, src){
+  var sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
+    var msg = gl.getShaderInfoLog(sh) || 'shader compile error';
+    gl.deleteShader(sh);
+    throw new Error(msg);
+  }
+  return sh;
+}
+
+function initChassisGL(){
+  if (!chassisEl) return false;
+  try {
+    var opts = { alpha:true, antialias:true, depth:true, premultipliedAlpha:true };
+    gl = chassisEl.getContext('webgl', opts) || chassisEl.getContext('experimental-webgl', opts);
+    if (!gl) return false;
+
+    var vsSrc =
+      'attribute vec3 a_pos;\n' +
+      'attribute vec3 a_nrm;\n' +
+      'attribute float a_part;\n' +
+      'uniform mat4 u_mvp;\n' +
+      'varying vec3 v_pos;\n' +
+      'varying vec3 v_nrm;\n' +
+      'varying float v_part;\n' +
+      'void main(){\n' +
+      '  v_pos = a_pos;\n' +
+      '  v_nrm = a_nrm;\n' +
+      '  v_part = a_part;\n' +
+      '  gl_Position = u_mvp * vec4(a_pos, 1.0);\n' +
+      '}\n';
+
+    var fsSrc =
+      'precision mediump float;\n' +
+      'varying vec3 v_pos;\n' +
+      'varying vec3 v_nrm;\n' +
+      'varying float v_part;\n' +
+      'void main(){\n' +
+      '  vec3 col;\n' +
+      '  if (v_part < 0.5){\n' +
+      '    float t = clamp(1.0 + v_pos.z / 29.4, 0.0, 1.0);\n' +
+      '    float lum = 0.28 + 0.72 * pow(t, 0.75);\n' +
+      '    vec2 n2 = normalize(v_nrm.xy + vec2(1e-5, 0.0));\n' +
+      '    float key = dot(n2, normalize(vec2(-0.55, -0.83)));\n' +
+      '    float aniso = pow(clamp(1.0 - abs(key - 0.35), 0.0, 1.0), 4.0) * 0.16;\n' +
+      '    col = vec3(16.0 + 96.0 * lum, 16.0 + 96.0 * lum, 20.0 + 104.0 * lum) / 255.0;\n' +
+      '    float env = 0.92 + 0.14 * key + aniso;\n' +
+      '    col *= env;\n' +
+      '  } else if (v_part < 1.5){\n' +
+      '    float u = (v_pos.x + 195.0) / 390.0;\n' +
+      '    float v = (v_pos.y + 422.0) / 844.0;\n' +
+      '    vec2 dp = vec2((u - 0.32) / 0.72, (v - 0.30) / 0.50);\n' +
+      '    float g = clamp(length(dp) / 0.72, 0.0, 1.0);\n' +
+      '    col = mix(vec3(42.0, 42.0, 51.0) / 255.0, vec3(14.0, 14.0, 18.0) / 255.0, g);\n' +
+      '  } else {\n' +
+      '    col = vec3(18.0, 18.0, 22.0) / 255.0;\n' +
+      '  }\n' +
+      '  gl_FragColor = vec4(col, 1.0);\n' +
+      '}\n';
+
+    var vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, vs);
+    gl.attachShader(glProg, fs);
+    gl.linkProgram(glProg);
+    if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)){
+      throw new Error(gl.getProgramInfoLog(glProg) || 'program link error');
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+
+    aPosLoc  = gl.getAttribLocation(glProg, 'a_pos');
+    aNrmLoc  = gl.getAttribLocation(glProg, 'a_nrm');
+    aPartLoc = gl.getAttribLocation(glProg, 'a_part');
+    uMvpLoc  = gl.getUniformLocation(glProg, 'u_mvp');
+
+    /* 构建圆角矩形挤出机身网格：390×844, R=55.0, 每角 20 段 */
+    var W2 = 195, H2 = 422, R = 55.0, SEG = 20;
+    var corners = [
+      { cx:  W2 - R, cy: -H2 + R, a0: -Math.PI * 0.5, a1: 0 },
+      { cx:  W2 - R, cy:  H2 - R, a0: 0,              a1: Math.PI * 0.5 },
+      { cx: -W2 + R, cy:  H2 - R, a0: Math.PI * 0.5,  a1: Math.PI },
+      { cx: -W2 + R, cy: -H2 + R, a0: Math.PI,        a1: Math.PI * 1.5 }
+    ];
+    var px = [], py = [], nx = [], ny = [];
+    var ci, si, ang, ca, sa, co;
+    for (ci = 0; ci < 4; ci++){
+      co = corners[ci];
+      for (si = 0; si <= SEG; si++){
+        ang = co.a0 + (co.a1 - co.a0) * (si / SEG);
+        ca = Math.cos(ang); sa = Math.sin(ang);
+        px.push(co.cx + R * ca);
+        py.push(co.cy + R * sa);
+        nx.push(ca);
+        ny.push(sa);
+      }
+    }
+    var NP = px.length;
+
+    var posArr = [], nrmArr = [], partArr = [], idxArr = [];
+    function pushV(x, y, z, vx, vy, vz, part){
+      posArr.push(x, y, z);
+      nrmArr.push(vx, vy, vz);
+      partArr.push(part);
+      return (posArr.length / 3) - 1;
+    }
+
+    var NZ = 12, r, k, k1, zr, ringStart = [];
+    for (r = 0; r <= NZ; r++){
+      zr = -0.2 + (-29.4 - (-0.2)) * (r / NZ);
+      ringStart.push(posArr.length / 3);
+      for (k = 0; k < NP; k++){
+        pushV(px[k], py[k], zr, nx[k], ny[k], 0, 0);
+      }
+    }
+    ringStart.push(posArr.length / 3);
+    for (k = 0; k < NP; k++){
+      pushV(px[k] - 0.6 * nx[k], py[k] - 0.6 * ny[k], -30.0, nx[k], ny[k], -0.4, 0);
+    }
+    for (r = 0; r < ringStart.length - 1; r++){
+      var r0 = ringStart[r], r1 = ringStart[r + 1];
+      for (k = 0; k < NP; k++){
+        k1 = (k + 1) % NP;
+        idxArr.push(r0 + k, r0 + k1, r1 + k1);
+        idxArr.push(r0 + k, r1 + k1, r1 + k);
+      }
+    }
+
+    var backCenter = pushV(0, 0, -30.0, 0, 0, -1, 1);
+    var backRing = posArr.length / 3;
+    for (k = 0; k < NP; k++){
+      pushV(px[k] - 0.6 * nx[k], py[k] - 0.6 * ny[k], -30.0, 0, 0, -1, 1);
+    }
+    for (k = 0; k < NP; k++){
+      k1 = (k + 1) % NP;
+      idxArr.push(backCenter, backRing + k, backRing + k1);
+    }
+
+    var frontCenter = pushV(0, 0, -0.35, 0, 0, 1, 2);
+    var frontRing = posArr.length / 3;
+    for (k = 0; k < NP; k++){
+      pushV(px[k] - 0.25 * nx[k], py[k] - 0.25 * ny[k], -0.35, 0, 0, 1, 2);
+    }
+    for (k = 0; k < NP; k++){
+      k1 = (k + 1) % NP;
+      idxArr.push(frontCenter, frontRing + k1, frontRing + k);
+    }
+
+    glVaoPos = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glVaoPos);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(posArr), gl.STATIC_DRAW);
+
+    glVaoNrm = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glVaoNrm);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nrmArr), gl.STATIC_DRAW);
+
+    glVaoPart = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glVaoPart);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(partArr), gl.STATIC_DRAW);
+
+    glIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idxArr), gl.STATIC_DRAW);
+    glCount = idxArr.length;
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
+    gl.clearColor(0, 0, 0, 0);
+
+    return true;
+  } catch (e) {
+    gl = null;
+    return false;
+  }
+}
+
+function resizeChassis(W, H, portrait){
+  if (!chassisEl) return;
+  if (!glActive || portrait){
+    chassisEl.style.display = 'none';
+    return;
+  }
+  chassisEl.style.display = 'block';
+  var dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+  var pw = Math.max(1, Math.round(W * dpr));
+  var ph = Math.max(1, Math.round(H * dpr));
+  if (chassisEl.width !== pw || chassisEl.height !== ph){
+    chassisEl.width = pw;
+    chassisEl.height = ph;
+  }
+  glW = W; glH = H;
+  if (gl) gl.viewport(0, 0, pw, ph);
+}
+
+function drawChassis(W, H, ar){
+  if (!glActive || !gl || PORTRAIT) return;
+  if (glW !== W || glH !== H) resizeChassis(W, H, false);
+
+  var cx, cy, ox, oy;
+  if (ar && ar.width > 0 && ar.height > 0){
+    cx = ar.left + ar.width * 0.5;
+    cy = ar.top + ar.height * 0.5;
+    ox = ar.left + ar.width * 0.48;
+    oy = ar.top + ar.height * 0.44;
+  } else {
+    cx = anchorPx || W * 0.62;
+    cy = H * 0.5;
+    ox = cx - 390 * 0.02;
+    oy = cy - 844 * 0.06;
+  }
+
+  setIdent(matModel);
+  mulT(matModel, cx + camCur.px, cy + camCur.py, 0);
+  mulRx(matModel, camCur.rx);
+  mulRy(matModel, camCur.ry);
+  mulRz(matModel, camCur.rz);
+  mulS(matModel, camCur.s, camCur.s, 1);
+  mulRy(matModel, tiltX);
+  mulRx(matModel, -tiltY);
+  mulT(matModel, 0, floatY, 0);
+  mulS(matModel, K, K, K);
+
+  buildCssProj(matProj, W, H, ox, oy, 1250);
+  mulMat4(matMvp, matProj, matModel);
+
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(glProg);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, glVaoPos);
+  gl.enableVertexAttribArray(aPosLoc);
+  gl.vertexAttribPointer(aPosLoc, 3, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, glVaoNrm);
+  gl.enableVertexAttribArray(aNrmLoc);
+  gl.vertexAttribPointer(aNrmLoc, 3, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, glVaoPart);
+  gl.enableVertexAttribArray(aPartLoc);
+  gl.vertexAttribPointer(aPartLoc, 1, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIbo);
+  gl.uniformMatrix4fv(uMvpLoc, false, matMvp);
+  gl.drawElements(gl.TRIANGLES, glCount, gl.UNSIGNED_SHORT, 0);
+}
+
+var fallbackBuilt = false;
+function buildLayersFallback(){
+  var lyEl = $('layers'), NL = 4, gap = 7.5, i, t, li, lum, zz, back;
+  if (!lyEl || fallbackBuilt) return;
+  fallbackBuilt = true;
+  while (lyEl.firstChild) lyEl.removeChild(lyEl.firstChild);
+  for (i = 0; i < NL; i++){
+    t = i / (NL - 1);
+    zz = -(i + 1) * gap;
+    li = document.createElement('i');
+    lum = 0.28 + 0.72 * Math.pow(t, 0.75);
+    li.style.transform = 'translateZ(' + zz.toFixed(2) + 'px)';
+    li.style.background = 'rgb(' + Math.round(10 + 74 * lum) + ',' +
+      Math.round(10 + 74 * lum) + ',' + Math.round(13 + 82 * lum) + ')';
+    lyEl.appendChild(li);
+  }
+  back = document.createElement('i');
+  back.style.transform = 'translateZ(-30px)';
+  back.style.background = 'radial-gradient(72% 50% at 32% 30%,#2a2a33,#0e0e12 72%)';
+  lyEl.appendChild(back);
+}
+
+/* ==========================================================
+   15) 主循环
+   ========================================================== */
+var lastNow = performance.now();
+var lastTimeUi = 0, lastBar = -1;
+var lastTiltStr = '', lastParStr = '', lastFloatStr = '';
+
+function stepThreadAnim(now){
+  if (!threadAnim) return;
+  var u = threadAnim.dur > 0 ? (now - threadAnim.t0) / threadAnim.dur : 1;
+  if (u >= 1){
+    threadTYCur = threadAnim.to;
+    threadAnim = null;
+    gForceDirty = true;
+    return;
+  }
+  if (u < 0) u = 0;
+  var e = solveBezier(0.24, 0.86, 0.3, 1, u);
+  threadTYCur = threadAnim.from + (threadAnim.to - threadAnim.from) * e;
+}
+
+function frame(now){
+  var js0 = performance.now();
+  try {
+    var dt = (now - lastNow) / 1000;
+    lastNow = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+    if (S.playing) S.t += dt;
+
+    var i = idxAt(S.t);
+    if (i !== curIdx) setIdx(i);
+
+    if (i >= 0){
+      ensureBubble(i);
+      var nx = i + 1;
+      if (nx < S.lines.length && S.lines[nx].t <= S.t + 0.02) ensureBubble(nx);
+    }
+
+    var b = bubbles[curIdx];
+    if (b) reveal(b, S.t);
+
+    updateTyping();
+    var needEdgeSync = !!threadAnim;
+    stepThreadAnim(now);
+    if (needEdgeSync){
+      updateScrollEdge();
+      syncStampVisibility();
+    }
+
+    if (songDur > 0){
+      var pr = clamp(S.t / songDur, 0, 1);
+      if (Math.abs(pr - lastBar) > 0.0012){
+        lastBar = pr;
+        mBar.style.transform = 'scaleX(' + pr.toFixed(4) + ')';
+      }
+    }
+
+    if (now - lastTimeUi > 260){
+      lastTimeUi = now;
+      mCur.textContent = mmss(S.t);
+    }
+
+    if (!PORTRAIT){
+      var W = VW, H = VH;
+
+      stepCamAnim(now);
+      if (RM){
+        floatY = 0;
+      } else if (floatAnim){
+        var ct = (typeof floatAnim.currentTime === 'number') ? floatAnim.currentTime : now;
+        var cyc = ((ct % 24000) + 24000) % 24000;
+        var ph = cyc <= 12000 ? (cyc / 12000) : (2 - cyc / 12000);
+        floatY = -7 + 15 * solveBezier(0.42, 0, 0.58, 1, ph);
+      } else {
+        floatY = 0.5 - 7.5 * Math.cos(now * Math.PI / 12000);
+      }
+
+      if (tiltOn && !RM){
+        tiltX += (tiltTX - tiltX) * 0.055;
+        tiltY += (tiltTY - tiltY) * 0.055;
+        if (Math.abs(tiltTX - tiltX) < 0.002 && Math.abs(tiltTY - tiltY) < 0.002){
+          tiltX = tiltTX;
+          tiltY = tiltTY;
+        }
+      }
+
+      var ts = shotTransform(camCur);
+      if (ts !== lastTiltStr){
+        lastTiltStr = ts;
+        tiltEl.style.transform = ts;
+      }
+
+      if (parEl && !RM){
+        var ps = 'rotateY(' + tiltX.toFixed(3) + 'deg) rotateX(' + (-tiltY).toFixed(3) + 'deg)';
+        if (ps !== lastParStr){
+          lastParStr = ps;
+          parEl.style.transform = ps;
+        }
+      }
+
+      if (floatEl && !floatAnim){
+        var dfy = glActive ? (floatY / Math.max(0.1, K)) : floatY;
+        var fs = RM ? '' : ('translate3d(0,' + dfy.toFixed(2) + 'px,0)');
+        if (fs !== lastFloatStr){
+          lastFloatStr = fs;
+          floatEl.style.transform = fs;
+        }
+      }
+
+      if (glActive) drawChassis(W, H, cachedAnchorRect);
+    } else {
+      if (lastTiltStr){ lastTiltStr = ''; tiltEl.style.transform = ''; }
+      if (lastParStr){ lastParStr = ''; parEl.style.transform = ''; }
+      if (lastFloatStr){ lastFloatStr = ''; floatEl.style.transform = ''; }
+    }
+
+    drawGlassCanvas(now);
+
+    S.frames++;
+  } catch(e){ fail(e); }
+  S.js = performance.now() - js0;
+  requestAnimationFrame(frame);
+}
+
+/* 时钟 */
+function tickClock(){
+  try {
+    var d = new Date();
+    var hhmm = d.getHours() + ':' + pad2(d.getMinutes());
+    $('clock').textContent = hhmm;
+    stamp.textContent = '今天 ' + hhmm;
+  } catch(e){}
+}
+tickClock();
+setInterval(tickClock, 15000);
+
+/* ==========================================================
+   16) 启动
+   ========================================================== */
+glActive = initChassisGL();
+if (glActive) root.classList.add('lz-gl');
+applyWallMedia();
+fit();
+setIdx(-1);
+addEventListener("resize", function(){
+  fit();
+  syncAnchorRect();
+});
+addEventListener("load", function(){ fit(); updateBgTexCanvas(); setTimeout(grain, 220); });
+setTimeout(grain, 900);
+
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

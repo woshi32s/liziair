@@ -52,7 +52,7 @@ textarea::selection {
     inset 0 -2px 3px oklch(78% 0.012 270 / 0.6);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px) {
 
   /* ---------------- 2. 歌词字号 ×1.5 ---------------- */
   body.is-now #view-now #lyrics .ly {

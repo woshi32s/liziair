@@ -1,0 +1,4124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CHRONO GUILLOTINE // 断时巨刃</title>
+  <style>
+    :root {
+      --hud-bg: rgba(9, 10, 14, 0.84);
+      --hud-border: rgba(255, 255, 255, 0.16);
+      --hud-text: #f3f4f6;
+      --hud-muted: #8b91a0;
+      --hud-accent: #ff2a4b;
+      --hud-accent-dark: #4b0915;
+      --font-display: Impact, Haettenschweiler, "Arial Narrow Bold", "Anton", "Bebas Neue", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+      --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #07080b;
+      color: var(--hud-text);
+      font-family: var(--font-ui);
+      user-select: none;
+    }
+
+    #stage-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #06070a;
+    }
+
+    #main-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Minimal Corner Cover Badge */
+    #cover-badge {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px 6px 6px;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      border-left: 3px solid var(--hud-accent);
+      border-radius: 6px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: min(290px, 60vw);
+    }
+
+    #cover-badge.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px);
+    }
+
+    #cover-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      flex-shrink: 0;
+      background: #111;
+      display: block;
+    }
+
+    .cover-meta {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .cover-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--hud-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cover-sub {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--hud-muted);
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .accent-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--hud-accent);
+      box-shadow: 0 0 8px var(--hud-accent);
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 640px) {
+      #cover-badge {
+        top: 10px;
+        left: 10px;
+        padding: 4px 8px 4px 4px;
+      }
+      #cover-thumb {
+        width: 32px;
+        height: 32px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-wrap">
+    <canvas id="main-canvas"></canvas>
+  </div>
+
+  <!-- Minimal Corner Cover Badge -->
+  <div id="cover-badge">
+    <canvas id="cover-thumb" width="256" height="256"></canvas>
+    <div class="cover-meta">
+      <div class="cover-title" id="cover-title">CHRONO GUILLOTINE // 断时巨刃</div>
+      <div class="cover-sub">
+        <span class="accent-dot"></span>
+        <span id="cover-seed-label">SEED: 4242</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+         SECTION 1: CORE CONSTANTS, DETERMINISTIC PRNG & EASING LIBRARY
+         ========================================================================= */
+      const BPM = 152;
+      const BEAT_MS = 60000 / BPM;       // 394.736842 ms
+      const HALF_BEAT_MS = BEAT_MS / 2;  // 197.368421 ms
+      const DEFAULT_DURATION_MS = 20000;
+
+      const DISPLAY_FONT_STACK = 'Impact, Haettenschweiler, "Arial Narrow Bold", "Anton", "Bebas Neue", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+      const MONO_FONT_STACK = 'ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace';
+
+      const QCFG = {
+        high: { maxDpr: 1.5,  maxSlices: 14, propScale: 1.0,  allowSmear: true,  allowChroma: true },
+        mid:  { maxDpr: 1.25, maxSlices: 10, propScale: 0.72, allowSmear: true,  allowChroma: true },
+        low:  { maxDpr: 1.0,  maxSlices: 6,  propScale: 0.48, allowSmear: false, allowChroma: false }
+      };
+
+      const DEFAULTS = {
+        preset: 'balanced',
+        shake: false,
+        textMode: 'auto',
+        textLevel: 'auto',
+        strobeMode: 'auto',
+        safeFit: true,
+        cameraDynamics: 1.15,
+        beatImpulse: 1.20,
+        simBeat: true,
+        coverMode: 'auto',
+        seed: 4242,
+        shotOrder: 'random',
+        tokenize: 'word',
+        chroma: true,
+        grain: true,
+        scanlines: true,
+        quality: 'high'
+      };
+
+      const CFG = {
+        preset: DEFAULTS.preset,
+        shake: DEFAULTS.shake,
+        textMode: DEFAULTS.textMode,
+        textLevel: DEFAULTS.textLevel,
+        strobeMode: DEFAULTS.strobeMode,
+        safeFit: DEFAULTS.safeFit,
+        cameraDynamics: DEFAULTS.cameraDynamics,
+        beatImpulse: DEFAULTS.beatImpulse,
+        simBeat: DEFAULTS.simBeat,
+        coverMode: DEFAULTS.coverMode,
+        seed: DEFAULTS.seed,
+        shotOrder: DEFAULTS.shotOrder,
+        tokenize: DEFAULTS.tokenize,
+        chroma: DEFAULTS.chroma,
+        grain: DEFAULTS.grain,
+        scanlines: DEFAULTS.scanlines,
+        quality: DEFAULTS.quality
+      };
+
+      const PRESETS = {
+        raw: {
+          camScale: 1.0,
+          impScale: 1.0,
+          shakeScale: 1.0,
+          rollScale: 1.0,
+          textMode: 'token',
+          textLevel: 'free',
+          strobeMode: 'full',
+          smearMax: 0.45,
+          chromaMax: 14,
+          jawMinGap: 155,
+          propClearance: 0
+        },
+        balanced: {
+          camScale: 0.68,
+          impScale: 0.72,
+          shakeScale: 0.42,
+          rollScale: 0.36,
+          textMode: 'line_hi',
+          textLevel: 'soft',
+          strobeMode: 'soft',
+          smearMax: 0.22,
+          chromaMax: 7,
+          jawMinGap: 235,
+          propClearance: 0.6
+        },
+        calm: {
+          camScale: 0.42,
+          impScale: 0.45,
+          shakeScale: 0.14,
+          rollScale: 0.14,
+          textMode: 'line_hi',
+          textLevel: 'lock',
+          strobeMode: 'off',
+          smearMax: 0.10,
+          chromaMax: 3.5,
+          jawMinGap: 280,
+          propClearance: 1.0
+        }
+      };
+
+      function resolveProfile() {
+        const presetKey = PRESETS[CFG.preset] ? CFG.preset : DEFAULTS.preset;
+        const p = PRESETS[presetKey];
+        return {
+          preset: presetKey,
+          textMode: (CFG.textMode === 'line_hi' || CFG.textMode === 'token') ? CFG.textMode : p.textMode,
+          textLevel: (CFG.textLevel === 'lock' || CFG.textLevel === 'soft' || CFG.textLevel === 'free') ? CFG.textLevel : p.textLevel,
+          strobeMode: (CFG.strobeMode === 'full' || CFG.strobeMode === 'soft' || CFG.strobeMode === 'off') ? CFG.strobeMode : p.strobeMode,
+          safeFit: !!CFG.safeFit,
+          camScale: p.camScale,
+          impScale: p.impScale,
+          shakeScale: p.shakeScale,
+          rollScale: p.rollScale,
+          smearMax: p.smearMax,
+          chromaMax: p.chromaMax,
+          jawMinGap: p.jawMinGap,
+          propClearance: p.propClearance
+        };
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      function clamp01(t) {
+        return t < 0 ? 0 : (t > 1 ? 1 : t);
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function numOr(v, def) {
+        if (v === null || v === undefined || v === '') return def;
+        const n = +v;
+        return Number.isFinite(n) ? n : def;
+      }
+
+      function switchOn(v) {
+        return !(v === false || v === 'false' || v === 0 || v === '0' || v === null || v === undefined);
+      }
+
+      /** Whip-snap easing library */
+      function easeWhipOut(t) {
+        const u = clamp01(t);
+        return 1 - Math.pow(1 - u, 4);
+      }
+
+      function easeSnapBack(t, s = 1.6) {
+        const u = clamp01(t) - 1;
+        return 1 + (s + 1) * Math.pow(u, 3) + s * Math.pow(u, 2);
+      }
+
+      function easeImpactSpike(t) {
+        return Math.pow(clamp01(t), 0.22);
+      }
+
+      function easeInExpo(t) {
+        const u = clamp01(t);
+        return u === 0 ? 0 : Math.pow(2, 10 * (u - 1));
+      }
+
+      /** Deterministic 128-bit string hash (cyrb128) */
+      function cyrb128(str) {
+        let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+        for (let i = 0, k; i < str.length; i++) {
+          k = str.charCodeAt(i);
+          h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+          h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+          h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+          h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+        }
+        h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+        h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+        h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+        h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+        return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+      }
+
+      /** Fast deterministic 32-bit PRNG (mulberry32) */
+      function mulberry32(a) {
+        let t = a >>> 0;
+        return function () {
+          t = (t + 0x6D2B79F5) >>> 0;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      /* =========================================================================
+         SECTION 2: CJK / ENGLISH MIXED TOKENIZATION & DEMO FALLBACK LYRICS
+         ========================================================================= */
+      const PUNCT_RE = /[，。！？、；：,.!?;:…—\-()（）【】\[\]《》〈〉·•~～“”‘’/]+/;
+      const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]/;
+      const FULLWIDTH_RE = /[\u3000-\u303f\uff00-\uffef]/;
+
+      function isPunctChar(ch) {
+        return PUNCT_RE.test(ch);
+      }
+
+      /** Packs a contiguous CJK run into 2-3 char chunks without leaving 1-char orphans */
+      function packCjkRun(run) {
+        const out = [];
+        const n = run.length;
+        if (n <= 0) return out;
+        if (n <= 4) {
+          for (let i = 0; i < n; i += 2) out.push(run.slice(i, i + 2));
+          if (out.length > 1 && out[out.length - 1].length === 1) {
+            const tail = out.pop();
+            out[out.length - 1] += tail;
+          }
+        } else {
+          let i2 = 0;
+          while (i2 < n) {
+            const left = n - i2;
+            if (left <= 4) {
+              while (i2 < n) {
+                out.push(run.slice(i2, i2 + 2));
+                i2 += 2;
+              }
+              break;
+            }
+            out.push(run.slice(i2, i2 + 3));
+            i2 += 3;
+          }
+        }
+        return out;
+      }
+
+      /** Mixed CJK/English segmentation (word mode) */
+      function segmentText(text) {
+        const s = String(text == null ? '' : text).trim();
+        const segs = [];
+        if (!s) return segs;
+
+        let i = 0;
+        const len = s.length;
+        while (i < len) {
+          const ch = s.charAt(i);
+          if (/\s/.test(ch)) { i++; continue; }
+
+          if (isPunctChar(ch)) {
+            let pEnd = i + 1;
+            while (pEnd < len && isPunctChar(s.charAt(pEnd))) pEnd++;
+            if (segs.length) {
+              const last = segs[segs.length - 1];
+              last.text += s.slice(i, pEnd);
+              last.c1 = pEnd;
+            } else {
+              segs.push({ text: s.slice(i, pEnd), c0: i, c1: pEnd });
+            }
+            i = pEnd;
+            continue;
+          }
+
+          if (!CJK_RE.test(ch)) {
+            let wEnd = i + 1;
+            while (wEnd < len && !isPunctChar(s.charAt(wEnd)) && !/\s/.test(s.charAt(wEnd)) && !CJK_RE.test(s.charAt(wEnd))) {
+              wEnd++;
+            }
+            segs.push({ text: s.slice(i, wEnd), c0: i, c1: wEnd });
+            i = wEnd;
+            continue;
+          }
+
+          let rEnd = i + 1;
+          while (rEnd < len && CJK_RE.test(s.charAt(rEnd))) rEnd++;
+          const pieces = packCjkRun(s.slice(i, rEnd));
+          let off = i;
+          for (let p = 0; p < pieces.length; p++) {
+            const pw = pieces[p];
+            segs.push({ text: pw, c0: off, c1: off + pw.length });
+            off += pw.length;
+          }
+          i = rEnd;
+        }
+        return segs;
+      }
+
+      /** Character-by-character segmentation (merging punctuation into previous token) */
+      function segmentByChar(text) {
+        const s = String(text == null ? '' : text).trim();
+        const segs = [];
+        for (let i = 0; i < s.length; i++) {
+          const ch = s.charAt(i);
+          if (/\s/.test(ch)) continue;
+          if (isPunctChar(ch) && segs.length) {
+            const last = segs[segs.length - 1];
+            last.text += ch;
+            last.c1 = i + 1;
+          } else {
+            segs.push({ text: ch, c0: i, c1: i + 1 });
+          }
+        }
+        return segs;
+      }
+
+      /** Tokenizes a host raw line (t/dur/chars in SECONDS) into ms-timed tokens */
+      function tokenizeLine(rawLine, lineIdx) {
+        const text = String(rawLine.text == null ? '' : rawLine.text);
+        const t0Ms = numOr(rawLine.t, 0) * 1000;
+        const durMs = Math.max(200, numOr(rawLine.dur, 4) * 1000);
+        const t1Ms = t0Ms + durMs;
+        const chars = (Array.isArray(rawLine.chars) && rawLine.chars.length) ? rawLine.chars : null;
+
+        let segs;
+        const mode = CFG.tokenize;
+        if (mode === 'line') {
+          const trimmed = text.trim();
+          const idx0 = text.indexOf(trimmed);
+          segs = trimmed ? [{ text: trimmed, c0: idx0, c1: idx0 + trimmed.length }] : [];
+        } else if (mode === 'char') {
+          segs = segmentByChar(text);
+        } else {
+          segs = segmentText(text);
+        }
+        if (!segs.length) return [];
+
+        let charStart = null;
+        if (chars) {
+          let ci = 0, si = 0;
+          charStart = new Array(text.length).fill(-1);
+          while (ci < chars.length && si < text.length) {
+            const cText = String(chars[ci].c == null ? '' : chars[ci].c);
+            const cl = cText.length || 1;
+            for (let k = 0; k < cl && si < text.length; k++) {
+              charStart[si] = ci;
+              si++;
+            }
+            ci++;
+          }
+        }
+
+        const totalWeight = segs.reduce((acc, x) => acc + Math.max(1, x.text.length), 0);
+        let weightBefore = 0;
+
+        const tokens = segs.map((seg, idx) => {
+          let startMs = t0Ms;
+          let endMs = t1Ms;
+          if (chars && charStart) {
+            const a = charStart[seg.c0];
+            const b = charStart[Math.max(seg.c0, seg.c1 - 1)];
+            const first = (a >= 0) ? chars[a] : null;
+            const last = (b >= 0) ? chars[b] : null;
+            if (first) {
+              startMs = numOr(first.t, t0Ms / 1000) * 1000;
+            } else {
+              startMs = t0Ms + durMs * (seg.c0 / Math.max(1, text.length));
+            }
+            if (last) {
+              const ltMs = numOr(last.t, startMs / 1000) * 1000;
+              const lDurMs = numOr(last.d, 0) * 1000;
+              if (lDurMs > 0) {
+                endMs = Math.max(startMs + 80, ltMs + lDurMs);
+              } else if (b + 1 < chars.length && chars[b + 1]) {
+                const nextCharMs = numOr(chars[b + 1].t, (ltMs + 300) / 1000) * 1000;
+                endMs = Math.max(startMs + 80, nextCharMs);
+              } else {
+                endMs = Math.max(startMs + 80, ltMs + 300);
+              }
+            }
+            startMs = clamp(startMs, t0Ms, t1Ms);
+            endMs = clamp(endMs, startMs + 80, t1Ms);
+          } else {
+            const share = Math.max(1, seg.text.length) / Math.max(1, totalWeight);
+            startMs = t0Ms + durMs * (weightBefore / Math.max(1, totalWeight));
+            endMs = startMs + durMs * share;
+            weightBefore += Math.max(1, seg.text.length);
+            startMs = clamp(startMs, t0Ms, t1Ms);
+            endMs = clamp(endMs, startMs + 80, t1Ms);
+          }
+
+          return {
+            text: seg.text,
+            startMs,
+            endMs
+          };
+        });
+
+        // Short subTag only (never cram long lyric sentences into subStamp box)
+        const rawSub = String(rawLine.subTag || rawLine.sub || '').trim();
+        const sub = rawSub ? rawSub.slice(0, 16) : `L${String(lineIdx + 1).padStart(2, '0')}`;
+
+        return {
+          startMs: t0Ms,
+          endMs: t1Ms,
+          text,
+          sub,
+          tokens
+        };
+      }
+
+      function buildLinesFromRaw(rawList) {
+        const out = [];
+        for (let i = 0; i < rawList.length; i++) {
+          const raw = rawList[i] || {};
+          const compiled = tokenizeLine(raw, i);
+          if (compiled && !Array.isArray(compiled) && compiled.tokens.length) {
+            out.push(compiled);
+          }
+        }
+        return out;
+      }
+
+      function buildDefaultDemoLines() {
+        const rawSpecs = [
+          {
+            startMs: 0, endMs: 2850,
+            text: 'ZERO HOUR / BREAK THE CLOCK',
+            sub: '零时碎穹',
+            words: [
+              ['ZERO', 0, 560],
+              ['HOUR', 560, 1140],
+              ['BREAK', 1140, 1740],
+              ['THE', 1740, 2140],
+              ['CLOCK', 2140, 2850]
+            ]
+          },
+          {
+            startMs: 2850, endMs: 5700,
+            text: 'STEEL FALLS / CUT THE CHAIN',
+            sub: '断链重击',
+            words: [
+              ['STEEL', 2850, 3440],
+              ['FALLS', 3440, 4020],
+              ['CUT', 4020, 4600],
+              ['THE', 4600, 5020],
+              ['CHAIN', 5020, 5700]
+            ]
+          },
+          {
+            startMs: 5700, endMs: 8550,
+            text: 'SPIN FAST / CRUSH THE FRAME',
+            sub: '齿轮超频',
+            words: [
+              ['SPIN', 5700, 6280],
+              ['FAST', 6280, 6860],
+              ['CRUSH', 6860, 7450],
+              ['THE', 7450, 7880],
+              ['FRAME', 7880, 8550]
+            ]
+          },
+          {
+            startMs: 8550, endMs: 11400,
+            text: 'NO STOP / SLICE THE GRID',
+            sub: '斩断时空',
+            words: [
+              ['NO', 8550, 9120],
+              ['STOP', 9120, 9710],
+              ['SLICE', 9710, 10300],
+              ['THE', 10300, 10720],
+              ['GRID', 10720, 11400]
+            ]
+          },
+          {
+            startMs: 11400, endMs: 14250,
+            text: 'FULL DRIFT / BURN THE TRACK',
+            sub: '铁穹狂飙',
+            words: [
+              ['FULL', 11400, 11980],
+              ['DRIFT', 11980, 12560],
+              ['BURN', 12560, 13160],
+              ['THE', 13160, 13580],
+              ['TRACK', 13580, 14250]
+            ]
+          },
+          {
+            startMs: 14250, endMs: 17100,
+            text: 'SHATTER GLASS / BEND THE AXIS',
+            sub: '破界失重',
+            words: [
+              ['SHATTER', 14250, 14860],
+              ['GLASS', 14860, 15450],
+              ['BEND', 15450, 16020],
+              ['THE', 16020, 16440],
+              ['AXIS', 16440, 17100]
+            ]
+          },
+          {
+            startMs: 17100, endMs: 20000,
+            text: 'DEADLINE / OVERDRIVE ZERO',
+            sub: '零点终焉',
+            words: [
+              ['DEADLINE', 17100, 17860],
+              ['OVER', 17860, 18520],
+              ['DRIVE', 18520, 19220],
+              ['ZERO', 19220, 20000]
+            ]
+          }
+        ];
+
+        return rawSpecs.map((spec) => ({
+          startMs: spec.startMs,
+          endMs: spec.endMs,
+          text: spec.text,
+          sub: spec.sub,
+          tokens: spec.words.map(([text, startMs, endMs]) => ({ text, startMs, endMs }))
+        }));
+      }
+
+      /** Visual width weighting: CJK ~ 1.85x, ASCII ~ 1.0x */
+      function weightedTextUnits(str) {
+        const s = String(str || '');
+        let units = 0;
+        for (let i = 0; i < s.length; i++) {
+          const ch = s.charAt(i);
+          if (CJK_RE.test(ch) || FULLWIDTH_RE.test(ch)) {
+            units += 1.85;
+          } else if (/\s/.test(ch)) {
+            units += 0.45;
+          } else {
+            units += 1.0;
+          }
+        }
+        return Math.max(1, units);
+      }
+
+      function heroBaseSize(text, normalSize, wideSize) {
+        return weightedTextUnits(text) > 7 ? wideSize : normalSize;
+      }
+
+      /* =========================================================================
+         SECTION 3: EDITORIAL 3-TONE HIGH-CONTRAST PALETTE & PROCEDURAL COVER
+         ========================================================================= */
+      function rgbToHsl(r, g, b) {
+        const rn = r / 255, gn = g / 255, bn = b / 255;
+        const max = Math.max(rn, gn, bn);
+        const min = Math.min(rn, gn, bn);
+        const l = (max + min) / 2;
+        let h = 0, s = 0;
+        if (max !== min) {
+          const d = max - min;
+          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          switch (max) {
+            case rn: h = ((gn - bn) / d + (gn < bn ? 6 : 0)); break;
+            case gn: h = ((bn - rn) / d + 2); break;
+            default: h = ((rn - gn) / d + 4); break;
+          }
+          h *= 60;
+        }
+        return { h: Math.round(h) % 360, s: Math.round(s * 100), l: Math.round(l * 100) };
+      }
+
+      function hslToHex(h, s, l) {
+        const sn = s / 100, ln = l / 100;
+        const c = (1 - Math.abs(2 * ln - 1)) * sn;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = ln - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+      }
+
+      function normalizeAccentRgb(accent) {
+        if (Array.isArray(accent) && accent.length >= 3) {
+          const r = clamp(Math.round(numOr(accent[0], 255)), 0, 255);
+          const g = clamp(Math.round(numOr(accent[1], 42)), 0, 255);
+          const b = clamp(Math.round(numOr(accent[2], 75)), 0, 255);
+          if (r + g + b < 30) return [255, 42, 75];
+          return [r, g, b];
+        }
+        if (typeof accent === 'string') {
+          const m = accent.trim().match(/^#?([0-9a-f]{6})$/i);
+          if (m) {
+            const n = parseInt(m[1], 16);
+            return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+          }
+        }
+        return [255, 42, 75];
+      }
+
+      /**
+       * Enforces strict editorial 3-tone high-contrast Aggro AE palette
+       * from any raw RGB accent color.
+       */
+      function clampAggroPalette(rawAccentRgb) {
+        const r = clamp(rawAccentRgb[0] ?? 255, 0, 255);
+        const g = clamp(rawAccentRgb[1] ?? 42, 0, 255);
+        const b = clamp(rawAccentRgb[2] ?? 75, 0, 255);
+        const { h, s, l } = rgbToHsl(r, g, b);
+
+        const heroS = clamp(s < 25 ? 88 : s, 78, 96);
+        const heroL = clamp(l, 40, 54);
+        const darkS = Math.min(90, heroS);
+
+        const bg = `hsl(${h}, 24%, 4%)`;
+        const primary = `hsl(${h}, 10%, 95%)`;
+        const accent = `hsl(${h}, ${heroS}%, ${heroL}%)`;
+        const accentDark = `hsl(${h}, ${darkS}%, 18%)`;
+        const muted = `hsl(${h}, 16%, 48%)`;
+
+        return {
+          h,
+          bg,
+          primary,
+          accent,
+          accentDark,
+          muted,
+          bgHex: hslToHex(h, 24, 4),
+          primaryHex: hslToHex(h, 10, 95),
+          accentHex: hslToHex(h, heroS, heroL),
+          accentDarkHex: hslToHex(h, darkS, 18),
+          mutedHex: hslToHex(h, 16, 48),
+          compHex: hslToHex((h + 180) % 360, 92, 54)
+        };
+      }
+
+      /** Generates a 256x256 brutalist geometric album cover seeded by seedStr */
+      function generateProceduralCover(seedStr, targetCanvas) {
+        const seedHash = cyrb128(seedStr || 'CG-4242');
+        const rng = mulberry32(seedHash[0]);
+        const ctx = targetCanvas.getContext('2d');
+        const W = targetCanvas.width;
+        const H = targetCanvas.height;
+
+        const baseHue = Math.floor(rng() * 360);
+        const accentHex = hslToHex(baseHue, 92, 50);
+        const darkBg = hslToHex(baseHue, 24, 5);
+        const paper = hslToHex(baseHue, 10, 94);
+        const darkAccent = hslToHex(baseHue, 80, 18);
+
+        ctx.fillStyle = darkBg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Diagonal hazard slashes
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.rotate((rng() > 0.5 ? 1 : -1) * (Math.PI / 4 + (rng() - 0.5) * 0.2));
+        ctx.fillStyle = darkAccent;
+        for (let x = -W; x < W; x += 26) {
+          ctx.fillRect(x, -H, 10, H * 2);
+        }
+        ctx.restore();
+
+        // High-saturation geometric guillotine wedge
+        ctx.save();
+        ctx.beginPath();
+        const flip = rng() > 0.5;
+        if (flip) {
+          ctx.moveTo(0, 0);
+          ctx.lineTo(W * (0.55 + rng() * 0.35), 0);
+          ctx.lineTo(W * (0.2 + rng() * 0.3), H);
+          ctx.lineTo(0, H);
+        } else {
+          ctx.moveTo(W * (0.25 + rng() * 0.25), 0);
+          ctx.lineTo(W, 0);
+          ctx.lineTo(W, H * (0.65 + rng() * 0.3));
+          ctx.lineTo(W * 0.12, H * 0.85);
+        }
+        ctx.closePath();
+        ctx.fillStyle = accentHex;
+        ctx.fill();
+        ctx.restore();
+
+        // Concentric clockwork gear rings
+        const cx = W * (0.45 + (rng() - 0.5) * 0.2);
+        const cy = H * (0.5 + (rng() - 0.5) * 0.2);
+        const teeth = 12 + Math.floor(rng() * 8) * 2;
+        const rOuter = 94;
+        const rInner = 76;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rng() * Math.PI);
+        ctx.beginPath();
+        for (let i = 0; i < teeth; i++) {
+          const a0 = (i / teeth) * Math.PI * 2;
+          const a1 = ((i + 0.35) / teeth) * Math.PI * 2;
+          const a2 = ((i + 0.5) / teeth) * Math.PI * 2;
+          const a3 = ((i + 0.85) / teeth) * Math.PI * 2;
+          if (i === 0) ctx.moveTo(Math.cos(a0) * rInner, Math.sin(a0) * rInner);
+          else ctx.lineTo(Math.cos(a0) * rInner, Math.sin(a0) * rInner);
+          ctx.lineTo(Math.cos(a1) * rOuter, Math.sin(a1) * rOuter);
+          ctx.lineTo(Math.cos(a2) * rOuter, Math.sin(a2) * rOuter);
+          ctx.lineTo(Math.cos(a3) * rInner, Math.sin(a3) * rInner);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = paper;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 52, 0, Math.PI * 2);
+        ctx.fillStyle = darkBg;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = accentHex;
+        ctx.stroke();
+        ctx.restore();
+
+        // Bold brutalist "00" / "CG" graphic mark
+        const glyph = rng() > 0.45 ? '00' : 'CG';
+        ctx.save();
+        ctx.font = `900 108px ${DISPLAY_FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = darkBg;
+        ctx.strokeText(glyph, W * 0.52, H * 0.54);
+        ctx.fillStyle = paper;
+        ctx.fillText(glyph, W * 0.52, H * 0.54);
+        ctx.restore();
+
+        // Editorial corner bars & technical stamp
+        ctx.fillStyle = paper;
+        ctx.fillRect(10, 10, 44, 5);
+        ctx.fillRect(10, 10, 5, 22);
+        ctx.fillRect(W - 54, H - 15, 44, 5);
+        ctx.font = `700 11px ${MONO_FONT_STACK}`;
+        ctx.fillStyle = paper;
+        ctx.fillText('152BPM // CUT', 14, H - 14);
+      }
+
+      /** Extracts dominant vivid RGB color from a canvas or image element */
+      function extractDominantVividRgb(sourceCanvasOrImg) {
+        const sample = document.createElement('canvas');
+        sample.width = 48;
+        sample.height = 48;
+        const sctx = sample.getContext('2d', { willReadFrequently: true });
+        sctx.drawImage(sourceCanvasOrImg, 0, 0, 48, 48);
+        const data = sctx.getImageData(0, 0, 48, 48).data;
+
+        const bins = Array.from({ length: 24 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+        let fallbackR = 255, fallbackG = 42, fallbackB = 75, maxSat = -1;
+
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 128) continue;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const chroma = max - min;
+          if (chroma > maxSat) {
+            maxSat = chroma;
+            fallbackR = r; fallbackG = g; fallbackB = b;
+          }
+          if (chroma < 28 || max < 36 || min > 235) continue;
+          const { h, s, l } = rgbToHsl(r, g, b);
+          const lumFactor = 1 - Math.abs(l - 50) / 55;
+          const weight = (s / 100) * (s / 100) * Math.max(0.15, lumFactor) * (chroma / 255);
+          const binIdx = Math.floor((h / 360) * 24) % 24;
+          bins[binIdx].w += weight;
+          bins[binIdx].r += r * weight;
+          bins[binIdx].g += g * weight;
+          bins[binIdx].b += b * weight;
+        }
+
+        let best = null;
+        for (const bin of bins) {
+          if (!best || bin.w > best.w) best = bin;
+        }
+        if (best && best.w > 0.01) {
+          return [
+            Math.round(best.r / best.w),
+            Math.round(best.g / best.w),
+            Math.round(best.b / best.w)
+          ];
+        }
+        return [fallbackR, fallbackG, fallbackB];
+      }
+
+      /* =========================================================================
+         SECTION 4: TRUE 3D MULTI-NULL CAMERA PROJECTION & RENDER QUEUE
+         ========================================================================= */
+      function project3D(wx, wy, wz, cam, cx, cy) {
+        const dx = wx - cam.x;
+        const dy = wy - cam.y;
+        const dz = wz - cam.z;
+
+        const cosY = cam._cosY;
+        const sinY = cam._sinY;
+        const x1 = dx * cosY - dz * sinY;
+        const z1 = dx * sinY + dz * cosY;
+
+        const cosP = cam._cosP;
+        const sinP = cam._sinP;
+        const y1 = dy * cosP - z1 * sinP;
+        const z2 = dy * sinP + z1 * cosP;
+
+        if (z2 < 18) return null;
+
+        const cosR = cam._cosR;
+        const sinR = cam._sinR;
+        const rx = x1 * cosR - y1 * sinR;
+        const ry = x1 * sinR + y1 * cosR;
+
+        const scale = cam.fov / z2;
+        return {
+          sx: cx + rx * scale,
+          sy: cy + ry * scale,
+          scale,
+          cz: z2
+        };
+      }
+
+      function prepareCameraTrig(cam) {
+        cam._cosY = Math.cos(cam.yaw);
+        cam._sinY = Math.sin(cam.yaw);
+        cam._cosP = Math.cos(cam.pitch);
+        cam._sinP = Math.sin(cam.pitch);
+        cam._cosR = Math.cos(cam.roll);
+        cam._sinR = Math.sin(cam.roll);
+        return cam;
+      }
+
+      function rotateLocal3D(lx, ly, lz, rx, ry, rz) {
+        let x = lx, y = ly, z = lz;
+        if (rz) {
+          const c = Math.cos(rz), s = Math.sin(rz);
+          const nx = x * c - y * s;
+          const ny = x * s + y * c;
+          x = nx; y = ny;
+        }
+        if (rx) {
+          const c = Math.cos(rx), s = Math.sin(rx);
+          const ny = y * c - z * s;
+          const nz = y * s + z * c;
+          y = ny; z = nz;
+        }
+        if (ry) {
+          const c = Math.cos(ry), s = Math.sin(ry);
+          const nx = x * c + z * s;
+          const nz = -x * s + z * c;
+          x = nx; z = nz;
+        }
+        return [x, y, z];
+      }
+
+      function queuePoly3D(queue, worldPts, style, cam, cx, cy) {
+        const projected = [];
+        let czSum = 0;
+        let minSx = Infinity, maxSx = -Infinity, minSy = Infinity, maxSy = -Infinity;
+
+        for (let i = 0; i < worldPts.length; i++) {
+          const p = worldPts[i];
+          const pr = project3D(p[0], p[1], p[2], cam, cx, cy);
+          if (!pr) return;
+          projected.push(pr);
+          czSum += pr.cz;
+          if (pr.sx < minSx) minSx = pr.sx;
+          if (pr.sx > maxSx) maxSx = pr.sx;
+          if (pr.sy < minSy) minSy = pr.sy;
+          if (pr.sy > maxSy) maxSy = pr.sy;
+        }
+
+        const pad = 260;
+        if (maxSx < -pad || minSx > cx * 2 + pad || maxSy < -pad || minSy > cy * 2 + pad) return;
+
+        const cz = (czSum / projected.length) + (style.czBias || 0);
+        queue.push({
+          cz,
+          draw(ctx, patterns) {
+            ctx.save();
+            if (style.alpha !== undefined && style.alpha < 1) ctx.globalAlpha = style.alpha;
+            ctx.beginPath();
+            ctx.moveTo(projected[0].sx, projected[0].sy);
+            for (let i = 1; i < projected.length; i++) {
+              ctx.lineTo(projected[i].sx, projected[i].sy);
+            }
+            ctx.closePath();
+
+            if (style.fill) {
+              ctx.fillStyle = style.fill;
+              ctx.fill();
+            }
+            if (style.halftone && patterns.halftone) {
+              ctx.save();
+              ctx.globalAlpha = (style.alpha !== undefined ? style.alpha : 1) * (style.halftoneAlpha || 0.45);
+              ctx.fillStyle = patterns.halftone;
+              ctx.fill();
+              ctx.restore();
+            }
+            if (style.hazard && patterns.hazard) {
+              ctx.save();
+              ctx.globalAlpha = (style.alpha !== undefined ? style.alpha : 1) * (style.hazardAlpha || 0.85);
+              ctx.fillStyle = patterns.hazard;
+              ctx.fill();
+              ctx.restore();
+            }
+            if (style.stroke) {
+              ctx.strokeStyle = style.stroke;
+              ctx.lineWidth = Math.max(0.8, (style.lineWidth || 1.6) * clamp(projected[0].scale * 0.42, 0.5, 3.2));
+              ctx.lineJoin = 'miter';
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        });
+      }
+
+      function queueLine3D(queue, p1, p2, style, cam, cx, cy) {
+        const a = project3D(p1[0], p1[1], p1[2], cam, cx, cy);
+        const b = project3D(p2[0], p2[1], p2[2], cam, cx, cy);
+        if (!a || !b) return;
+        const cz = (a.cz + b.cz) * 0.5 + (style.czBias || 0);
+        const avgScale = (a.scale + b.scale) * 0.5;
+        queue.push({
+          cz,
+          draw(ctx) {
+            ctx.save();
+            if (style.alpha !== undefined) ctx.globalAlpha = style.alpha;
+            ctx.strokeStyle = style.stroke || '#fff';
+            ctx.lineWidth = Math.max(1, (style.lineWidth || 2) * clamp(avgScale * 0.45, 0.45, 5));
+            if (style.dash) ctx.setLineDash(style.dash);
+            ctx.beginPath();
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+            ctx.stroke();
+            ctx.restore();
+          }
+        });
+      }
+
+      function queueBox3D(queue, center, size, rot, styles, cam, cx, cy) {
+        const hx = size[0] * 0.5, hy = size[1] * 0.5, hz = size[2] * 0.5;
+        const rx = rot ? rot[0] : 0;
+        const ry = rot ? rot[1] : 0;
+        const rz = rot ? rot[2] : 0;
+        const localVerts = [
+          [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+          [-hx, -hy,  hz], [hx, -hy,  hz], [hx, hy,  hz], [-hx, hy,  hz]
+        ];
+        const wv = localVerts.map(([lx, ly, lz]) => {
+          const [tx, ty, tz] = rotateLocal3D(lx, ly, lz, rx, ry, rz);
+          return [center[0] + tx, center[1] + ty, center[2] + tz];
+        });
+
+        const faces = [
+          { idx: [0, 1, 2, 3], st: styles.front || styles.all },
+          { idx: [5, 4, 7, 6], st: styles.back || styles.side || styles.all },
+          { idx: [4, 0, 3, 7], st: styles.side || styles.all },
+          { idx: [1, 5, 6, 2], st: styles.side || styles.all },
+          { idx: [4, 5, 1, 0], st: styles.top || styles.side || styles.all },
+          { idx: [3, 2, 6, 7], st: styles.bottom || styles.top || styles.side || styles.all }
+        ];
+
+        for (let f = 0; f < faces.length; f++) {
+          const face = faces[f];
+          if (!face.st) continue;
+          const pts = face.idx.map((i) => wv[i]);
+          queuePoly3D(queue, pts, face.st, cam, cx, cy);
+        }
+      }
+
+      function queueRing3D(queue, center, radius, segments, rot, style, cam, cx, cy) {
+        const rx = rot[0] || 0, ry = rot[1] || 0, rz = rot[2] || 0;
+        for (let i = 0; i < segments; i++) {
+          const a0 = (i / segments) * Math.PI * 2;
+          const a1 = ((i + 1) / segments) * Math.PI * 2;
+          const [x0, y0, z0] = rotateLocal3D(Math.cos(a0) * radius, Math.sin(a0) * radius, 0, rx, ry, rz);
+          const [x1, y1, z1] = rotateLocal3D(Math.cos(a1) * radius, Math.sin(a1) * radius, 0, rx, ry, rz);
+          queueLine3D(
+            queue,
+            [center[0] + x0, center[1] + y0, center[2] + z0],
+            [center[0] + x1, center[1] + y1, center[2] + z1],
+            style,
+            cam, cx, cy
+          );
+        }
+      }
+
+      function resolveTextRoll(camRoll, localRoll, prof) {
+        const level = (prof && prof.textLevel) || 'free';
+        if (level === 'lock') return 0;
+        if (level === 'soft') {
+          return clamp(camRoll, -0.22, 0.22) * 0.45 + clamp(localRoll, -0.14, 0.14);
+        }
+        return camRoll + localRoll;
+      }
+
+      function computeSafeTextFit(frontPr, estWidthPx, estHeightPx, subStampExtra, drawRoll, w, h, safeFit, isSecondary, maxWidthRatio, maxHeightRatio) {
+        if (!safeFit) {
+          const maxWidthPx = w * maxWidthRatio;
+          const maxHeightPx = h * maxHeightRatio;
+          return {
+            shiftX: 0,
+            shiftY: 0,
+            fitFactor: Math.min(1, maxWidthPx / Math.max(1, estWidthPx), maxHeightPx / Math.max(1, estHeightPx))
+          };
+        }
+
+        const absCos = Math.abs(Math.cos(drawRoll));
+        const absSin = Math.abs(Math.sin(drawRoll));
+        const halfW = estWidthPx * 0.5;
+        const halfH = estHeightPx * 0.5 + subStampExtra;
+        const rotHalfW = halfW * absCos + halfH * absSin;
+        const rotHalfH = halfW * absSin + halfH * absCos;
+
+        if (isSecondary) {
+          const maxHalfW = w * maxWidthRatio * 0.5;
+          const maxHalfH = h * maxHeightRatio * 0.5;
+          return {
+            shiftX: 0,
+            shiftY: 0,
+            fitFactor: Math.min(1, maxHalfW / Math.max(1, rotHalfW), maxHalfH / Math.max(1, rotHalfH))
+          };
+        }
+
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const marginX = w * 0.06;
+        const marginTop = h * 0.08;
+        const marginBot = h * 0.14;
+        const minHalfW = w * 0.22;
+        const minHalfH = h * 0.18;
+        const safeMinX = Math.min(cx, marginX + minHalfW);
+        const safeMaxX = Math.max(cx, w - marginX - minHalfW);
+        const safeMinY = Math.min(cy, marginTop + minHalfH);
+        const safeMaxY = Math.max(cy, h - marginBot - minHalfH);
+
+        const anchorSx = clamp(frontPr.sx, safeMinX, safeMaxX);
+        const anchorSy = clamp(frontPr.sy, safeMinY, safeMaxY);
+        const availHalfW = Math.max(1, Math.min(anchorSx - marginX, w - marginX - anchorSx));
+        const availHalfH = Math.max(1, Math.min(anchorSy - marginTop, h - marginBot - anchorSy));
+
+        return {
+          shiftX: anchorSx - frontPr.sx,
+          shiftY: anchorSy - frontPr.sy,
+          fitFactor: Math.min(1, availHalfW / Math.max(1, rotHalfW), availHalfH / Math.max(1, rotHalfH))
+        };
+      }
+
+      function drawSubStampBadge(ctx, subStamp, pxSize, tagY, scaleX, w, safeFit, palette) {
+        if (!subStamp) return;
+        const microSize = clamp(pxSize * 0.095, 9, 20);
+        ctx.font = `800 ${microSize}px ${MONO_FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tagText = `[ ${subStamp} ]`;
+        const tagW = ctx.measureText(tagText).width + 14;
+        const maxTagW = safeFit ? Math.max(80, (w * 0.88) / Math.max(0.35, Math.abs(scaleX))) : Infinity;
+        const badgeScale = tagW > maxTagW ? (maxTagW / tagW) : 1;
+
+        ctx.save();
+        ctx.translate(0, tagY);
+        if (badgeScale < 1) ctx.scale(badgeScale, badgeScale);
+        ctx.fillStyle = palette.bg;
+        ctx.fillRect(-tagW * 0.5, -microSize * 0.72, tagW, microSize * 1.44);
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-tagW * 0.5, -microSize * 0.72, tagW, microSize * 1.44);
+        ctx.fillStyle = palette.primary;
+        ctx.fillText(tagText, 0, 0);
+        ctx.restore();
+      }
+
+      const TEXT_SLICE_CACHE_MAX = 32;
+      const textSliceCache = new Map();
+
+      function getTextSliceLayer(entry, layerKey, patterns) {
+        if (entry.layers[layerKey]) return entry.layers[layerKey];
+        const c = document.createElement('canvas');
+        c.width = entry.w;
+        c.height = entry.h;
+        const lCtx = c.getContext('2d');
+        lCtx.save();
+        lCtx.translate(entry.anchorX, entry.anchorY);
+        lCtx.font = `900 ${entry.cachePx}px ${DISPLAY_FONT_STACK}`;
+        lCtx.textAlign = entry.align;
+        lCtx.textBaseline = 'middle';
+        lCtx.lineJoin = 'miter';
+        lCtx.miterLimit = 2.5;
+
+        if (layerKey === 'front') {
+          lCtx.lineWidth = Math.max(2, entry.cachePx * 0.042);
+          lCtx.strokeStyle = entry.strokeColor;
+          lCtx.strokeText(entry.text, 0, 0);
+          lCtx.fillStyle = entry.frontFill;
+          lCtx.fillText(entry.text, 0, 0);
+
+          if (entry.frontHalftone && patterns && patterns.halftone) {
+            lCtx.save();
+            lCtx.globalAlpha = 0.25;
+            lCtx.fillStyle = patterns.halftone;
+            lCtx.fillText(entry.text, 0, 0);
+            lCtx.restore();
+          }
+
+          if (entry.slashAccent) {
+            const tw = entry.textW100 * (entry.cachePx / 100);
+            lCtx.strokeStyle = entry.accentColor;
+            lCtx.lineWidth = Math.max(3, entry.cachePx * 0.045);
+            lCtx.beginPath();
+            lCtx.moveTo(-tw * 0.56, entry.cachePx * 0.28);
+            lCtx.lineTo(tw * 0.56, -entry.cachePx * 0.28);
+            lCtx.stroke();
+          }
+        } else {
+          let fill = entry.bgColor;
+          let stroke = entry.bgColor;
+          if (layerKey === 'sideAccent') {
+            fill = entry.sideAccent;
+          } else if (layerKey === 'sideDark') {
+            fill = entry.sideDark;
+          } else if (layerKey === 'sideBg') {
+            fill = entry.bgColor;
+          } else if (layerKey === 'backRim') {
+            fill = entry.bgColor;
+            stroke = entry.accentColor;
+          }
+          lCtx.lineWidth = Math.max(1.5, entry.cachePx * 0.03);
+          lCtx.strokeStyle = stroke;
+          lCtx.strokeText(entry.text, 0, 0);
+          lCtx.fillStyle = fill;
+          lCtx.fillText(entry.text, 0, 0);
+        }
+
+        lCtx.restore();
+        entry.layers[layerKey] = c;
+        return c;
+      }
+
+      /**
+       * 10-to-14-Slice 3D Extruded Typography pushed individually into the unified renderQueue.
+       * Uses offscreen slice bitmap caching to eliminate per-frame CJK vector rasterization.
+       */
+      function queueExtrudedText3D(queue, text, pos, opts, cam, cx, cy, palette, prof) {
+        if (!text) return;
+        const activeProf = prof || opts.prof || resolveProfile();
+        const qCfg = QCFG[CFG.quality] || QCFG.high;
+        const minSlices = CFG.quality === 'low' ? 6 : 10;
+        const rawSlices = clamp(Math.round(opts.slices || 12), minSlices, 14);
+        const slices = Math.min(qCfg.maxSlices, rawSlices);
+        const depth = opts.depth || 95;
+        let baseSize = opts.size || 240;
+        const localRoll = opts.roll || 0;
+        const drawRoll = resolveTextRoll(cam.roll, localRoll, activeProf);
+        const skewX = opts.skewX || 0;
+        const scaleX = opts.scaleX !== undefined ? opts.scaleX : 0.88;
+        const scaleY = opts.scaleY !== undefined ? opts.scaleY : 1.08;
+        const dir = opts.extrudeDir || [0, 0, 1];
+        const frontFill = opts.frontFill || palette.primary;
+        const sideAccent = opts.sideAccent || palette.accent;
+        const sideDark = opts.sideDark || palette.accentDark;
+        const strokeColor = opts.strokeColor || palette.bg;
+        const alpha = opts.alpha !== undefined ? opts.alpha : 1;
+        const subStamp = opts.subStamp || '';
+        const slashAccent = Boolean(opts.slashAccent);
+        const frontHalftone = Boolean(opts.frontHalftone);
+        const align = opts.align || 'center';
+
+        // Pre-project slices to determine true screen scale & anchor offset
+        const sliceProjs = new Array(slices);
+        let frontPr = null;
+        for (let i = 0; i < slices; i++) {
+          const frac = slices > 1 ? (i / (slices - 1)) : 0;
+          const dist = frac * depth;
+          const wx = pos[0] + dir[0] * dist;
+          const wy = pos[1] + dir[1] * dist;
+          const wz = pos[2] + dir[2] * dist;
+          const pr = project3D(wx, wy, wz, cam, cx, cy);
+          sliceProjs[i] = pr;
+          if (pr && !frontPr) frontPr = pr;
+        }
+        if (!frontPr) return;
+        const refScale = frontPr.scale;
+
+        const textCacheKey = `${text}|${frontFill}|${sideAccent}|${sideDark}|${strokeColor}|${palette.bg}|${palette.accent}|${frontHalftone ? 1 : 0}|${slashAccent ? 1 : 0}|${align}`;
+        let cachedEntry = textSliceCache.get(textCacheKey);
+        if (cachedEntry) {
+          textSliceCache.delete(textCacheKey);
+          textSliceCache.set(textCacheKey, cachedEntry);
+        } else {
+          sceneCtx.save();
+          sceneCtx.font = `900 100px ${DISPLAY_FONT_STACK}`;
+          const rawWidth100 = sceneCtx.measureText(text).width;
+          sceneCtx.restore();
+          const widthPerPx = Math.max(0.4, rawWidth100 / 100);
+          const contentWPerPx = (align === 'center')
+            ? widthPerPx * 1.14
+            : widthPerPx * (slashAccent ? 1.56 : 1.04);
+          let cachePx = 160;
+          if ((contentWPerPx + 0.5) * cachePx > 1600) {
+            cachePx = Math.max(24, Math.floor(1600 / (contentWPerPx + 0.5)));
+          }
+          const pad = Math.ceil(cachePx * 0.25);
+          const textW = rawWidth100 * (cachePx / 100);
+          let canvasW;
+          let anchorX;
+          if (align === 'left') {
+            const leftExt = slashAccent ? textW * 0.56 : 0;
+            canvasW = Math.min(1600, Math.max(32, Math.ceil(leftExt + textW + pad * 2)));
+            anchorX = Math.ceil(leftExt + pad);
+          } else if (align === 'right') {
+            const rightExt = slashAccent ? textW * 0.56 : 0;
+            canvasW = Math.min(1600, Math.max(32, Math.ceil(textW + rightExt + pad * 2)));
+            anchorX = Math.ceil(textW + pad);
+          } else {
+            const halfExt = textW * 0.56;
+            canvasW = Math.min(1600, Math.max(32, Math.ceil(halfExt * 2 + pad * 2)));
+            anchorX = canvasW * 0.5;
+          }
+          const canvasH = Math.max(32, Math.ceil(cachePx * 1.2 + pad * 2));
+          cachedEntry = {
+            text,
+            textW100: rawWidth100,
+            widthPerPx,
+            cachePx,
+            w: canvasW,
+            h: canvasH,
+            anchorX,
+            anchorY: canvasH * 0.5,
+            align,
+            frontFill,
+            sideAccent,
+            sideDark,
+            strokeColor,
+            bgColor: palette.bg,
+            accentColor: palette.accent,
+            frontHalftone,
+            slashAccent,
+            layers: Object.create(null)
+          };
+          if (textSliceCache.size >= TEXT_SLICE_CACHE_MAX) {
+            textSliceCache.delete(textSliceCache.keys().next().value);
+          }
+          textSliceCache.set(textCacheKey, cachedEntry);
+        }
+
+        const widthPerPx = cachedEntry.widthPerPx;
+        const rawPx = baseSize * refScale;
+        const estHeightPx = rawPx * Math.abs(scaleY);
+        const estWidthPx = rawPx * widthPerPx * Math.abs(scaleX) + estHeightPx * Math.abs(skewX) * 0.45;
+        const isSecondary = opts.isSecondary !== undefined
+          ? Boolean(opts.isSecondary)
+          : ((opts.size !== undefined && opts.size <= 150) || alpha < 0.9);
+        const maxWidthRatio = opts.maxWidthRatio !== undefined ? opts.maxWidthRatio : (isSecondary ? 0.56 : 0.84);
+        const maxHeightRatio = opts.maxHeightRatio !== undefined ? opts.maxHeightRatio : (isSecondary ? 0.34 : 0.54);
+        const subStampExtra = subStamp ? clamp(rawPx * 0.095, 9, 20) * 1.6 : 0;
+        const w = cx * 2;
+        const h = cy * 2;
+        const fit = computeSafeTextFit(
+          frontPr, estWidthPx, estHeightPx, subStampExtra, drawRoll,
+          w, h, activeProf.safeFit, isSecondary, maxWidthRatio, maxHeightRatio
+        );
+        baseSize *= fit.fitFactor;
+        const shiftX = fit.shiftX;
+        const shiftY = fit.shiftY;
+
+        for (let i = 0; i < slices; i++) {
+          const pr = sliceProjs[i];
+          if (!pr) continue;
+
+          const frac = slices > 1 ? (i / (slices - 1)) : 0;
+          const pxSize = baseSize * pr.scale;
+          if (pxSize < 6 || pxSize > 2600) continue;
+
+          const isFront = (i === 0);
+          let layerKey;
+          if (isFront) {
+            layerKey = 'front';
+          } else if (i === slices - 1) {
+            layerKey = 'backRim';
+          } else if (i === 1) {
+            layerKey = 'sideAccent';
+          } else if (frac < 0.52) {
+            layerKey = (i % 2 === 0) ? 'sideAccent' : 'sideDark';
+          } else if (frac < 0.84) {
+            layerKey = 'sideDark';
+          } else {
+            layerKey = 'sideBg';
+          }
+
+          queue.push({
+            cz: pr.cz + (opts.czBias || 0) + i * 0.01,
+            draw(ctx, patterns) {
+              const layerCanvas = getTextSliceLayer(cachedEntry, layerKey, patterns);
+              const s = pxSize / cachedEntry.cachePx;
+
+              ctx.save();
+              ctx.translate(pr.sx + shiftX, pr.sy + shiftY);
+              ctx.rotate(drawRoll);
+              if (skewX) ctx.transform(1, 0, skewX, 1, 0, 0);
+              ctx.scale(scaleX, scaleY);
+              if (alpha < 1) ctx.globalAlpha = alpha;
+
+              ctx.drawImage(
+                layerCanvas,
+                -cachedEntry.anchorX * s,
+                -cachedEntry.anchorY * s,
+                layerCanvas.width * s,
+                layerCanvas.height * s
+              );
+
+              if (isFront && subStamp) {
+                drawSubStampBadge(ctx, subStamp, pxSize, pxSize * 0.52, scaleX, w, activeProf.safeFit, palette);
+              }
+              ctx.restore();
+            }
+          });
+        }
+      }
+
+      function tokenGap100(aText, bText) {
+        if (!aText || !bText) return 0;
+        const lastCh = aText.charAt(aText.length - 1);
+        const firstCh = bText.charAt(0);
+        if (isPunctChar(firstCh)) return 4;
+        const aCjk = CJK_RE.test(lastCh) || FULLWIDTH_RE.test(lastCh);
+        const bCjk = CJK_RE.test(firstCh) || FULLWIDTH_RE.test(firstCh);
+        if (!aCjk && !bCjk) return 30;
+        if (aCjk !== bCjk) return 16;
+        return 10;
+      }
+
+      const LINE_LAYOUT_CACHE_MAX = 32;
+      const lineLayoutCache = new Map();
+
+      function layoutLyricLineTokens(lyric) {
+        const rawTokens = Array.isArray(lyric && lyric.tokens) ? lyric.tokens : [];
+        if (!rawTokens.length) return null;
+
+        const layoutKey = CFG.tokenize + '|' + rawTokens.map((t) => String(t && t.text ? t.text : '')).join('\u0001');
+        const cachedLayout = lineLayoutCache.get(layoutKey);
+        if (cachedLayout) {
+          lineLayoutCache.delete(layoutKey);
+          lineLayoutCache.set(layoutKey, cachedLayout);
+          return cachedLayout;
+        }
+
+        // If line-mode produced a single long token, split visually for balanced wrapping while keeping all active
+        let items;
+        if (rawTokens.length === 1 && weightedTextUnits(rawTokens[0].text) > 9) {
+          const segs = segmentText(rawTokens[0].text);
+          items = (segs.length > 1 ? segs : [{ text: rawTokens[0].text }]).map((s) => ({
+            text: s.text,
+            origIdx: 0
+          }));
+        } else {
+          items = rawTokens.map((tk, idx) => ({
+            text: String(tk && tk.text ? tk.text : ''),
+            origIdx: idx
+          })).filter((it) => it.text.length > 0);
+        }
+        if (!items.length) return null;
+
+        sceneCtx.save();
+        sceneCtx.font = `900 100px ${DISPLAY_FONT_STACK}`;
+        for (let i = 0; i < items.length; i++) {
+          items[i].w100 = Math.max(18, sceneCtx.measureText(items[i].text).width);
+        }
+        sceneCtx.restore();
+
+        const n = items.length;
+        const gaps = new Array(Math.max(0, n - 1));
+        let totalW100 = 0;
+        for (let i = 0; i < n; i++) {
+          totalW100 += items[i].w100;
+          if (i + 1 < n) {
+            gaps[i] = tokenGap100(items[i].text, items[i + 1].text);
+            totalW100 += gaps[i];
+          }
+        }
+
+        let targetLines = 1;
+        if (n > 1) {
+          if (totalW100 > 1680 && n >= 3) targetLines = 3;
+          else if (totalW100 > 740) targetLines = 2;
+        }
+        targetLines = Math.min(targetLines, n);
+
+        function rangeWidth(a, b) {
+          let w = 0;
+          for (let k = a; k <= b; k++) {
+            w += items[k].w100;
+            if (k < b) w += gaps[k];
+          }
+          return w;
+        }
+
+        const groups = [];
+        if (targetLines === 1) {
+          groups.push([0, n - 1]);
+        } else {
+          const ideal = totalW100 / targetLines;
+          const INF = 1e18;
+          const dp = Array.from({ length: targetLines + 1 }, () => new Array(n + 1).fill(INF));
+          const prev = Array.from({ length: targetLines + 1 }, () => new Array(n + 1).fill(-1));
+          dp[0][0] = 0;
+
+          for (let l = 1; l <= targetLines; l++) {
+            for (let i = l; i <= n; i++) {
+              for (let j = l - 1; j < i; j++) {
+                if (dp[l - 1][j] >= INF) continue;
+                const rw = rangeWidth(j, i - 1);
+                const diff = rw - ideal;
+                const overPenalty = rw > ideal * 1.4 ? (rw - ideal * 1.4) * (rw - ideal * 1.4) * 2 : 0;
+                const cost = dp[l - 1][j] + diff * diff + overPenalty;
+                if (cost < dp[l][i]) {
+                  dp[l][i] = cost;
+                  prev[l][i] = j;
+                }
+              }
+            }
+          }
+
+          let cur = n;
+          for (let l = targetLines; l >= 1; l--) {
+            const start = prev[l][cur];
+            groups.unshift([start, cur - 1]);
+            cur = start;
+          }
+        }
+
+        const lineHeight100 = 124;
+        const lineCount = groups.length;
+        let maxLineW100 = 0;
+        const laidOut = [];
+
+        for (let r = 0; r < lineCount; r++) {
+          const [a, b] = groups[r];
+          const lw = rangeWidth(a, b);
+          if (lw > maxLineW100) maxLineW100 = lw;
+          let cursor = -lw * 0.5;
+          const ry = (r - (lineCount - 1) * 0.5) * lineHeight100;
+          for (let k = a; k <= b; k++) {
+            const it = items[k];
+            laidOut.push({
+              text: it.text,
+              origIdx: it.origIdx,
+              w100: it.w100,
+              relX100: cursor + it.w100 * 0.5,
+              relY100: ry
+            });
+            cursor += it.w100 + (k < b ? gaps[k] : 0);
+          }
+        }
+
+        const result = {
+          items: laidOut,
+          lineCount,
+          lineHeight100,
+          maxLineW100,
+          blockH100: lineCount * lineHeight100
+        };
+        if (lineLayoutCache.size >= LINE_LAYOUT_CACHE_MAX) {
+          lineLayoutCache.delete(lineLayoutCache.keys().next().value);
+        }
+        lineLayoutCache.set(layoutKey, result);
+        return result;
+      }
+
+      const LINE_SLICE_CACHE_MAX = 24;
+      const lineSliceCache = new Map();
+
+      function getLineSliceLayer(entry, layerKey, patterns) {
+        if (entry.layers[layerKey]) return entry.layers[layerKey];
+        const c = document.createElement('canvas');
+        c.width = entry.w;
+        c.height = entry.h;
+        const lCtx = c.getContext('2d');
+        lCtx.save();
+        lCtx.translate(entry.anchorX, entry.anchorY);
+        lCtx.font = `900 ${entry.cachePx}px ${DISPLAY_FONT_STACK}`;
+        lCtx.textAlign = 'center';
+        lCtx.textBaseline = 'middle';
+        lCtx.lineJoin = 'miter';
+        lCtx.miterLimit = 2.5;
+
+        const fScale = entry.cachePx / 100;
+        const isFront = (layerKey === 'front');
+
+        function drawCachedItem(it) {
+          const isCurrent = (it.origIdx === entry.activeIdx);
+          const isSung = (it.origIdx < entry.activeIdx);
+          const tx = it.relX100 * fScale;
+          const ty = it.relY100 * fScale;
+          const itemAlpha = isCurrent ? 1 : (isSung ? 0.94 : 0.74);
+
+          lCtx.save();
+          lCtx.translate(tx, ty);
+          if (isCurrent) lCtx.scale(1.10, 1.10);
+          if (itemAlpha < 1) lCtx.globalAlpha = itemAlpha;
+
+          if (isFront) {
+            lCtx.lineWidth = Math.max(2, entry.cachePx * (isCurrent ? 0.052 : 0.04));
+            lCtx.strokeStyle = entry.strokeColor;
+            lCtx.strokeText(it.text, 0, 0);
+            lCtx.fillStyle = isCurrent ? entry.accentColor : entry.primaryColor;
+            lCtx.fillText(it.text, 0, 0);
+
+            if (isCurrent && entry.frontHalftone && patterns && patterns.halftone) {
+              lCtx.save();
+              lCtx.globalAlpha = itemAlpha * 0.22;
+              lCtx.fillStyle = patterns.halftone;
+              lCtx.fillText(it.text, 0, 0);
+              lCtx.restore();
+            }
+
+            if (isCurrent) {
+              const tw = it.w100 * fScale;
+              const barH = Math.max(2.5, entry.cachePx * 0.075);
+              lCtx.fillStyle = entry.accentColor;
+              lCtx.fillRect(-tw * 0.48, entry.cachePx * 0.47, tw * 0.96, barH);
+              if (entry.slashAccent) {
+                lCtx.strokeStyle = entry.primaryColor;
+                lCtx.lineWidth = Math.max(2, entry.cachePx * 0.028);
+                lCtx.beginPath();
+                lCtx.moveTo(-tw * 0.50, entry.cachePx * 0.30);
+                lCtx.lineTo(tw * 0.50, -entry.cachePx * 0.30);
+                lCtx.stroke();
+              }
+            }
+          } else {
+            let fill;
+            if (layerKey === 's1') {
+              fill = isCurrent ? entry.primaryColor : (isSung ? entry.accentColor : entry.accentDarkColor);
+            } else if (layerKey === 's2') {
+              fill = isCurrent ? entry.primaryColor : entry.accentDarkColor;
+            } else if (layerKey === 's3') {
+              fill = entry.accentDarkColor;
+            } else {
+              fill = entry.bgColor;
+            }
+            lCtx.lineWidth = Math.max(1.5, entry.cachePx * 0.03);
+            lCtx.strokeStyle = (layerKey === 'backRim') ? entry.accentColor : entry.bgColor;
+            lCtx.strokeText(it.text, 0, 0);
+            lCtx.fillStyle = fill;
+            lCtx.fillText(it.text, 0, 0);
+          }
+          lCtx.restore();
+        }
+
+        for (let k = 0; k < entry.items.length; k++) {
+          if (entry.items[k].origIdx !== entry.activeIdx) drawCachedItem(entry.items[k]);
+        }
+        for (let k = 0; k < entry.items.length; k++) {
+          if (entry.items[k].origIdx === entry.activeIdx) drawCachedItem(entry.items[k]);
+        }
+
+        lCtx.restore();
+        entry.layers[layerKey] = c;
+        return c;
+      }
+
+      /**
+       * Whole-line steady 3D extruded typography with per-token karaoke highlight.
+       * Uses offscreen slice bitmap caching to eliminate per-frame multi-token rasterization.
+       */
+      function queueExtrudedLine3D(queue, lyric, pos, opts, cam, cx, cy, palette, prof) {
+        const layout = layoutLyricLineTokens(lyric);
+        if (!layout) return;
+
+        const activeProf = prof || opts.prof || resolveProfile();
+        const qCfg = QCFG[CFG.quality] || QCFG.high;
+        const minSlices = CFG.quality === 'low' ? 6 : 10;
+        const rawSlices = clamp(Math.round(opts.slices || 12), minSlices, 14);
+        const slices = Math.min(qCfg.maxSlices, rawSlices);
+        const depth = opts.depth || 95;
+        let baseSize = opts.size || 195;
+        const localRoll = opts.roll || 0;
+        const drawRoll = resolveTextRoll(cam.roll, localRoll, activeProf);
+        const skewX = (opts.skewX || 0) * 0.45;
+        const scaleX = opts.scaleX !== undefined ? opts.scaleX : 0.90;
+        const scaleY = opts.scaleY !== undefined ? opts.scaleY : 1.06;
+        const dir = opts.extrudeDir || [0, 0, 1];
+        const strokeColor = opts.strokeColor || palette.bg;
+        const alpha = opts.alpha !== undefined ? opts.alpha : 1;
+        const subStamp = opts.subStamp || '';
+        const activeIdx = lyric.activeIdx || 0;
+        const frontHalftone = Boolean(opts.frontHalftone);
+        const slashAccent = Boolean(opts.slashAccent);
+
+        const sliceProjs = new Array(slices);
+        let frontPr = null;
+        for (let i = 0; i < slices; i++) {
+          const frac = slices > 1 ? (i / (slices - 1)) : 0;
+          const dist = frac * depth;
+          const wx = pos[0] + dir[0] * dist;
+          const wy = pos[1] + dir[1] * dist;
+          const wz = pos[2] + dir[2] * dist;
+          const pr = project3D(wx, wy, wz, cam, cx, cy);
+          sliceProjs[i] = pr;
+          if (pr && !frontPr) frontPr = pr;
+        }
+        if (!frontPr) return;
+        const refScale = frontPr.scale;
+
+        const rawPx = baseSize * refScale;
+        const unitScale = rawPx / 100;
+        const estHeightPx = layout.blockH100 * unitScale * Math.abs(scaleY);
+        const estWidthPx = layout.maxLineW100 * unitScale * Math.abs(scaleX) * 1.08 + estHeightPx * Math.abs(skewX) * 0.45;
+        const subStampExtra = subStamp ? clamp(rawPx * 0.095, 9, 20) * 1.65 : 0;
+        const w = cx * 2;
+        const h = cy * 2;
+        const fit = computeSafeTextFit(
+          frontPr, estWidthPx, estHeightPx, subStampExtra, drawRoll,
+          w, h, activeProf.safeFit, false, 0.86, 0.60
+        );
+        baseSize *= fit.fitFactor;
+        const shiftX = fit.shiftX;
+        const shiftY = fit.shiftY;
+
+        const rawTokens = Array.isArray(lyric && lyric.tokens) ? lyric.tokens : [];
+        const tokensKey = rawTokens.map((t) => String(t && t.text ? t.text : '')).join('\u0001');
+        const lineCacheKey = `${CFG.tokenize}|${tokensKey}|${activeIdx}|${palette.bg}|${palette.primary}|${palette.accent}|${palette.accentDark}|${strokeColor}|${frontHalftone ? 1 : 0}|${slashAccent ? 1 : 0}`;
+        let cachedEntry = lineSliceCache.get(lineCacheKey);
+        if (cachedEntry) {
+          lineSliceCache.delete(lineCacheKey);
+          lineSliceCache.set(lineCacheKey, cachedEntry);
+        } else {
+          const padRatio = 0.32;
+          const wPerPx = (layout.maxLineW100 / 100) * 1.10 + padRatio * 2;
+          const hPerPx = (layout.blockH100 / 100) * 1.10 + padRatio * 2;
+          let cachePx = 140;
+          if (wPerPx * cachePx > 1600) cachePx = Math.floor(1600 / wPerPx);
+          if (hPerPx * cachePx > 900) cachePx = Math.min(cachePx, Math.floor(900 / hPerPx));
+          cachePx = Math.max(24, cachePx);
+          const pad = Math.ceil(cachePx * padRatio);
+          const canvasW = Math.min(1600, Math.max(32, Math.ceil((layout.maxLineW100 * (cachePx / 100)) * 1.10 + pad * 2)));
+          const canvasH = Math.min(900, Math.max(32, Math.ceil((layout.blockH100 * (cachePx / 100)) * 1.10 + pad * 2)));
+          cachedEntry = {
+            items: layout.items,
+            activeIdx,
+            cachePx,
+            w: canvasW,
+            h: canvasH,
+            anchorX: canvasW * 0.5,
+            anchorY: canvasH * 0.5,
+            bgColor: palette.bg,
+            primaryColor: palette.primary,
+            accentColor: palette.accent,
+            accentDarkColor: palette.accentDark,
+            strokeColor,
+            frontHalftone,
+            slashAccent,
+            layers: Object.create(null)
+          };
+          if (lineSliceCache.size >= LINE_SLICE_CACHE_MAX) {
+            lineSliceCache.delete(lineSliceCache.keys().next().value);
+          }
+          lineSliceCache.set(lineCacheKey, cachedEntry);
+        }
+
+        const popPulse = 1 + (1 - clamp01(lyric.tokenU || 0)) * 0.025;
+
+        for (let i = 0; i < slices; i++) {
+          const pr = sliceProjs[i];
+          if (!pr) continue;
+
+          const frac = slices > 1 ? (i / (slices - 1)) : 0;
+          const pxSize = baseSize * pr.scale;
+          if (pxSize < 5 || pxSize > 2600) continue;
+
+          const isFront = (i === 0);
+          let layerKey;
+          if (isFront) {
+            layerKey = 'front';
+          } else if (i === slices - 1) {
+            layerKey = 'backRim';
+          } else if (i === 1 || (frac < 0.52 && i % 2 === 0)) {
+            layerKey = 's1';
+          } else if (frac < 0.52) {
+            layerKey = 's2';
+          } else if (frac < 0.84) {
+            layerKey = 's3';
+          } else {
+            layerKey = 's4';
+          }
+
+          queue.push({
+            cz: pr.cz + (opts.czBias || 0) + i * 0.01,
+            draw(ctx, patterns) {
+              const layerCanvas = getLineSliceLayer(cachedEntry, layerKey, patterns);
+              const s = pxSize / cachedEntry.cachePx;
+              const drawScale = isFront ? (s * popPulse) : s;
+
+              ctx.save();
+              ctx.translate(pr.sx + shiftX, pr.sy + shiftY);
+              ctx.rotate(drawRoll);
+              if (skewX) ctx.transform(1, 0, skewX, 1, 0, 0);
+              ctx.scale(scaleX, scaleY);
+
+              if (alpha < 1) {
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.drawImage(
+                  layerCanvas,
+                  -cachedEntry.anchorX * drawScale,
+                  -cachedEntry.anchorY * drawScale,
+                  layerCanvas.width * drawScale,
+                  layerCanvas.height * drawScale
+                );
+                ctx.restore();
+              } else {
+                ctx.drawImage(
+                  layerCanvas,
+                  -cachedEntry.anchorX * drawScale,
+                  -cachedEntry.anchorY * drawScale,
+                  layerCanvas.width * drawScale,
+                  layerCanvas.height * drawScale
+                );
+              }
+
+              if (isFront && subStamp) {
+                const fScale = pxSize / 100;
+                const tagY = (layout.blockH100 * 0.5) * fScale + clamp(pxSize * 0.095, 9, 20) * 0.85;
+                drawSubStampBadge(ctx, subStamp, pxSize, tagY, scaleX, w, activeProf.safeFit, palette);
+              }
+
+              ctx.restore();
+            }
+          });
+        }
+      }
+
+      function queueCallout3D(queue, text, pos, opts, cam, cx, cy, palette) {
+        const pr = project3D(pos[0], pos[1], pos[2], cam, cx, cy);
+        if (!pr) return;
+        const size = clamp((opts.size || 28) * pr.scale, 8, 52);
+        queue.push({
+          cz: pr.cz,
+          draw(ctx) {
+            ctx.save();
+            ctx.translate(pr.sx, pr.sy);
+            ctx.rotate(cam.roll + (opts.roll || 0));
+            ctx.font = `800 ${size}px ${MONO_FONT_STACK}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const w = ctx.measureText(text).width + size * 0.9;
+            const h = size * 1.5;
+            if (opts.boxed !== false) {
+              ctx.fillStyle = opts.bg || palette.bg;
+              ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+              ctx.strokeStyle = opts.border || palette.accent;
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+            }
+            ctx.fillStyle = opts.color || palette.primary;
+            ctx.fillText(text, 0, 0);
+            ctx.restore();
+          }
+        });
+      }
+
+      /* =========================================================================
+         SECTION 5: SEVEN UNIQUE NON-REPEATING 3D SHOT DIRECTORS (SHOT_POOL)
+         ========================================================================= */
+      function getLyricState(shot, timeMs) {
+        const line = shot.line;
+        const tokens = line.tokens;
+        let activeIdx = 0;
+        for (let i = 0; i < tokens.length; i++) {
+          if (timeMs >= tokens[i].startMs) activeIdx = i;
+        }
+        const activeToken = tokens[activeIdx] || { text: line.text, startMs: shot.startMs, endMs: shot.endMs };
+        const tokenDur = Math.max(120, activeToken.endMs - activeToken.startMs);
+        const tokenU = clamp01((timeMs - activeToken.startMs) / tokenDur);
+        const prevToken = activeIdx > 0 ? tokens[activeIdx - 1] : null;
+        const nextToken = activeIdx + 1 < tokens.length ? tokens[activeIdx + 1] : null;
+
+        return {
+          activeIdx,
+          activeToken,
+          prevToken,
+          nextToken,
+          tokenU,
+          displayHero: activeToken.text,
+          displaySub: line.sub || `L${String((shot.index >= 0 ? shot.index : 0) + 1).padStart(2, '0')}`,
+          fullLine: line.text,
+          tokens
+        };
+      }
+
+      const SHOT_POOL = [
+        /* -----------------------------------------------------------------------
+           DIRECTOR 1: pendulum_jaw_press
+           ----------------------------------------------------------------------- */
+        {
+          id: 'pendulum_jaw_press',
+          code: 'JAW_PRESS',
+          label: 'Hydraulic Jaw Press',
+          getCamera(ctx) {
+            const { u, beatPhase, halfBeatPhase, params, impulseScale, dynScale, prof, timeMs, width } = ctx;
+            const impact = Math.exp(-beatPhase * 6.5) * impulseScale;
+            const microKick = Math.exp(-halfBeatPhase * 9.0) * params.microHitRate * impulseScale;
+            const shakeScale = prof ? prof.shakeScale : 1;
+
+            const stepCount = Math.floor(u * 4 * params.microHitRate);
+            const stepFrac = (u * 4 * params.microHitRate) % 1;
+            const zStepped = -640 + (stepCount + easeWhipOut(stepFrac)) * 135 * dynScale;
+
+            return {
+              x: params.mirrorX * (55 * Math.sin(u * Math.PI * 1.5) + impact * 28),
+              y: -15 + Math.cos(u * Math.PI * 2) * 18 + (Math.sin(timeMs * 0.045) * 14 * impact * shakeScale),
+              z: zStepped - impact * 55,
+              yaw: params.mirrorX * (-0.09 + 0.14 * u),
+              pitch: (impact * 0.05) * (stepCount % 2 === 0 ? 1 : -1),
+              roll: params.rollDir * (0.08 + 0.12 * easeSnapBack(beatPhase, 1.8) * (stepCount % 2 === 0 ? 1 : -1)) * dynScale,
+              fov: width * params.fovScale * (1 + 0.18 * impact + 0.06 * microKick)
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, beatPhase, params, lyric, impulseScale, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+            const slam = easeImpactSpike(1 - beatPhase) * impulseScale;
+            const jawMin = prof ? prof.jawMinGap : 155;
+            const jawGap = jawMin + (1 - slam) * 135 - (u > 0.87 ? easeInExpo((u - 0.87) / 0.13) * (jawMin + 135) : 0);
+
+            const bayCount = Math.max(4, Math.round(6 * params.propDensity));
+            for (let i = 0; i < bayCount; i++) {
+              const bz = -100 + i * 240;
+              const phaseJaw = jawGap + (i % 2) * 35;
+
+              queueBox3D(
+                queue,
+                [0, -(phaseJaw + 170), bz],
+                [920, 280, 115],
+                [0, 0, params.mirrorX * 0.03 * (i % 2 ? 1 : -1)],
+                {
+                  front: { fill: p.accentDark, stroke: p.primary, lineWidth: 2, halftone: true, halftoneAlpha: 0.45 },
+                  bottom: { fill: p.accent, stroke: p.bg, lineWidth: 2, hazard: true, hazardAlpha: 0.9 },
+                  side: { fill: p.bg, stroke: p.muted, lineWidth: 1.5 }
+                },
+                cam, cx, cy
+              );
+
+              queueBox3D(
+                queue,
+                [0, (phaseJaw + 170), bz],
+                [920, 280, 115],
+                [0, 0, -params.mirrorX * 0.03 * (i % 2 ? 1 : -1)],
+                {
+                  front: { fill: p.accentDark, stroke: p.primary, lineWidth: 2, halftone: true, halftoneAlpha: 0.45 },
+                  top: { fill: p.accent, stroke: p.bg, lineWidth: 2, hazard: true, hazardAlpha: 0.9 },
+                  side: { fill: p.bg, stroke: p.muted, lineWidth: 1.5 }
+                },
+                cam, cx, cy
+              );
+
+              const toothCount = Math.max(4, Math.round(6 * params.propDensity));
+              for (let t = 0; t < toothCount; t++) {
+                const tx = lerp(-360, 360, t / (toothCount - 1));
+                const toothH = 44 + (t % 2) * 18;
+                queuePoly3D(queue, [
+                  [tx - 26, -phaseJaw - 30, bz - 58],
+                  [tx + 26, -phaseJaw - 30, bz - 58],
+                  [tx, -phaseJaw + toothH, bz - 58]
+                ], { fill: p.primary, stroke: p.bg, lineWidth: 2 }, cam, cx, cy);
+
+                queuePoly3D(queue, [
+                  [tx - 26, phaseJaw + 30, bz - 58],
+                  [tx + 26, phaseJaw + 30, bz - 58],
+                  [tx, phaseJaw - toothH, bz - 58]
+                ], { fill: p.accent, stroke: p.bg, lineWidth: 2 }, cam, cx, cy);
+              }
+
+              for (const side of [-1, 1]) {
+                queueBox3D(
+                  queue,
+                  [side * 460, 0, bz],
+                  [75, 960, 75],
+                  [0, 0, 0],
+                  {
+                    front: { fill: p.bg, stroke: p.accent, lineWidth: 2 },
+                    side: { fill: p.accentDark, stroke: p.muted, lineWidth: 1.5 }
+                  },
+                  cam, cx, cy
+                );
+              }
+            }
+
+            const beamCount = Math.round(5 * params.propDensity);
+            for (let b = 0; b < beamCount; b++) {
+              const zb = ((b * 260 - u * 1500) % 1200 + 1200) % 1200 - 450;
+              const side = (b % 2 === 0 ? 1 : -1) * params.mirrorX;
+              queueBox3D(
+                queue,
+                [side * 320, (b % 3 - 1) * 140, zb],
+                [46, 520, 42],
+                [0, 0, side * 0.25],
+                {
+                  front: { fill: p.bg, stroke: p.primary, lineWidth: 2 },
+                  side: { fill: p.accent, stroke: p.bg, lineWidth: 1.5 }
+                },
+                cam, cx, cy
+              );
+            }
+
+            const ringR = 110 + easeWhipOut(lyric.tokenU) * 340;
+            queueRing3D(queue, [0, 0, cam.z + 430], ringR, 18, [0, 0, u * 4 * params.rollDir], {
+              stroke: p.accent, lineWidth: 5 * (1 - lyric.tokenU * 0.7), alpha: 1 - lyric.tokenU * 0.75
+            }, cam, cx, cy);
+
+            const sparkCount = Math.round(10 * params.propDensity);
+            for (let s = 0; s < sparkCount; s++) {
+              const ang = (s / sparkCount) * Math.PI * 2 + lyric.activeIdx * 0.9;
+              const dist = 80 + easeWhipOut(lyric.tokenU) * 420;
+              const sx = Math.cos(ang) * dist;
+              const sy = Math.sin(ang) * dist * 0.65;
+              const sz = cam.z + 390 + (s % 3) * 45;
+              queuePoly3D(queue, [
+                [sx, sy, sz],
+                [sx + Math.cos(ang) * 48, sy + Math.sin(ang) * 28, sz],
+                [sx + Math.cos(ang + 0.25) * 18, sy + Math.sin(ang + 0.25) * 18, sz + 12]
+              ], { fill: s % 2 === 0 ? p.accent : p.primary, stroke: p.bg, lineWidth: 1.5 }, cam, cx, cy);
+            }
+
+            const wordPop = easeSnapBack(Math.min(1, lyric.tokenU * 2.4 * params.microHitRate), 1.9);
+            const heroZ = cam.z + 430 - (1 - wordPop) * 140;
+            const isOdd = lyric.activeIdx % 2 === 1;
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [params.mirrorX * 12, 0, heroZ], {
+                slices: 14,
+                depth: params.extrudeDepth,
+                size: 195,
+                roll: params.rollDir * (isOdd ? -0.07 : 0.07),
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: isOdd,
+                subStamp: `${lyric.displaySub} // PRESS_${Math.round(u * 100)}%`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, lyric.displayHero, [params.mirrorX * 18 * (isOdd ? 1 : -1), 0, heroZ], {
+                slices: 14,
+                depth: params.extrudeDepth,
+                size: heroBaseSize(lyric.displayHero, 275, 205),
+                roll: params.rollDir * (isOdd ? -0.09 : 0.09),
+                frontFill: isOdd ? p.accent : p.primary,
+                sideAccent: isOdd ? p.primary : p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: isOdd,
+                subStamp: `${lyric.displaySub} // PRESS_${Math.round(u * 100)}%`
+              }, cam, cx, cy, p, prof);
+
+              if (lyric.prevToken && lyric.activeIdx > 0) {
+                queueExtrudedText3D(queue, lyric.prevToken.text, [-params.mirrorX * 210, -170, heroZ + 280], {
+                  slices: 10,
+                  depth: params.extrudeDepth * 0.6,
+                  size: 135,
+                  frontFill: p.muted,
+                  sideAccent: p.accentDark,
+                  alpha: 0.55
+                }, cam, cx, cy, p, prof);
+              }
+            }
+
+            if (u > 0.87) {
+              const gu = easeInExpo((u - 0.87) / 0.13);
+              const clampY = lerp(260, 0, gu);
+              const gz = cam.z + 58;
+              queuePoly3D(queue, [
+                [-520, -420, gz], [520, -420, gz], [520, -clampY + 22, gz], [-520, -clampY - 22, gz]
+              ], { fill: p.bg, stroke: p.accent, lineWidth: 5, hazard: true, hazardAlpha: 0.45, czBias: -5 }, cam, cx, cy);
+              queuePoly3D(queue, [
+                [-520, clampY - 22, gz], [520, clampY + 22, gz], [520, 420, gz], [-520, 420, gz]
+              ], { fill: p.bg, stroke: p.primary, lineWidth: 5, halftone: true, halftoneAlpha: 0.5, czBias: -5 }, cam, cx, cy);
+            }
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 2: belltower_abyss_shaft
+           ----------------------------------------------------------------------- */
+        {
+          id: 'belltower_abyss_shaft',
+          code: 'ABYSS_SHAFT',
+          label: 'Belltower Abyss Shaft',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width, prof } = ctx;
+            const impact = Math.exp(-beatPhase * 6.0) * impulseScale;
+            const pClear = prof ? prof.propClearance : 0;
+            const startPitch = lerp(-1.36, -0.68, pClear);
+            const endPitch = lerp(-1.42, -0.72, pClear);
+
+            let pitch;
+            if (u < 0.28) {
+              pitch = lerp(startPitch, -0.24, easeWhipOut(u / 0.28));
+            } else if (u > 0.87) {
+              pitch = lerp(-0.24, endPitch, easeInExpo((u - 0.87) / 0.13));
+            } else {
+              pitch = -0.24 + Math.sin(u * Math.PI * 3) * 0.08 + impact * 0.06;
+            }
+
+            return {
+              x: params.mirrorX * (-75 + Math.sin(u * Math.PI * 2) * 35),
+              y: -260 + u * 1250 * dynScale + (u > 0.87 ? easeInExpo((u - 0.87) / 0.13) * 650 : 0),
+              z: -480 + u * 260,
+              yaw: params.mirrorX * (0.24 - 0.08 * u),
+              pitch,
+              roll: params.rollDir * (0.06 + impact * 0.14) * dynScale,
+              fov: width * params.fovScale * (1 + 0.19 * impact)
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, beatPhase, params, lyric, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+            const wallX = 360;
+            const floorCount = Math.max(8, Math.round(11 * params.propDensity));
+
+            for (let i = 0; i < floorCount; i++) {
+              const fy = -220 + i * 210;
+              for (const side of [-1, 1]) {
+                queueBox3D(
+                  queue,
+                  [side * wallX, fy, 120],
+                  [90, 44, 560],
+                  [0, 0, 0],
+                  {
+                    front: { fill: p.accentDark, stroke: p.primary, lineWidth: 1.8 },
+                    top: { fill: p.bg, stroke: p.muted, lineWidth: 1.5, halftone: true, halftoneAlpha: 0.45 },
+                    side: { fill: p.bg, stroke: p.accent, lineWidth: 2 }
+                  },
+                  cam, cx, cy
+                );
+              }
+              queueBox3D(
+                queue,
+                [0, fy, 380],
+                [wallX * 2, 34, 52],
+                [0, 0, 0],
+                {
+                  front: { fill: i % 2 === 0 ? p.bg : p.accentDark, stroke: i % 2 === 0 ? p.muted : p.accent, lineWidth: 1.8, hazard: i % 3 === 0 },
+                  top: { fill: p.accent, stroke: p.bg, lineWidth: 1.2 }
+                },
+                cam, cx, cy
+              );
+            }
+
+            const cableCount = Math.max(4, Math.round(8 * params.propDensity));
+            for (let c = 0; c < cableCount; c++) {
+              const cxPos = lerp(-280, 280, c / (cableCount - 1));
+              const czPos = (c % 2 === 0) ? -40 : 280;
+              queueLine3D(queue, [cxPos, cam.y - 900, czPos], [cxPos, cam.y + 1800, czPos], {
+                stroke: c % 3 === 0 ? p.accent : p.muted, lineWidth: c % 3 === 0 ? 2.8 : 1.4
+              }, cam, cx, cy);
+            }
+
+            const weightCount = Math.round(4 * params.propDensity);
+            for (let w = 0; w < weightCount; w++) {
+              const wy = cam.y + 380 - ((u * 2100 + w * 480) % 1500) + 520;
+              const side = (w % 2 === 0 ? -1 : 1) * params.mirrorX;
+              queueBox3D(
+                queue,
+                [side * 245, wy, 40 + (w % 2) * 140],
+                [76, 210, 62],
+                [0, 0, 0],
+                {
+                  front: { fill: p.primary, stroke: p.bg, lineWidth: 2.5, hazard: true, hazardAlpha: 0.45 },
+                  side: { fill: p.accent, stroke: p.bg, lineWidth: 2 }
+                },
+                cam, cx, cy
+              );
+            }
+
+            const domSide = params.mirrorX;
+            const tokens = lyric.tokens;
+            const activeIdx = lyric.activeIdx;
+            const hitScale = easeSnapBack(Math.min(1, lyric.tokenU * 2.3 * params.microHitRate), 1.7);
+            const sideClearScale = lerp(1, 0.35, prof ? prof.propClearance : 0);
+
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [domSide * 95 * sideClearScale, cam.y + 120, cam.z + 490], {
+                slices: 14,
+                depth: params.extrudeDepth * 1.05,
+                extrudeDir: [domSide * 0.35 * sideClearScale, 0, 0.94],
+                size: 190 * (0.92 + 0.08 * hitScale),
+                skewX: domSide * -0.14,
+                roll: domSide * 0.05,
+                strokeColor: p.bg,
+                slashAccent: beatPhase < 0.25,
+                subStamp: `${lyric.displaySub} // DEPTH_${Math.round(cam.y)}M`
+              }, cam, cx, cy, p, prof);
+            } else {
+              for (let i = Math.max(0, activeIdx - 1); i <= Math.min(tokens.length - 1, activeIdx + 1); i++) {
+                const tk = tokens[i];
+                const isCurrent = (i === activeIdx);
+                const side = (i % 2 === 0 ? domSide : -domSide);
+                const wy = cam.y + 120 + (i - activeIdx) * 265;
+                const wx = side * (isCurrent ? 95 * sideClearScale : 195);
+                const wz = isCurrent ? cam.z + 490 : cam.z + 630;
+
+                queueExtrudedText3D(queue, isCurrent ? lyric.displayHero : tk.text, [wx, wy, wz], {
+                  slices: isCurrent ? 14 : 10,
+                  depth: params.extrudeDepth * (isCurrent ? 1.1 : 0.7),
+                  extrudeDir: [side * 0.45, 0, 0.9],
+                  size: isCurrent ? heroBaseSize(lyric.displayHero, 255, 195) * (0.85 + 0.15 * hitScale) : 145,
+                  skewX: side * -0.18,
+                  roll: side * 0.06,
+                  frontFill: isCurrent ? p.primary : p.muted,
+                  sideAccent: p.accent,
+                  sideDark: p.accentDark,
+                  strokeColor: p.bg,
+                  slashAccent: isCurrent && beatPhase < 0.25,
+                  subStamp: isCurrent ? `${lyric.displaySub} // DEPTH_${Math.round(cam.y)}M` : ''
+                }, cam, cx, cy, p, prof);
+              }
+            }
+
+            const hatchY = cam.y + (u > 0.87 ? lerp(580, 95, easeInExpo((u - 0.87) / 0.13)) : 820);
+            queuePoly3D(queue, [
+              [-340, hatchY, -220], [340, hatchY, -220], [340, hatchY, 440], [-340, hatchY, 440]
+            ], { fill: p.accent, stroke: p.primary, lineWidth: 5, halftone: true, halftoneAlpha: 0.35 }, cam, cx, cy);
+            queuePoly3D(queue, [
+              [-190, hatchY - 4, -80], [190, hatchY - 4, -80], [190, hatchY - 4, 280], [-190, hatchY - 4, 280]
+            ], { fill: p.bg, stroke: p.primary, lineWidth: 3 }, cam, cx, cy);
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 3: escapement_turbine_drum
+           ----------------------------------------------------------------------- */
+        {
+          id: 'escapement_turbine_drum',
+          code: 'TURBINE_DRUM',
+          label: 'Escapement Turbine Drum',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width, prof } = ctx;
+            const impact = Math.exp(-beatPhase * 7.0) * impulseScale;
+            const rocketBoost = u > 0.87 ? easeInExpo((u - 0.87) / 0.13) * 620 : 0;
+            const rScale = prof ? prof.rollScale : 1;
+
+            const spiralAngle = (u * Math.PI * 2.2 * params.rollDir * dynScale + Math.floor(u * 6) * 0.28 * params.rollDir) * rScale;
+            return {
+              x: Math.cos(u * Math.PI * 4) * 42 * params.mirrorX,
+              y: Math.sin(u * Math.PI * 4) * 42,
+              z: -620 + u * 1180 * dynScale + rocketBoost,
+              yaw: Math.sin(u * Math.PI * 2) * 0.08 * params.mirrorX,
+              pitch: Math.cos(u * Math.PI * 2) * 0.06,
+              roll: spiralAngle + impact * 0.18 * params.rollDir * rScale,
+              fov: width * params.fovScale * (1 + 0.22 * impact + (u > 0.87 ? 0.25 * ((u - 0.87) / 0.13) : 0))
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, params, lyric, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+
+            const ringCount = Math.max(6, Math.round(9 * params.propDensity));
+            const baseZ = Math.floor(cam.z / 220) * 220;
+
+            for (let r = 1; r <= ringCount; r++) {
+              const rz = baseZ + r * 210;
+              const spin = (r % 2 === 0 ? 1 : -1) * u * Math.PI * 3.5 * params.rollDir + r * 0.4;
+              const sides = 8;
+              const rad = 430;
+              const nextZ = rz + 170;
+
+              for (let s = 0; s < sides; s++) {
+                const a0 = spin + (s / sides) * Math.PI * 2;
+                const a1 = spin + ((s + 1) / sides) * Math.PI * 2;
+                const p0 = [Math.cos(a0) * rad, Math.sin(a0) * rad, rz];
+                const p1 = [Math.cos(a1) * rad, Math.sin(a1) * rad, rz];
+                const p2 = [Math.cos(a1) * rad, Math.sin(a1) * rad, nextZ];
+                const p3 = [Math.cos(a0) * rad, Math.sin(a0) * rad, nextZ];
+
+                queuePoly3D(queue, [p0, p1, p2, p3], {
+                  fill: (s + r) % 2 === 0 ? p.bg : p.accentDark,
+                  stroke: s % 2 === 0 ? p.accent : p.muted,
+                  lineWidth: 2,
+                  halftone: (s + r) % 3 === 0,
+                  halftoneAlpha: 0.35
+                }, cam, cx, cy);
+
+                if ((s + r) % 2 === 0) {
+                  const am = (a0 + a1) * 0.5;
+                  const rTooth = rad - 82;
+                  queuePoly3D(queue, [
+                    [Math.cos(a0 + 0.12) * rad, Math.sin(a0 + 0.12) * rad, rz + 25],
+                    [Math.cos(a1 - 0.12) * rad, Math.sin(a1 - 0.12) * rad, rz + 25],
+                    [Math.cos(am + 0.1) * rTooth, Math.sin(am + 0.1) * rTooth, rz + 25],
+                    [Math.cos(am - 0.1) * rTooth, Math.sin(am - 0.1) * rTooth, rz + 25]
+                  ], { fill: r % 3 === 0 ? p.accent : p.primary, stroke: p.bg, lineWidth: 2 }, cam, cx, cy);
+                }
+              }
+            }
+
+            const hitScale = easeSnapBack(Math.min(1, lyric.tokenU * 2.5 * params.microHitRate), 1.8);
+            const heroZ = cam.z + 440;
+            const drumRoll = (prof.textLevel === 'free')
+              ? (-cam.roll + params.rollDir * (1 - hitScale) * 0.45)
+              : (params.rollDir * (1 - hitScale) * 0.35);
+
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [0, 0, heroZ], {
+                slices: 13,
+                depth: params.extrudeDepth,
+                size: 190,
+                roll: drumRoll,
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: lyric.activeIdx % 2 === 0,
+                subStamp: `${lyric.displaySub} // RPM_${Math.round(1520 + u * 880)}`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, lyric.displayHero, [0, 0, heroZ], {
+                slices: 13,
+                depth: params.extrudeDepth,
+                size: heroBaseSize(lyric.displayHero, 275, 200),
+                roll: drumRoll,
+                frontFill: p.primary,
+                sideAccent: p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: lyric.activeIdx % 2 === 0,
+                subStamp: `${lyric.displaySub} // RPM_${Math.round(1520 + u * 880)}`
+              }, cam, cx, cy, p, prof);
+
+              const beltCount = lyric.tokens.length;
+              for (let i = 0; i < beltCount; i++) {
+                if (i === lyric.activeIdx) continue;
+                const ang = (i / beltCount) * Math.PI * 2 + u * Math.PI * 2.5 * params.rollDir;
+                const bx = Math.cos(ang) * 290 * params.mirrorX;
+                const by = Math.sin(ang) * 290;
+                queueExtrudedText3D(queue, lyric.tokens[i].text, [bx, by, heroZ + 180], {
+                  slices: 10,
+                  depth: params.extrudeDepth * 0.55,
+                  size: 115,
+                  roll: ang + Math.PI * 0.5 - cam.roll,
+                  frontFill: p.accent,
+                  sideAccent: p.accentDark,
+                  alpha: 0.72
+                }, cam, cx, cy, p, prof);
+              }
+            }
+
+            if (u > 0.82) {
+              const gu = clamp01((u - 0.82) / 0.18);
+              const gz = cam.z + lerp(360, 26, easeInExpo(gu));
+              const hubSpin = gu * Math.PI * 2.2 * params.rollDir;
+              const segs = 12;
+              const rIn = lerp(95, 290, easeInExpo(gu));
+              const rOut = rIn + 380;
+              for (let s = 0; s < segs; s++) {
+                const a0 = hubSpin + (s / segs) * Math.PI * 2;
+                const a1 = hubSpin + ((s + 0.78) / segs) * Math.PI * 2;
+                queuePoly3D(queue, [
+                  [Math.cos(a0) * rIn, Math.sin(a0) * rIn, gz],
+                  [Math.cos(a1) * rIn, Math.sin(a1) * rIn, gz],
+                  [Math.cos(a1) * rOut, Math.sin(a1) * rOut, gz],
+                  [Math.cos(a0) * rOut, Math.sin(a0) * rOut, gz]
+                ], {
+                  fill: s % 2 === 0 ? p.bg : p.accent,
+                  stroke: p.primary,
+                  lineWidth: 3,
+                  czBias: -4
+                }, cam, cx, cy);
+              }
+            }
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 4: shutter_chronograph_wall
+           ----------------------------------------------------------------------- */
+        {
+          id: 'shutter_chronograph_wall',
+          code: 'SHUTTER_WALL',
+          label: 'Chronograph Shutter Wall',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width, prof } = ctx;
+            const impact = Math.exp(-beatPhase * 7.5) * impulseScale;
+            const rScale = prof ? prof.rollScale : 1;
+
+            const snapIndex = Math.floor(u * 4 * params.microHitRate);
+            const snapLocal = (u * 4 * params.microHitRate) % 1;
+            const snapEased = easeWhipOut(Math.min(1, snapLocal * 3.8));
+            const targetAngle = (snapIndex % 2 === 0 ? 1 : -1) * 0.838 * params.rollDir;
+            const prevAngle = ((snapIndex - 1) % 2 === 0 ? 1 : -1) * 0.838 * params.rollDir;
+            const steppedRoll = lerp(prevAngle, targetAngle, snapEased) * clamp(dynScale, 0.4, 1.35) * rScale;
+
+            return {
+              x: params.mirrorX * (Math.sin(u * Math.PI * 2) * 95),
+              y: Math.cos(u * Math.PI * 2) * 45,
+              z: -560 + impact * 85 + u * 140,
+              yaw: params.mirrorX * (0.14 * Math.cos(u * Math.PI * 2)),
+              pitch: -0.05 + impact * 0.04,
+              roll: steppedRoll,
+              fov: width * params.fovScale * (1 + 0.21 * impact)
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, beatPhase, params, lyric, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+
+            const slatCount = Math.max(7, Math.round(10 * params.propDensity));
+            const wallZ = 180;
+            for (let i = 0; i < slatCount; i++) {
+              const frac = i / (slatCount - 1);
+              const sy = lerp(-380, 380, frac);
+              const waveAngle = Math.sin(u * Math.PI * 6 * params.microHitRate - frac * 3.6) * 1.15;
+              const slatH = 56;
+              const slatW = 1040;
+              const dy = Math.cos(waveAngle) * (slatH * 0.5);
+              const dz = Math.sin(waveAngle) * (slatH * 0.5);
+
+              queuePoly3D(queue, [
+                [-slatW * 0.5, sy - dy, wallZ - dz],
+                [ slatW * 0.5, sy - dy, wallZ - dz],
+                [ slatW * 0.5, sy + dy, wallZ + dz],
+                [-slatW * 0.5, sy + dy, wallZ + dz]
+              ], {
+                fill: (Math.abs(waveAngle) > 0.65) ? p.accent : (i % 2 === 0 ? p.accentDark : p.bg),
+                stroke: p.primary,
+                lineWidth: 2,
+                halftone: i % 2 === 0,
+                halftoneAlpha: 0.4
+              }, cam, cx, cy);
+            }
+
+            const frameZ = -40;
+            const fw = 520, fh = 290;
+            const frameCorners = [
+              [-fw, -fh, frameZ], [fw, -fh, frameZ], [fw, fh, frameZ], [-fw, fh, frameZ]
+            ];
+            for (let k = 0; k < 4; k++) {
+              queueLine3D(queue, frameCorners[k], frameCorners[(k + 1) % 4], {
+                stroke: p.accent, lineWidth: 5
+              }, cam, cx, cy);
+            }
+            queueRing3D(queue, [params.mirrorX * 240, -140, frameZ + 30], 95, 16, [0, 0, u * 6 * params.rollDir], {
+              stroke: p.primary, lineWidth: 3
+            }, cam, cx, cy);
+            queueRing3D(queue, [-params.mirrorX * 260, 150, frameZ + 30], 72, 12, [0, 0, -u * 9 * params.rollDir], {
+              stroke: p.accent, lineWidth: 3
+            }, cam, cx, cy);
+
+            const glitchOn = beatPhase < 0.14 * params.microHitRate;
+            const heroWord = lyric.displayHero;
+            const gx = glitchOn ? params.mirrorX * 36 : 0;
+
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [gx * 0.4, 0, frameZ - 55], {
+                slices: 12,
+                depth: params.extrudeDepth,
+                size: 195,
+                roll: -cam.roll * 0.18,
+                strokeColor: p.bg,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // CHRONO_${(u * 60).toFixed(1)}S`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, heroWord, [gx, 0, frameZ - 55], {
+                slices: 12,
+                depth: params.extrudeDepth,
+                size: heroBaseSize(heroWord, 295, 210),
+                roll: -cam.roll * 0.18,
+                frontFill: glitchOn ? p.accent : p.primary,
+                sideAccent: glitchOn ? p.primary : p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // CHRONO_${(u * 60).toFixed(1)}S`
+              }, cam, cx, cy, p, prof);
+            }
+
+            queueCallout3D(queue, `SYNC // 152.0 BPM`, [-params.mirrorX * 320, -210, frameZ - 40], {
+              size: 22, color: p.primary, border: p.accent
+            }, cam, cx, cy, p);
+            queueCallout3D(queue, `SLAT_WAVE // ${Math.round(u * 360)}DEG`, [params.mirrorX * 310, 210, frameZ - 40], {
+              size: 22, color: p.accent, border: p.primary
+            }, cam, cx, cy, p);
+
+            if (u > 0.87) {
+              const gu = easeWhipOut((u - 0.87) / 0.13);
+              const sweepAng = lerp(-Math.PI * 0.72, Math.PI * 0.35, gu) * params.rollDir;
+              const hz = cam.z + 32;
+              const len = 760;
+              const thick = 165;
+              const c = Math.cos(sweepAng), s = Math.sin(sweepAng);
+              const ox = cam.x - c * 180, oy = cam.y - s * 180;
+              const nx = -s * thick, ny = c * thick;
+              queuePoly3D(queue, [
+                [ox - nx, oy - ny, hz],
+                [ox + nx, oy + ny, hz],
+                [ox + c * len + nx * 0.25, oy + s * len + ny * 0.25, hz],
+                [ox + c * (len + 120), oy + s * (len + 120), hz],
+                [ox + c * len - nx * 0.25, oy + s * len - ny * 0.25, hz]
+              ], {
+                fill: p.accent,
+                stroke: p.bg,
+                lineWidth: 6,
+                hazard: true,
+                hazardAlpha: 0.55,
+                czBias: -10
+              }, cam, cx, cy);
+            }
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 5: gantry_overpass_drift
+           ----------------------------------------------------------------------- */
+        {
+          id: 'gantry_overpass_drift',
+          code: 'GANTRY_DRIFT',
+          label: 'Gantry Overpass Drift',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width } = ctx;
+            const impact = Math.exp(-beatPhase * 6.5) * impulseScale;
+            const driftSweep = Math.sin(u * Math.PI * 1.4) * 230 * params.mirrorX * dynScale;
+            const sliceBank = u > 0.87 ? easeInExpo((u - 0.87) / 0.13) * 180 * params.mirrorX : 0;
+
+            return {
+              x: -140 * params.mirrorX + driftSweep + sliceBank,
+              y: 120 - u * 165 + impact * 24,
+              z: -680 + u * 1420 * dynScale,
+              yaw: params.mirrorX * (0.28 - u * 0.36),
+              pitch: 0.11 + impact * 0.04,
+              roll: params.rollDir * (0.26 + 0.14 * Math.sin(u * Math.PI * 3) + impact * 0.12) * dynScale,
+              fov: width * params.fovScale * (1 + 0.20 * impact)
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, params, lyric, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+
+            const spanCount = Math.max(7, Math.round(10 * params.propDensity));
+            const baseZ = Math.floor(cam.z / 260) * 260;
+
+            for (let i = 0; i < spanCount; i++) {
+              const sz = baseZ + i * 260;
+              const deckY = 230 - (sz * 0.14);
+
+              queueBox3D(
+                queue,
+                [0, deckY + 35, sz],
+                [760, 48, 220],
+                [-0.14, 0, 0],
+                {
+                  top: { fill: i % 2 === 0 ? p.bg : p.accentDark, stroke: p.muted, lineWidth: 1.8, halftone: true, halftoneAlpha: 0.35 },
+                  front: { fill: p.accentDark, stroke: p.primary, lineWidth: 2 },
+                  side: { fill: p.bg, stroke: p.accent, lineWidth: 2 }
+                },
+                cam, cx, cy
+              );
+
+              if (i % 2 === 0) {
+                queueBox3D(
+                  queue,
+                  [0, deckY - 310, sz],
+                  [840, 56, 60],
+                  [0, 0, params.mirrorX * 0.04],
+                  {
+                    front: { fill: p.accent, stroke: p.bg, lineWidth: 2.5, hazard: true, hazardAlpha: 0.7 },
+                    bottom: { fill: p.bg, stroke: p.primary, lineWidth: 1.8 }
+                  },
+                  cam, cx, cy
+                );
+
+                for (const side of [-1, 1]) {
+                  queueBox3D(
+                    queue,
+                    [side * 390, deckY - 120, sz],
+                    [72, 460, 72],
+                    [0, 0, 0],
+                    {
+                      front: { fill: side === params.mirrorX ? p.primary : p.bg, stroke: p.accent, lineWidth: 2 },
+                      side: { fill: p.accentDark, stroke: p.bg, lineWidth: 1.5 }
+                    },
+                    cam, cx, cy
+                  );
+                }
+              }
+            }
+
+            for (const rx of [-310, -140, 140, 310]) {
+              const z0 = cam.z + 40;
+              const z1 = cam.z + 2400;
+              queueLine3D(queue, [rx, 215 - z0 * 0.14, z0], [rx, 215 - z1 * 0.14, z1], {
+                stroke: Math.abs(rx) > 200 ? p.accent : p.primary,
+                lineWidth: Math.abs(rx) > 200 ? 4.5 : 2
+              }, cam, cx, cy);
+            }
+
+            const hitPop = easeSnapBack(Math.min(1, lyric.tokenU * 2.4 * params.microHitRate), 1.6);
+            const wordZ = cam.z + 460;
+            const wordY = 45 - wordZ * 0.14;
+
+            if (prof.textMode === 'line_hi') {
+              const driftClear = lerp(1, 0.35, prof.propClearance);
+              queueExtrudedLine3D(queue, lyric, [params.mirrorX * 55 * driftClear, wordY, wordZ], {
+                slices: 13,
+                depth: params.extrudeDepth,
+                size: 195,
+                skewX: -0.22 * params.mirrorX,
+                roll: params.rollDir * -0.10,
+                scaleX: 0.92 * (0.90 + 0.10 * hitPop),
+                strokeColor: p.bg,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // DRIFT_${Math.round(180 + u * 140)}KMH`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, lyric.displayHero, [params.mirrorX * 55, wordY, wordZ], {
+                slices: 13,
+                depth: params.extrudeDepth,
+                size: heroBaseSize(lyric.displayHero, 280, 205),
+                skewX: -0.26 * params.mirrorX,
+                roll: params.rollDir * -0.14,
+                scaleX: 0.92 * (0.85 + 0.15 * hitPop),
+                frontFill: p.primary,
+                sideAccent: p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // DRIFT_${Math.round(180 + u * 140)}KMH`
+              }, cam, cx, cy, p, prof);
+
+              if (lyric.nextToken) {
+                queueCallout3D(queue, `NEXT // ${lyric.nextToken.text}`, [-params.mirrorX * 260, wordY + 135, wordZ + 120], {
+                  size: 24, color: p.primary, bg: p.bg, border: p.accent
+                }, cam, cx, cy, p);
+              }
+            }
+
+            if (u > 0.87) {
+              const gu = easeInExpo((u - 0.87) / 0.13);
+              const px = cam.x + params.mirrorX * lerp(260, -140, gu);
+              const pz = cam.z + 34;
+              queuePoly3D(queue, [
+                [px, cam.y - 520, pz],
+                [px + params.mirrorX * 540, cam.y - 520, pz],
+                [px + params.mirrorX * 540, cam.y + 520, pz],
+                [px, cam.y + 520, pz]
+              ], {
+                fill: p.bg,
+                stroke: p.accent,
+                lineWidth: 6,
+                halftone: true,
+                halftoneAlpha: 0.55,
+                czBias: -12
+              }, cam, cx, cy);
+            }
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 6: prism_cathedral_orbit
+           ----------------------------------------------------------------------- */
+        {
+          id: 'prism_cathedral_orbit',
+          code: 'PRISM_ORBIT',
+          label: 'Prism Cathedral Orbit',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width } = ctx;
+            const impact = Math.exp(-beatPhase * 6.5) * impulseScale;
+
+            const orbitSpan = 2.62 * params.mirrorX * clamp(dynScale, 0.55, 1.35);
+            const theta = -orbitSpan * 0.5 + easeWhipOut(u) * orbitSpan + Math.sin(u * Math.PI * 4) * 0.08;
+            const radius = 560 - impact * 75;
+
+            return {
+              x: Math.sin(theta) * radius,
+              y: -35 + Math.sin(u * Math.PI * 2) * 85,
+              z: -Math.cos(theta) * radius,
+              yaw: -theta,
+              pitch: 0.05 + Math.cos(u * Math.PI * 2) * 0.09,
+              roll: params.rollDir * (0.14 * Math.sin(u * Math.PI * 3) + impact * 0.16) * dynScale,
+              fov: width * params.fovScale * (1 + 0.18 * impact)
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, beatPhase, params, lyric, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+
+            const archCount = Math.max(5, Math.round(7 * params.propDensity));
+            for (let a = 0; a < archCount; a++) {
+              const ang = (a / archCount) * Math.PI * 2;
+              const rad = 690;
+              const ax = Math.sin(ang) * rad;
+              const az = Math.cos(ang) * rad;
+              queueBox3D(
+                queue,
+                [ax, 0, az],
+                [78, 860, 78],
+                [0, ang, 0],
+                {
+                  front: { fill: a % 2 === 0 ? p.accentDark : p.bg, stroke: p.primary, lineWidth: 2, halftone: true, halftoneAlpha: 0.4 },
+                  side: { fill: p.bg, stroke: p.accent, lineWidth: 2 }
+                },
+                cam, cx, cy
+              );
+              queueLine3D(queue, [ax, -420, az], [0, -680, 0], {
+                stroke: a % 2 === 0 ? p.accent : p.muted, lineWidth: 3.5
+              }, cam, cx, cy);
+            }
+
+            const pendAng = Math.sin(u * Math.PI * 4 * params.microHitRate) * 1.15 * params.rollDir;
+            const bladeR = 310;
+            const bx = Math.sin(pendAng) * bladeR;
+            const by = Math.cos(pendAng) * bladeR - 140;
+            queueLine3D(queue, [0, -650, 0], [bx, by, 0], { stroke: p.primary, lineWidth: 4 }, cam, cx, cy);
+            queuePoly3D(queue, [
+              [bx - 135, by - 35, -18],
+              [bx + 135, by - 35, 18],
+              [bx + 75, by + 65, 10],
+              [bx - 75, by + 65, -10]
+            ], { fill: p.accent, stroke: p.primary, lineWidth: 2.5, hazard: true, hazardAlpha: 0.5 }, cam, cx, cy);
+
+            const ribbonCount = Math.max(2, Math.round(3 * params.propDensity));
+            for (let r = 0; r < ribbonCount; r++) {
+              const rRad = 225 + r * 62;
+              const tiltX = 0.55 + r * 0.42;
+              const tiltZ = (r % 2 === 0 ? 1 : -1) * 0.45 * params.rollDir;
+              const segs = 22;
+              const ribbonW = 28;
+              const spin = u * Math.PI * 3.2 * (r % 2 === 0 ? 1 : -1);
+
+              for (let s = 0; s < segs; s++) {
+                const a0 = spin + (s / segs) * Math.PI * 2;
+                const a1 = spin + ((s + 0.85) / segs) * Math.PI * 2;
+                const p0 = rotateLocal3D(Math.cos(a0) * rRad, -ribbonW, Math.sin(a0) * rRad, tiltX, 0, tiltZ);
+                const p1 = rotateLocal3D(Math.cos(a1) * rRad, -ribbonW, Math.sin(a1) * rRad, tiltX, 0, tiltZ);
+                const p2 = rotateLocal3D(Math.cos(a1) * rRad,  ribbonW, Math.sin(a1) * rRad, tiltX, 0, tiltZ);
+                const p3 = rotateLocal3D(Math.cos(a0) * rRad,  ribbonW, Math.sin(a0) * rRad, tiltX, 0, tiltZ);
+
+                queuePoly3D(queue, [p0, p1, p2, p3], {
+                  fill: s % 2 === 0 ? p.accent : p.bg,
+                  stroke: p.primary,
+                  lineWidth: 1.5,
+                  halftone: s % 2 === 1,
+                  halftoneAlpha: 0.65
+                }, cam, cx, cy);
+              }
+            }
+
+            const hitPop = easeSnapBack(Math.min(1, lyric.tokenU * 2.5 * params.microHitRate), 1.7);
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [0, 0, -params.extrudeDepth * 0.5], {
+                slices: 14,
+                depth: params.extrudeDepth * 1.15,
+                size: 195,
+                scaleX: 0.88 * (0.91 + 0.09 * hitPop),
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: beatPhase < 0.25,
+                subStamp: `${lyric.displaySub} // ORBIT_${Math.round(u * 150)}DEG`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, lyric.displayHero, [0, 0, -params.extrudeDepth * 0.5], {
+                slices: 14,
+                depth: params.extrudeDepth * 1.15,
+                size: heroBaseSize(lyric.displayHero, 275, 205),
+                scaleX: 0.86 * (0.88 + 0.12 * hitPop),
+                frontFill: p.primary,
+                sideAccent: p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: beatPhase < 0.25,
+                subStamp: `${lyric.displaySub} // ORBIT_${Math.round(u * 150)}DEG`
+              }, cam, cx, cy, p, prof);
+
+              if (lyric.prevToken) {
+                queueExtrudedText3D(queue, lyric.prevToken.text, [0, -210, -25], {
+                  slices: 10,
+                  depth: params.extrudeDepth * 0.6,
+                  size: 115,
+                  frontFill: p.accent,
+                  sideAccent: p.accentDark,
+                  alpha: 0.85
+                }, cam, cx, cy, p, prof);
+              }
+            }
+
+            if (u > 0.84) {
+              const gu = clamp01((u - 0.84) / 0.16);
+              const rng = mulberry32(99173);
+              const fwdX = Math.sin(-cam.yaw);
+              const fwdZ = Math.cos(-cam.yaw);
+              const rightX = Math.cos(-cam.yaw);
+              const rightZ = -Math.sin(-cam.yaw);
+              const planeDist = lerp(190, 55, easeInExpo(gu));
+              const pcx = cam.x + fwdX * planeDist;
+              const pcy = cam.y;
+              const pcz = cam.z + fwdZ * planeDist;
+
+              for (let sh = 0; sh < 24; sh++) {
+                const ang = (sh / 24) * Math.PI * 2 + (rng() - 0.5) * 0.2;
+                const baseRad = 35 + (sh % 3) * 70;
+                const explode = easeWhipOut(gu) * (120 + rng() * 320);
+                const lx = Math.cos(ang) * (baseRad + explode);
+                const ly = Math.sin(ang) * (baseRad + explode) * 0.72;
+                const sSize = 36 + rng() * 48;
+                const spin = gu * (rng() - 0.5) * 8;
+
+                const pts = [];
+                for (let v = 0; v < 3; v++) {
+                  const va = spin + (v / 3) * Math.PI * 2 + rng() * 0.5;
+                  const vx = lx + Math.cos(va) * sSize;
+                  const vy = ly + Math.sin(va) * sSize;
+                  pts.push([
+                    pcx + rightX * vx,
+                    pcy + vy,
+                    pcz + rightZ * vx
+                  ]);
+                }
+                queuePoly3D(queue, pts, {
+                  fill: sh % 3 === 0 ? p.accent : p.primary,
+                  stroke: p.bg,
+                  lineWidth: 2.5,
+                  alpha: 1 - gu * 0.25,
+                  czBias: -8
+                }, cam, cx, cy);
+              }
+            }
+          }
+        },
+
+        /* -----------------------------------------------------------------------
+           DIRECTOR 7: recursive_zero_portal
+           ----------------------------------------------------------------------- */
+        {
+          id: 'recursive_zero_portal',
+          code: 'ZERO_PORTAL',
+          label: 'Recursive Zero Portal',
+          getCamera(ctx) {
+            const { u, beatPhase, params, impulseScale, dynScale, width, prof } = ctx;
+            const impact = Math.exp(-beatPhase * 6.5) * impulseScale;
+            const rScale = prof ? prof.rollScale : 1;
+
+            const pullbackZ = -220 - easeWhipOut(u) * 680 * dynScale;
+            const invertProgress = u < 0.50 ? 0 : easeWhipOut(Math.min(1, (u - 0.50) / 0.16));
+            const gravityRoll = invertProgress * Math.PI * params.rollDir * rScale;
+            const gateSpin = (u > 0.87 ? easeInExpo((u - 0.87) / 0.13) * 1.8 * params.rollDir : 0) * rScale;
+
+            return {
+              x: params.mirrorX * Math.sin(u * Math.PI * 3) * 58,
+              y: Math.cos(u * Math.PI * 2) * 38,
+              z: pullbackZ + impact * 95,
+              yaw: params.mirrorX * Math.sin(u * Math.PI * 2) * 0.08,
+              pitch: impact * 0.05 * (u > 0.5 ? -1 : 1),
+              roll: gravityRoll + gateSpin + impact * 0.14 * params.rollDir * rScale,
+              fov: width * params.fovScale * (1 + 0.24 * impact + (u > 0.87 ? 0.35 * ((u - 0.87) / 0.13) : 0))
+            };
+          },
+          render(ctx) {
+            const { queue, cam, cx, cy, u, beatPhase, params, lyric, impulseScale, strobePolarity, prof } = ctx;
+            const p = strobePolarity;
+            const kickPulse = Math.exp(-beatPhase * 5.5) * impulseScale;
+
+            const portalCount = 14;
+            for (let i = 0; i < portalCount; i++) {
+              const pz = cam.z + 170 + i * 135;
+              const isHex = (i % 2 === 0);
+              const sides = isHex ? 6 : 4;
+              const rad = (210 + i * 42) * (1 + kickPulse * 0.12 * (1 - i / portalCount));
+              const rotZ = (isHex ? Math.PI / 6 : Math.PI / 4) + u * (i % 2 === 0 ? 1 : -1) * 0.65 * params.rollDir;
+              const thickness = 34;
+
+              for (let s = 0; s < sides; s++) {
+                const a0 = rotZ + (s / sides) * Math.PI * 2;
+                const a1 = rotZ + ((s + 1) / sides) * Math.PI * 2;
+                const rOut = rad + thickness;
+                queuePoly3D(queue, [
+                  [Math.cos(a0) * rad, Math.sin(a0) * rad, pz],
+                  [Math.cos(a1) * rad, Math.sin(a1) * rad, pz],
+                  [Math.cos(a1) * rOut, Math.sin(a1) * rOut, pz],
+                  [Math.cos(a0) * rOut, Math.sin(a0) * rOut, pz]
+                ], {
+                  fill: (i % 3 === 0) ? p.accent : (i % 2 === 0 ? p.primary : p.accentDark),
+                  stroke: p.bg,
+                  lineWidth: 2,
+                  halftone: i % 4 === 1,
+                  halftoneAlpha: 0.45
+                }, cam, cx, cy);
+              }
+            }
+
+            for (let k = 0; k < 6; k++) {
+              const ang = (k / 6) * Math.PI * 2 + Math.PI / 6;
+              queueLine3D(
+                queue,
+                [Math.cos(ang) * 420, Math.sin(ang) * 420, cam.z + 80],
+                [Math.cos(ang) * 70, Math.sin(ang) * 70, cam.z + 2100],
+                { stroke: k % 2 === 0 ? p.accent : p.muted, lineWidth: 2.5 },
+                cam, cx, cy
+              );
+            }
+
+            const shardCount = Math.round(18 * params.propDensity);
+            const rng = mulberry32(44109);
+            for (let s = 0; s < shardCount; s++) {
+              const ang = rng() * Math.PI * 2 + u * 1.4 * params.rollDir;
+              const rad = 180 + rng() * 360;
+              const sz = cam.z + 110 + ((s * 95 + u * 900) % 920);
+              const sx = Math.cos(ang) * rad * params.mirrorX;
+              const sy = Math.sin(ang) * rad;
+              const w = 18 + rng() * 34;
+              queuePoly3D(queue, [
+                [sx - w, sy - w * 0.4, sz],
+                [sx + w, sy, sz + 22],
+                [sx, sy + w, sz - 18]
+              ], { fill: s % 2 === 0 ? p.accent : p.primary, stroke: p.bg, lineWidth: 1.5 }, cam, cx, cy);
+            }
+
+            const hitPop = easeSnapBack(Math.min(1, lyric.tokenU * 2.5 * params.microHitRate), 1.85);
+            const heroZ = cam.z + 445;
+            const splitOffset = 108 * (1 - kickPulse * 0.25);
+
+            if (prof.textMode === 'line_hi') {
+              queueExtrudedLine3D(queue, lyric, [0, 0, heroZ], {
+                slices: 14,
+                depth: params.extrudeDepth * 1.1,
+                size: 195,
+                scaleX: 0.89 * (0.91 + 0.09 * hitPop),
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // ZERO_GATE`
+              }, cam, cx, cy, p, prof);
+            } else {
+              queueExtrudedText3D(queue, lyric.displayHero, [0, 0, heroZ], {
+                slices: 14,
+                depth: params.extrudeDepth * 1.1,
+                size: heroBaseSize(lyric.displayHero, 290, 215),
+                scaleX: 0.88 * (0.86 + 0.14 * hitPop),
+                frontFill: p.primary,
+                sideAccent: p.accent,
+                sideDark: p.accentDark,
+                strokeColor: p.bg,
+                frontHalftone: true,
+                slashAccent: true,
+                subStamp: `${lyric.displaySub} // ZERO_GATE`
+              }, cam, cx, cy, p, prof);
+
+              queueExtrudedText3D(queue, lyric.displayHero, [params.mirrorX * 30, -splitOffset * 1.85, heroZ + 120], {
+                slices: 10,
+                depth: params.extrudeDepth * 0.5,
+                size: 130,
+                frontFill: p.accent,
+                sideAccent: p.bg,
+                strokeColor: p.bg,
+                alpha: 0.78
+              }, cam, cx, cy, p, prof);
+
+              queueExtrudedText3D(queue, lyric.displayHero, [-params.mirrorX * 30, splitOffset * 1.85, heroZ + 120], {
+                slices: 10,
+                depth: params.extrudeDepth * 0.5,
+                size: 130,
+                roll: Math.PI,
+                frontFill: p.primary,
+                sideAccent: p.accentDark,
+                strokeColor: p.bg,
+                alpha: 0.78
+              }, cam, cx, cy, p, prof);
+            }
+          }
+        }
+      ];
+
+      /* =========================================================================
+         SECTION 6: RUNTIME SEEDED TIMELINE SCHEDULER
+         ========================================================================= */
+      function buildSeededTimeline(seedStr, totalDurationMs, lyricLines, shotPool, shotOrder) {
+        const hash = cyrb128(seedStr || 'CG-4242');
+        const rng = mulberry32(hash[0] ^ hash[1]);
+        const pickQueue = [];
+
+        if (shotOrder === 'fixed') {
+          for (let i = 0; i < lyricLines.length; i++) {
+            pickQueue.push(shotPool[i % shotPool.length]);
+          }
+        } else {
+          let lastId = null;
+          while (pickQueue.length < lyricLines.length) {
+            const bag = shotPool.slice();
+            for (let i = bag.length - 1; i > 0; i--) {
+              const j = Math.floor(rng() * (i + 1));
+              const tmp = bag[i];
+              bag[i] = bag[j];
+              bag[j] = tmp;
+            }
+            if (lastId && bag.length > 1 && bag[0].id === lastId) {
+              const swap = bag[0];
+              bag[0] = bag[bag.length - 1];
+              bag[bag.length - 1] = swap;
+            }
+            for (const d of bag) {
+              pickQueue.push(d);
+              lastId = d.id;
+            }
+          }
+        }
+
+        return lyricLines.map((line, idx) => {
+          const director = pickQueue[idx];
+          const shotRng = mulberry32((hash[2] + Math.imul(idx + 1, 2654435761)) >>> 0);
+          return {
+            index: idx,
+            tag: `S${idx + 1}`,
+            startMs: line.startMs,
+            endMs: Math.max(line.startMs + 200, Math.min(totalDurationMs, line.endMs)),
+            line,
+            director,
+            params: {
+              mirrorX: shotRng() > 0.5 ? 1 : -1,
+              rollDir: shotRng() > 0.5 ? 1 : -1,
+              extrudeDepth: Math.round(75 + shotRng() * 55),
+              fovScale: Number((0.64 + shotRng() * 0.14).toFixed(3)),
+              microHitRate: Number((0.75 + shotRng() * 0.65).toFixed(2)),
+              propDensity: Number((0.8 + shotRng() * 0.6).toFixed(2)),
+              strobeProb: Number((0.32 + shotRng() * 0.52).toFixed(2)),
+              shotSeed: (hash[3] + idx * 7919) >>> 0
+            }
+          };
+        });
+      }
+
+      /* =========================================================================
+         SECTION 7: CACHED POST-PROCESS PATTERNS (HALFTONE, HAZARD, GRAIN, SCANLINE)
+         ========================================================================= */
+      function buildHalftonePattern(ctx, color) {
+        const tile = document.createElement('canvas');
+        tile.width = 12;
+        tile.height = 12;
+        const tctx = tile.getContext('2d');
+        tctx.fillStyle = color;
+        tctx.beginPath();
+        tctx.arc(3, 3, 2.2, 0, Math.PI * 2);
+        tctx.arc(9, 9, 2.2, 0, Math.PI * 2);
+        tctx.fill();
+        return ctx.createPattern(tile, 'repeat');
+      }
+
+      function buildHazardPattern(ctx, colorA, colorB) {
+        const tile = document.createElement('canvas');
+        tile.width = 24;
+        tile.height = 24;
+        const tctx = tile.getContext('2d');
+        tctx.fillStyle = colorA;
+        tctx.fillRect(0, 0, 24, 24);
+        tctx.fillStyle = colorB;
+        tctx.beginPath();
+        tctx.moveTo(0, 0); tctx.lineTo(12, 0); tctx.lineTo(0, 12); tctx.closePath();
+        tctx.fill();
+        tctx.beginPath();
+        tctx.moveTo(24, 0); tctx.lineTo(24, 12); tctx.lineTo(12, 24); tctx.lineTo(0, 24); tctx.closePath();
+        tctx.fill();
+        return ctx.createPattern(tile, 'repeat');
+      }
+
+      function buildGrainCanvas() {
+        const g = document.createElement('canvas');
+        g.width = 128;
+        g.height = 128;
+        const gctx = g.getContext('2d');
+        const img = gctx.createImageData(128, 128);
+        const d = img.data;
+        const rng = mulberry32(13379);
+        for (let i = 0; i < d.length; i += 4) {
+          const v = rng() > 0.5 ? 255 : 0;
+          d[i] = v; d[i + 1] = v; d[i + 2] = v;
+          d[i + 3] = Math.floor(rng() * 34);
+        }
+        gctx.putImageData(img, 0, 0);
+        return g;
+      }
+
+      function buildScanlinePattern(ctx) {
+        const tile = document.createElement('canvas');
+        tile.width = 1;
+        tile.height = 3;
+        const tctx = tile.getContext('2d');
+        tctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+        tctx.fillRect(0, 0, 1, 1);
+        return ctx.createPattern(tile, 'repeat');
+      }
+
+      /* =========================================================================
+         SECTION 8: ENGINE STATE, OFF-SCREEN BUFFERS & RENDER LOOP
+         ========================================================================= */
+      const mainCanvas = document.getElementById('main-canvas');
+      const mainCtx = mainCanvas.getContext('2d', { alpha: false });
+      const coverBadgeEl = document.getElementById('cover-badge');
+      const coverThumbCanvas = document.getElementById('cover-thumb');
+      const coverTitleEl = document.getElementById('cover-title');
+      const coverSeedEl = document.getElementById('cover-seed-label');
+
+      const sceneCanvas = document.createElement('canvas');
+      const sceneCtx = sceneCanvas.getContext('2d', { alpha: false });
+
+      const prevFrameCanvas = document.createElement('canvas');
+      const prevFrameCtx = prevFrameCanvas.getContext('2d', { alpha: false });
+
+      const chromaCanvas = document.createElement('canvas');
+      const chromaCtx = chromaCanvas.getContext('2d');
+
+      const bgGradCanvas = document.createElement('canvas');
+      const bgGradCtx = bgGradCanvas.getContext('2d');
+
+      const bgGradStrobeCanvas = document.createElement('canvas');
+      const bgGradStrobeCtx = bgGradStrobeCanvas.getContext('2d');
+
+      const vigCanvas = document.createElement('canvas');
+      const vigCtx = vigCanvas.getContext('2d');
+
+      const grainTile = buildGrainCanvas();
+
+      const state = {
+        seedStr: `CG-${CFG.seed}`,
+        isPlaying: false,
+        hasHostInit: false,
+        hasHostTick: false,
+        hostTimeMs: 0,
+        currentTimeMs: 0,
+        totalDurationMs: DEFAULT_DURATION_MS,
+        rawLines: [],
+        lyricLines: buildDefaultDemoLines(),
+        timeline: [],
+        introShot: null,
+        song: null,
+        hostAccent: null,
+        coverUrl: '',
+        coverLoadSeq: 0,
+        seedSig: '',
+        palette: clampAggroPalette([255, 42, 75]),
+        patterns: { halftone: null, hazard: null, grain: null, scanline: null },
+        extBeat: {
+          energy: 0,
+          isDrumHit: false,
+          bass: 0,
+          mid: 0,
+          high: 0
+        },
+        prevCam: null,
+        prevShotIdx: -2,
+        hasPrevFrame: false,
+        needsRender: false,
+        width: 1280,
+        height: 720,
+        dpr: 1,
+        lastRafTime: 0
+      };
+
+      function rebuildPatterns() {
+        state.patterns.halftone = buildHalftonePattern(sceneCtx, state.palette.bg);
+        state.patterns.hazard = buildHazardPattern(sceneCtx, state.palette.accent, state.palette.bg);
+        state.patterns.grain = mainCtx.createPattern(grainTile, 'repeat');
+        state.patterns.scanline = buildScanlinePattern(mainCtx);
+
+        // Pre-bake quarter-resolution radial background glow & vignette preserving viewport aspect ratio
+        const vw = Math.max(1, state.width);
+        const vh = Math.max(1, state.height);
+        const aspect = vw / vh;
+        let bw = Math.max(128, Math.floor(vw * 0.25));
+        let bh = Math.max(128, Math.floor(vh * 0.25));
+        if (vw * 0.25 < 128 || vh * 0.25 < 128) {
+          if (aspect >= 1) {
+            bh = 128;
+            bw = Math.max(128, Math.round(128 * aspect));
+          } else {
+            bw = 128;
+            bh = Math.max(128, Math.round(128 / aspect));
+          }
+        }
+        const bcx = bw * 0.5;
+        const bcy = bh * 0.5;
+        const r0 = 10 * (bw / vw);
+        const r1 = Math.max(bw, bh) * 0.72;
+
+        bgGradCanvas.width = bw;
+        bgGradCanvas.height = bh;
+        const bgNorm = bgGradCtx.createRadialGradient(bcx, bcy, r0, bcx, bcy, r1);
+        bgNorm.addColorStop(0, state.palette.accentDarkHex + '55');
+        bgNorm.addColorStop(1, 'rgba(0,0,0,0.45)');
+        bgGradCtx.clearRect(0, 0, bw, bh);
+        bgGradCtx.fillStyle = bgNorm;
+        bgGradCtx.fillRect(0, 0, bw, bh);
+
+        bgGradStrobeCanvas.width = bw;
+        bgGradStrobeCanvas.height = bh;
+        const bgStr = bgGradStrobeCtx.createRadialGradient(bcx, bcy, r0, bcx, bcy, r1);
+        bgStr.addColorStop(0, 'rgba(0,0,0,0)');
+        bgStr.addColorStop(1, 'rgba(0,0,0,0.45)');
+        bgGradStrobeCtx.clearRect(0, 0, bw, bh);
+        bgGradStrobeCtx.fillStyle = bgStr;
+        bgGradStrobeCtx.fillRect(0, 0, bw, bh);
+
+        vigCanvas.width = bw;
+        vigCanvas.height = bh;
+        const vg = vigCtx.createRadialGradient(bcx, bcy, Math.min(bw, bh) * 0.32, bcx, bcy, Math.max(bw, bh) * 0.74);
+        vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vg.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+        vigCtx.clearRect(0, 0, bw, bh);
+        vigCtx.fillStyle = vg;
+        vigCtx.fillRect(0, 0, bw, bh);
+      }
+
+      function applyPaletteToCSS(palette) {
+        const root = document.documentElement.style;
+        root.setProperty('--hud-accent', palette.accentHex);
+        root.setProperty('--hud-accent-dark', palette.accentDarkHex);
+      }
+
+      function refreshCoverVisibility() {
+        const hide = (CFG.coverMode === 'palette-only');
+        coverBadgeEl.classList.toggle('hidden', hide);
+      }
+
+      function updateCoverLabels() {
+        const title = (state.song && state.song.name) ? String(state.song.name) : 'CHRONO GUILLOTINE // 断时巨刃';
+        coverTitleEl.textContent = title;
+        coverSeedEl.textContent = `SEED: ${CFG.seed}`;
+      }
+
+      function syncCoverArtwork(forceRedrawProcedural) {
+        const seq = ++state.coverLoadSeq;
+        if (state.coverUrl) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            if (seq !== state.coverLoadSeq) return;
+            const cctx = coverThumbCanvas.getContext('2d');
+            cctx.clearRect(0, 0, 256, 256);
+            const iw = img.naturalWidth || img.width || 256;
+            const ih = img.naturalHeight || img.height || 256;
+            const side = Math.min(iw, ih);
+            const sx = (iw - side) * 0.5;
+            const sy = (ih - side) * 0.5;
+            cctx.drawImage(img, sx, sy, side, side, 0, 0, 256, 256);
+
+            let rgb = null;
+            try {
+              rgb = extractDominantVividRgb(coverThumbCanvas);
+            } catch (err) {
+              // SecurityError fallback when external cover taints canvas
+              rgb = state.hostAccent || [255, 42, 75];
+            }
+            state.palette = clampAggroPalette(rgb);
+            applyPaletteToCSS(state.palette);
+            rebuildPatterns();
+            renderFrame(state.currentTimeMs, true);
+          };
+          img.onerror = () => {
+            if (seq !== state.coverLoadSeq) return;
+            generateProceduralCover(state.seedStr, coverThumbCanvas);
+            const fallbackRgb = state.hostAccent || extractDominantVividRgb(coverThumbCanvas);
+            state.palette = clampAggroPalette(fallbackRgb);
+            applyPaletteToCSS(state.palette);
+            rebuildPatterns();
+            renderFrame(state.currentTimeMs, true);
+          };
+          img.src = state.coverUrl;
+          return;
+        }
+
+        if (forceRedrawProcedural || !state.coverUrl) {
+          generateProceduralCover(state.seedStr, coverThumbCanvas);
+          const rgb = state.hostAccent || extractDominantVividRgb(coverThumbCanvas);
+          state.palette = clampAggroPalette(rgb);
+          applyPaletteToCSS(state.palette);
+          rebuildPatterns();
+        }
+      }
+
+      function rebuildTimeline() {
+        const songKey = (state.song && state.song.id) ? String(state.song.id) : '';
+        state.seedStr = songKey ? `CG-${CFG.seed}-${songKey}` : `CG-${CFG.seed}`;
+        state.timeline = buildSeededTimeline(
+          state.seedStr,
+          state.totalDurationMs,
+          state.lyricLines,
+          SHOT_POOL,
+          CFG.shotOrder
+        );
+
+        // Build intro shot when first lyric starts after 400ms
+        state.introShot = null;
+        if (state.timeline.length && state.timeline[0].startMs > 400) {
+          const first = state.timeline[0];
+          const songTitle = (state.song && state.song.name) ? String(state.song.name) : 'CHRONO';
+          state.introShot = {
+            index: -1,
+            tag: 'S0',
+            startMs: 0,
+            endMs: first.startMs,
+            line: {
+              startMs: 0,
+              endMs: first.startMs,
+              text: songTitle,
+              sub: 'STANDBY',
+              tokens: [{ text: songTitle, startMs: 0, endMs: first.startMs }]
+            },
+            director: first.director,
+            params: first.params
+          };
+        }
+      }
+
+      function getActiveShot(timeMs) {
+        const tl = state.timeline;
+        if (!tl.length) return null;
+        if (timeMs < tl[0].startMs) {
+          return state.introShot || tl[0];
+        }
+        for (let i = 0; i < tl.length; i++) {
+          if (timeMs >= tl[i].startMs && timeMs < tl[i].endMs) return tl[i];
+          if (i + 1 < tl.length && timeMs >= tl[i].endMs && timeMs < tl[i + 1].startMs) {
+            return tl[i];
+          }
+        }
+        return tl[tl.length - 1];
+      }
+
+      function evaluatePolarityStrobe(timeMs, shot, beatPhase, extHit, prof) {
+        const pal = state.palette;
+        const strobeMode = (prof && prof.strobeMode) || 'full';
+        const prob = shot.params.strobeProb * clamp(CFG.beatImpulse, 0, 2);
+
+        let mode = 'normal';
+        const msInShot = timeMs - shot.startMs;
+        const msToEnd = shot.endMs - timeMs;
+
+        if (strobeMode === 'off') {
+          mode = 'normal';
+        } else if (strobeMode === 'soft') {
+          if (prob > 0.15 && msInShot < 32) {
+            mode = 'invert';
+          } else if (extHit && prob > 0.35) {
+            mode = 'invert';
+          } else if (CFG.simBeat && beatPhase < 0.08) {
+            const beatIdx = Math.floor(timeMs / BEAT_MS);
+            const roll = mulberry32((shot.params.shotSeed ^ Math.imul(beatIdx + 1, 2246822519)) >>> 0)();
+            if (roll < prob * 0.18) {
+              mode = 'invert';
+            }
+          }
+        } else {
+          if (prob > 0.15 && (msInShot < 42 || (msToEnd >= 0 && msToEnd < 42))) {
+            mode = (shot.index % 2 === 0) ? 'invert' : 'accentFlood';
+          } else if (extHit && prob > 0.2) {
+            mode = 'invert';
+          } else if (CFG.simBeat && beatPhase < 0.115) {
+            const beatIdx = Math.floor(timeMs / BEAT_MS);
+            const roll = mulberry32((shot.params.shotSeed ^ Math.imul(beatIdx + 1, 2246822519)) >>> 0)();
+            if (roll < prob * 0.45) {
+              if (roll < prob * 0.12) mode = 'whiteout';
+              else if (roll < prob * 0.26) mode = 'accentFlood';
+              else mode = 'invert';
+            }
+          }
+        }
+
+        if (mode === 'invert') {
+          return {
+            mode,
+            bg: pal.primary,
+            primary: pal.bg,
+            accent: pal.accent,
+            accentDark: pal.muted,
+            muted: pal.accentDark
+          };
+        }
+        if (mode === 'accentFlood') {
+          return {
+            mode,
+            bg: pal.accent,
+            primary: pal.bg,
+            accent: pal.primary,
+            accentDark: pal.bg,
+            muted: pal.primary
+          };
+        }
+        if (mode === 'whiteout') {
+          return {
+            mode,
+            bg: pal.primary,
+            primary: pal.accent,
+            accent: pal.bg,
+            accentDark: pal.bg,
+            muted: pal.accent
+          };
+        }
+        return {
+          mode: 'normal',
+          bg: pal.bg,
+          primary: pal.primary,
+          accent: pal.accent,
+          accentDark: pal.accentDark,
+          muted: pal.muted
+        };
+      }
+
+      function drawEditorialChrome(ctx, w, h, shot, u, p, beatPhase) {
+        ctx.save();
+        const pad = Math.max(16, Math.min(w, h) * 0.025);
+        const corner = 20;
+        const bottomY = h - pad;
+
+        ctx.strokeStyle = p.muted;
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(pad, bottomY - corner); ctx.lineTo(pad, bottomY); ctx.lineTo(pad + corner, bottomY);
+        ctx.moveTo(w - pad - corner, bottomY); ctx.lineTo(w - pad, bottomY); ctx.lineTo(w - pad, bottomY - corner);
+        ctx.stroke();
+
+        // Dynamic beat equalizer slash bar on right edge
+        const barH = 74;
+        const barY = h * 0.5 - barH * 0.5;
+        const beatEnergy = CFG.simBeat
+          ? Math.max(Math.exp(-beatPhase * 6), clamp01(state.extBeat.energy))
+          : clamp01(state.extBeat.energy);
+        ctx.fillStyle = p.accent;
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(w - pad - 4, barY + barH * (1 - beatEnergy), 4, barH * beatEnergy);
+        ctx.strokeStyle = p.primary;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(w - pad - 4, barY, 4, barH);
+
+        // Micro telemetry stamp on bottom-left corner
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = p.primary;
+        ctx.font = `700 10px ${MONO_FONT_STACK}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `${shot.tag} // ${shot.director.code} // D:${shot.params.extrudeDepth} // FOV:${shot.params.fovScale}`,
+          pad + 6,
+          bottomY - 7
+        );
+        ctx.restore();
+      }
+
+      function renderFrame(timeMs, isStepOrScrub = false) {
+        const w = state.width;
+        const h = state.height;
+        const dpr = state.dpr;
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const qCfg = QCFG[CFG.quality] || QCFG.high;
+
+        const shot = getActiveShot(timeMs);
+        if (!shot) return;
+
+        const shotDur = Math.max(1, shot.endMs - shot.startMs);
+        const u = clamp01((timeMs - shot.startMs) / shotDur);
+
+        const beatPhase = (timeMs % BEAT_MS) / BEAT_MS;
+        const halfBeatPhase = (timeMs % HALF_BEAT_MS) / HALF_BEAT_MS;
+        const prof = resolveProfile();
+        const simBeatMult = CFG.simBeat ? 1 : 0;
+        const extEnergy = state.extBeat.energy;
+        const impulseScale = CFG.beatImpulse * prof.impScale * (simBeatMult + extEnergy * 0.9);
+        const dynScale = CFG.cameraDynamics * prof.camScale;
+
+        const effParams = qCfg.propScale === 1.0
+          ? shot.params
+          : {
+              ...shot.params,
+              propDensity: Number((shot.params.propDensity * qCfg.propScale).toFixed(2))
+            };
+
+        const lyric = getLyricState(shot, timeMs);
+        const strobePolarity = evaluatePolarityStrobe(timeMs, shot, beatPhase, state.extBeat.isDrumHit, prof);
+
+        // 1. Compute 3-Layer Additive Camera Rig (Rig_Drift + Rig_Impulse + Rig_Micro)
+        const shakeOn = !!CFG.shake;
+        const camImpulseScale = shakeOn ? impulseScale : 0;
+
+        const baseCam = shot.director.getCamera({
+          u, timeMs, beatPhase, halfBeatPhase,
+          params: effParams,
+          impulseScale: camImpulseScale,
+          dynScale,
+          prof,
+          width: w,
+          height: h
+        });
+
+        const driftX = Math.sin(timeMs * 0.0021) * 14 * dynScale;
+        const driftY = Math.cos(timeMs * 0.0017) * 10 * dynScale;
+
+        const kickDecay = Math.exp(-beatPhase * 14 * (BEAT_MS / 1000) * 2.5) * impulseScale;
+        const snareWindow = ((Math.floor(timeMs / BEAT_MS) % 2) === 1);
+        const snareDecay = snareWindow ? Math.exp(-beatPhase * 9.5) * impulseScale : 0;
+
+        const shakeMag = shakeOn ? (kickDecay * 11 + snareDecay * 14 + extEnergy * 15) * dynScale * prof.shakeScale : 0;
+        const microX = shakeOn ? Math.sin(timeMs * 0.047) * shakeMag : 0;
+        const microY = shakeOn ? Math.cos(timeMs * 0.059) * shakeMag : 0;
+        const microRoll = shakeOn ? Math.sin(timeMs * 0.041) * 0.025 * shakeMag * 0.1 : 0;
+        const camZImpulse = shakeOn ? kickDecay * 32 * dynScale : 0;
+        const camFovPunch = shakeOn ? (1 + clamp(extEnergy * 0.18, 0, 0.25)) : 1;
+
+        const cam = prepareCameraTrig({
+          x: baseCam.x + driftX + microX,
+          y: baseCam.y + driftY + microY,
+          z: baseCam.z - camZImpulse,
+          yaw: baseCam.yaw,
+          pitch: baseCam.pitch,
+          roll: baseCam.roll + microRoll,
+          fov: baseCam.fov * camFovPunch
+        });
+
+        let camSpeed = 0;
+        let velDx = 0, velDy = 0;
+        const shotSwitched = (state.prevShotIdx !== shot.index);
+        if (state.prevCam && !shotSwitched && !isStepOrScrub) {
+          const dx = cam.x - state.prevCam.x;
+          const dy = cam.y - state.prevCam.y;
+          const dz = cam.z - state.prevCam.z;
+          const dRot = Math.abs(cam.yaw - state.prevCam.yaw) + Math.abs(cam.pitch - state.prevCam.pitch) + Math.abs(cam.roll - state.prevCam.roll);
+          const dFov = Math.abs(cam.fov - state.prevCam.fov) / Math.max(1, w);
+          const transSpeed = Math.hypot(dx, dy, dz) / 70;
+          camSpeed = clamp(transSpeed * 0.45 + dRot * 3.8 + dFov * 4.5, 0, 1.5);
+          velDx = clamp(dx * 0.12, -16, 16);
+          velDy = clamp(dy * 0.12, -16, 16);
+        } else {
+          camSpeed = clamp((kickDecay * 0.48 + (u > 0.87 ? 0.85 : 0)), 0, 1);
+        }
+
+        const blurAmt = Math.min(1, camSpeed * dynScale);
+
+        // 2. Render 3D Scene into Offscreen sceneCanvas
+        sceneCtx.save();
+        sceneCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        sceneCtx.fillStyle = strobePolarity.bg;
+        sceneCtx.fillRect(0, 0, w, h);
+
+        sceneCtx.drawImage(
+          strobePolarity.mode === 'normal' ? bgGradCanvas : bgGradStrobeCanvas,
+          0, 0, w, h
+        );
+
+        const renderQueue = [];
+        shot.director.render({
+          queue: renderQueue,
+          cam, cx, cy, w, h,
+          palette: state.palette,
+          strobePolarity,
+          u, timeMs, beatPhase, halfBeatPhase,
+          params: effParams,
+          lyric,
+          impulseScale,
+          dynScale,
+          prof
+        });
+
+        renderQueue.sort((a, b) => b.cz - a.cz);
+        for (let i = 0; i < renderQueue.length; i++) {
+          renderQueue[i].draw(sceneCtx, state.patterns);
+        }
+
+        drawEditorialChrome(sceneCtx, w, h, shot, u, strobePolarity, beatPhase);
+        sceneCtx.restore();
+
+        // 3. AE COMPOSITING GLUE ON MAIN VISIBLE CANVAS (3 PASSES)
+        mainCtx.save();
+        mainCtx.setTransform(1, 0, 0, 1, 0, 0);
+        mainCtx.globalCompositeOperation = 'source-over';
+        mainCtx.globalAlpha = 1;
+        mainCtx.drawImage(sceneCanvas, 0, 0);
+
+        // PASS 1: Motion smear ghost
+        if (qCfg.allowSmear && state.hasPrevFrame && !shotSwitched && blurAmt > 0.08) {
+          mainCtx.save();
+          const smearAlpha = Math.min(prof.smearMax, blurAmt * 0.48);
+          const zoomSmear = 1 + blurAmt * 0.032;
+          mainCtx.globalAlpha = smearAlpha;
+          mainCtx.translate(mainCanvas.width * 0.5 - velDx * dpr, mainCanvas.height * 0.5 - velDy * dpr);
+          mainCtx.scale(zoomSmear, zoomSmear);
+          mainCtx.drawImage(prevFrameCanvas, -mainCanvas.width * 0.5, -mainCanvas.height * 0.5, mainCanvas.width, mainCanvas.height);
+          mainCtx.restore();
+        }
+
+        // PASS 2: Velocity-bound RGB Chromatic Split
+        const drumTrigger = (CFG.simBeat && beatPhase < 0.13) || state.extBeat.isDrumHit || state.extBeat.energy > 0.45 || u > 0.87;
+        if (CFG.chroma && qCfg.allowChroma && (blurAmt > 0.14 || (drumTrigger && CFG.beatImpulse > 0.35))) {
+          const splitStrength = Math.max(blurAmt, drumTrigger ? 0.38 * CFG.beatImpulse : 0);
+          const dxPx = (2 + splitStrength * prof.chromaMax) * dpr;
+          const cw = chromaCanvas.width;
+          const ch = chromaCanvas.height;
+
+          chromaCtx.globalCompositeOperation = 'source-over';
+          chromaCtx.clearRect(0, 0, cw, ch);
+          chromaCtx.drawImage(sceneCanvas, 0, 0, cw, ch);
+          chromaCtx.globalCompositeOperation = 'multiply';
+          chromaCtx.fillStyle = state.palette.accentHex;
+          chromaCtx.fillRect(0, 0, cw, ch);
+
+          mainCtx.save();
+          mainCtx.globalCompositeOperation = 'lighter';
+          mainCtx.globalAlpha = clamp(0.18 + splitStrength * 0.24, 0.15, 0.42);
+          mainCtx.drawImage(chromaCanvas, -dxPx, -velDy * 0.25 * dpr, mainCanvas.width, mainCanvas.height);
+
+          chromaCtx.globalCompositeOperation = 'source-over';
+          chromaCtx.clearRect(0, 0, cw, ch);
+          chromaCtx.drawImage(sceneCanvas, 0, 0, cw, ch);
+          chromaCtx.globalCompositeOperation = 'multiply';
+          chromaCtx.fillStyle = state.palette.compHex;
+          chromaCtx.fillRect(0, 0, cw, ch);
+
+          mainCtx.drawImage(chromaCanvas, dxPx, velDy * 0.25 * dpr, mainCanvas.width, mainCanvas.height);
+          mainCtx.restore();
+        }
+
+        // PASS 3: 3px Horizontal Scanlines + Shifted Cached Film Grain + Deep Radial Vignette
+        mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (CFG.scanlines && state.patterns.scanline) {
+          mainCtx.fillStyle = state.patterns.scanline;
+          mainCtx.fillRect(0, 0, w, h);
+        }
+
+        if (CFG.grain && state.patterns.grain) {
+          const grainRng = mulberry32((Math.floor(timeMs) * 2654435761) >>> 0);
+          const gx = Math.floor(grainRng() * 128);
+          const gy = Math.floor(grainRng() * 128);
+          mainCtx.save();
+          mainCtx.globalAlpha = 0.28;
+          mainCtx.translate(-gx, -gy);
+          mainCtx.fillStyle = state.patterns.grain;
+          mainCtx.fillRect(gx, gy, w + 128, h + 128);
+          mainCtx.restore();
+        }
+
+        mainCtx.drawImage(vigCanvas, 0, 0, w, h);
+
+        mainCtx.restore();
+
+        prevFrameCtx.setTransform(1, 0, 0, 1, 0, 0);
+        prevFrameCtx.drawImage(sceneCanvas, 0, 0, prevFrameCanvas.width, prevFrameCanvas.height);
+        state.hasPrevFrame = true;
+        state.prevCam = cam;
+        state.prevShotIdx = shot.index;
+      }
+
+      /* =========================================================================
+         SECTION 9: RESIZE & 60FPS MAIN LOOP
+         ========================================================================= */
+      function resizeCanvas() {
+        const wrap = document.getElementById('stage-wrap');
+        const rect = wrap.getBoundingClientRect();
+        const qCfg = QCFG[CFG.quality] || QCFG.high;
+        state.width = Math.max(320, Math.floor(rect.width || window.innerWidth || 1280));
+        state.height = Math.max(240, Math.floor(rect.height || window.innerHeight || 720));
+        state.dpr = Math.min(window.devicePixelRatio || 1, qCfg.maxDpr);
+
+        const pw = Math.floor(state.width * state.dpr);
+        const ph = Math.floor(state.height * state.dpr);
+
+        mainCanvas.width = pw;
+        mainCanvas.height = ph;
+        sceneCanvas.width = pw;
+        sceneCanvas.height = ph;
+
+        const halfW = Math.max(160, Math.floor(pw * 0.5));
+        const halfH = Math.max(120, Math.floor(ph * 0.5));
+        prevFrameCanvas.width = halfW;
+        prevFrameCanvas.height = halfH;
+
+        chromaCanvas.width = halfW;
+        chromaCanvas.height = halfH;
+
+        state.hasPrevFrame = false;
+        rebuildPatterns();
+        renderFrame(state.currentTimeMs, true);
+      }
+
+      function rafLoop(now) {
+        if (!state.lastRafTime) state.lastRafTime = now;
+        const dt = Math.min(60, Math.max(0, now - state.lastRafTime));
+        state.lastRafTime = now;
+
+        if (state.isPlaying) {
+          state.currentTimeMs += dt;
+          if (!state.hasHostTick && state.totalDurationMs > 0 && state.currentTimeMs >= state.totalDurationMs) {
+            state.currentTimeMs %= state.totalDurationMs;
+          }
+          renderFrame(state.currentTimeMs, false);
+        } else if (state.extBeat.energy > 0.01 || state.needsRender) {
+          renderFrame(state.currentTimeMs, state.needsRender);
+          state.needsRender = false;
+        }
+
+        if (state.extBeat.energy > 0) {
+          state.extBeat.energy *= Math.pow(0.84, dt / 16.6667);
+          if (state.extBeat.energy < 0.01) state.extBeat.energy = 0;
+        }
+        state.extBeat.isDrumHit = false;
+
+        requestAnimationFrame(rafLoop);
+      }
+
+      /* =========================================================================
+         SECTION 10: LIZI HOST PROTOCOL & window.__stagePanel
+         ========================================================================= */
+      function buildInstrumentalFallbackLines(durationMs, song) {
+        const title = (song && song.name) ? String(song.name).trim() : 'CHRONO GUILLOTINE';
+        const dur = Math.max(20000, durationMs || 20000);
+        const count = 7;
+        const step = dur / count;
+        const lines = [];
+        for (let i = 0; i < count; i++) {
+          const s = i * step;
+          const e = (i + 1) * step;
+          lines.push({
+            startMs: s,
+            endMs: e,
+            text: title,
+            sub: `INS_0${i + 1}`,
+            tokens: [{ text: title, startMs: s, endMs: e }]
+          });
+        }
+        return lines;
+      }
+
+      function onInit(p) {
+        const raw = (Array.isArray(p.lines) ? p.lines.slice() : []).sort((a, b) => numOr(a.t, 0) - numOr(b.t, 0));
+        const nextSong = p.song || null;
+        const nextCoverUrl = (nextSong && nextSong.cover) ? String(nextSong.cover) : '';
+        const nextAccent = normalizeAccentRgb(p.accent);
+        const durationMs = Math.max(0, numOr(p.duration, 0) * 1000);
+
+        const accentChanged = !state.hostAccent
+          || state.hostAccent[0] !== nextAccent[0]
+          || state.hostAccent[1] !== nextAccent[1]
+          || state.hostAccent[2] !== nextAccent[2];
+        const coverChanged = state.coverUrl !== nextCoverUrl;
+        const songChanged = (state.song && state.song.id) !== (nextSong && nextSong.id)
+          || (state.song && state.song.name) !== (nextSong && nextSong.name);
+
+        state.hasHostInit = true;
+        state.song = nextSong;
+        state.hostAccent = nextAccent;
+        state.coverUrl = nextCoverUrl;
+        const songId = (nextSong && nextSong.id) ? String(nextSong.id) : '';
+        state.seedStr = songId ? `CG-${CFG.seed}-${songId}` : `CG-${CFG.seed}`;
+        if (durationMs > 0) state.totalDurationMs = durationMs;
+
+        updateCoverLabels();
+        refreshCoverVisibility();
+
+        if (accentChanged) {
+          state.palette = clampAggroPalette(state.hostAccent);
+          applyPaletteToCSS(state.palette);
+          rebuildPatterns();
+        }
+        if (coverChanged || songChanged) {
+          syncCoverArtwork(true);
+        }
+
+        const firstT = raw.length ? numOr(raw[0].t, 0) : 0;
+        const firstCharsLen = (raw.length && Array.isArray(raw[0].chars)) ? raw[0].chars.length : 0;
+        const firstText = raw.length ? String(raw[0].text || '') : '';
+        const sig = `${songId}|${raw.length}|${firstT}|${firstCharsLen}|${firstText}`;
+
+        if (sig === state.seedSig) {
+          if (accentChanged) state.needsRender = true;
+          return;
+        }
+        state.seedSig = sig;
+
+        const visible = raw.filter((l) => String(l && l.text ? l.text : '').trim().length > 0);
+        state.rawLines = visible;
+
+        if (visible.length > 0) {
+          state.lyricLines = buildLinesFromRaw(visible);
+          const lastEndMs = state.lyricLines[state.lyricLines.length - 1].endMs;
+          state.totalDurationMs = Math.max(durationMs || 0, lastEndMs, 2000);
+        } else {
+          state.lyricLines = buildInstrumentalFallbackLines(durationMs, nextSong);
+          state.totalDurationMs = state.lyricLines[state.lyricLines.length - 1].endMs;
+        }
+
+        rebuildTimeline();
+        state.hasPrevFrame = false;
+        state.prevShotIdx = -2;
+        renderFrame(state.currentTimeMs, true);
+      }
+
+      function onTick(p) {
+        const hostMs = Math.max(0, numOr(p.time, 0) * 1000);
+        const wasPlaying = state.isPlaying;
+        state.isPlaying = !!p.playing;
+        state.hostTimeMs = hostMs;
+        state.hasHostTick = true;
+
+        const diff = hostMs - state.currentTimeMs;
+        if (!state.isPlaying) {
+          if (Math.abs(diff) > 1 || wasPlaying) {
+            state.currentTimeMs = hostMs;
+            state.hasPrevFrame = false;
+            renderFrame(state.currentTimeMs, true);
+          }
+        } else {
+          if (Math.abs(diff) > 350 || !wasPlaying) {
+            state.currentTimeMs = hostMs;
+            state.hasPrevFrame = false;
+            state.lastRafTime = performance.now();
+          } else {
+            state.currentTimeMs += diff * 0.25;
+          }
+        }
+      }
+
+      function onBeat(p) {
+        const lvl = clamp(numOr(p.level, 0), 0, 1.5);
+        if (lvl > 0.02) {
+          state.extBeat.energy = Math.max(state.extBeat.energy, lvl);
+          state.extBeat.bass = Math.max(state.extBeat.bass, lvl);
+          if (lvl > 0.35) state.extBeat.isDrumHit = true;
+        }
+      }
+
+      function onKick(p) {
+        const lvl = clamp(numOr(p.level, 0), 0, 1.5);
+        if (lvl > 0.02) {
+          state.extBeat.energy = Math.max(state.extBeat.energy, lvl * 1.15);
+          state.extBeat.bass = Math.max(state.extBeat.bass, lvl * 1.15);
+          if (lvl > 0.25) state.extBeat.isDrumHit = true;
+        }
+      }
+
+      function onLive(p) {
+        const playing = (p.playing === undefined) ? true : !!p.playing;
+        if (!playing) return;
+        const bass = clamp(numOr(p.bass, 0), 0, 1.5);
+        const mid = clamp(numOr(p.mid, 0), 0, 1.5);
+        const treble = clamp(numOr(p.treble, 0), 0, 1.5);
+        const energy = clamp(bass * 0.65 + mid * 0.25 + treble * 0.15, 0, 1.5);
+        state.extBeat.bass = bass;
+        state.extBeat.mid = mid;
+        state.extBeat.high = treble;
+        state.extBeat.energy = Math.max(state.extBeat.energy, energy);
+      }
+
+      function applySetting(key, value) {
+        switch (key) {
+          case 'preset': {
+            const pv = (value === 'raw' || value === 'balanced' || value === 'calm') ? value : DEFAULTS.preset;
+            if (CFG.preset !== pv) {
+              CFG.preset = pv;
+              state.hasPrevFrame = false;
+              state.needsRender = true;
+            }
+            break;
+          }
+          case 'shake': {
+            CFG.shake = switchOn(value);
+            state.needsRender = true;
+            break;
+          }
+          case 'textMode': {
+            const tm = (value === 'auto' || value === 'line_hi' || value === 'token') ? value : DEFAULTS.textMode;
+            if (CFG.textMode !== tm) {
+              CFG.textMode = tm;
+              state.hasPrevFrame = false;
+              state.needsRender = true;
+            }
+            break;
+          }
+          case 'textLevel': {
+            const tl = (value === 'auto' || value === 'lock' || value === 'soft' || value === 'free') ? value : DEFAULTS.textLevel;
+            if (CFG.textLevel !== tl) {
+              CFG.textLevel = tl;
+              state.hasPrevFrame = false;
+              state.needsRender = true;
+            }
+            break;
+          }
+          case 'strobeMode': {
+            const sm = (value === 'auto' || value === 'full' || value === 'soft' || value === 'off') ? value : DEFAULTS.strobeMode;
+            if (CFG.strobeMode !== sm) {
+              CFG.strobeMode = sm;
+              state.needsRender = true;
+            }
+            break;
+          }
+          case 'safeFit': {
+            CFG.safeFit = switchOn(value);
+            state.hasPrevFrame = false;
+            state.needsRender = true;
+            break;
+          }
+          case 'cameraDynamics': {
+            CFG.cameraDynamics = clamp(numOr(value, DEFAULTS.cameraDynamics), 0.2, 2);
+            state.needsRender = true;
+            break;
+          }
+          case 'beatImpulse': {
+            CFG.beatImpulse = clamp(numOr(value, DEFAULTS.beatImpulse), 0, 2);
+            state.needsRender = true;
+            break;
+          }
+          case 'simBeat': {
+            CFG.simBeat = switchOn(value);
+            state.needsRender = true;
+            break;
+          }
+          case 'coverMode': {
+            const cm = (value === 'auto' || value === 'show' || value === 'palette-only') ? value : DEFAULTS.coverMode;
+            if (CFG.coverMode !== cm) {
+              CFG.coverMode = cm;
+              refreshCoverVisibility();
+              state.needsRender = true;
+            }
+            break;
+          }
+          case 'seed': {
+            const nextSeed = clamp(Math.round(numOr(value, DEFAULTS.seed)), 1, 9999);
+            if (CFG.seed !== nextSeed) {
+              CFG.seed = nextSeed;
+              updateCoverLabels();
+              rebuildTimeline();
+              if (!state.coverUrl) {
+                syncCoverArtwork(true);
+              }
+              state.hasPrevFrame = false;
+              renderFrame(state.currentTimeMs, true);
+            }
+            break;
+          }
+          case 'shotOrder': {
+            const so = (value === 'random' || value === 'fixed') ? value : DEFAULTS.shotOrder;
+            if (CFG.shotOrder !== so) {
+              CFG.shotOrder = so;
+              rebuildTimeline();
+              state.hasPrevFrame = false;
+              renderFrame(state.currentTimeMs, true);
+            }
+            break;
+          }
+          case 'tokenize': {
+            const tk = (value === 'word' || value === 'char' || value === 'line') ? value : DEFAULTS.tokenize;
+            if (CFG.tokenize !== tk) {
+              CFG.tokenize = tk;
+              if (state.rawLines.length > 0) {
+                state.lyricLines = buildLinesFromRaw(state.rawLines);
+                rebuildTimeline();
+              }
+              state.hasPrevFrame = false;
+              renderFrame(state.currentTimeMs, true);
+            }
+            break;
+          }
+          case 'chroma': {
+            CFG.chroma = switchOn(value);
+            state.needsRender = true;
+            break;
+          }
+          case 'grain': {
+            CFG.grain = switchOn(value);
+            state.needsRender = true;
+            break;
+          }
+          case 'scanlines': {
+            CFG.scanlines = switchOn(value);
+            state.needsRender = true;
+            break;
+          }
+          case 'quality': {
+            const q = (value === 'high' || value === 'mid' || value === 'low') ? value : DEFAULTS.quality;
+            if (CFG.quality !== q) {
+              CFG.quality = q;
+              resizeCanvas();
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || d.__c100 !== 1) return;
+        const p = d.payload || {};
+        if (d.type === 'init') onInit(p);
+        else if (d.type === 'tick') onTick(p);
+        else if (d.type === 'beat') onBeat(p);
+        else if (d.type === 'kick') onKick(p);
+        else if (d.type === 'live') onLive(p);
+        else if (d.type === 'setting') applySetting(p.key, p.value);
+      });
+
+      window.__stagePanel = {
+        title: '断时巨刃',
+        hint: '高反差 AE 工业机械 3D 排字舞台，7 套导演构图按句硬切，支持预设强度、整句高亮与水平锁定实时切换。',
+        items: [
+          {
+            key: 'preset', label: '视觉强度预设', type: 'segment', def: 'balanced',
+            options: [{ v: 'raw', t: '原版' }, { v: 'balanced', t: '缓和' }, { v: 'calm', t: '克制' }]
+          },
+          { key: 'shake', label: '镜头震颤（关即不颤）', type: 'switch', def: false },
+          {
+            key: 'textMode', label: '歌词排布模式', type: 'segment', def: 'auto',
+            options: [{ v: 'auto', t: '随预设' }, { v: 'line_hi', t: '整句高亮' }, { v: 'token', t: '单词快切' }]
+          },
+          {
+            key: 'textLevel', label: '文字水平锁定', type: 'segment', def: 'auto',
+            options: [{ v: 'auto', t: '随预设' }, { v: 'lock', t: '水平锁定' }, { v: 'soft', t: '轻微倾角' }, { v: 'free', t: '随镜头转' }]
+          },
+          {
+            key: 'strobeMode', label: '频闪强度', type: 'segment', def: 'auto',
+            options: [{ v: 'auto', t: '随预设' }, { v: 'full', t: '原版强闪' }, { v: 'soft', t: '柔和切闪' }, { v: 'off', t: '关闭' }]
+          },
+          { key: 'safeFit', label: '视口防裁切', type: 'switch', def: true },
+          { key: 'cameraDynamics', label: '镜头幅度', type: 'range', min: 0.2, max: 2, step: 0.05, def: 1.15 },
+          { key: 'beatImpulse', label: '节拍冲击', type: 'range', min: 0, max: 2, step: 0.05, def: 1.20 },
+          { key: 'simBeat', label: '无鼓点模拟节拍', type: 'switch', def: true },
+          {
+            key: 'coverMode', label: '封面展示', type: 'segment', def: 'auto',
+            options: [{ v: 'auto', t: '自动' }, { v: 'show', t: '常显' }, { v: 'palette-only', t: '仅调色' }]
+          },
+          { key: 'seed', label: '排布种子', type: 'range', min: 1, max: 9999, step: 1, def: 4242 },
+          {
+            key: 'shotOrder', label: '构图顺序', type: 'segment', def: 'random',
+            options: [{ v: 'random', t: '轮换' }, { v: 'fixed', t: '顺序' }]
+          },
+          {
+            key: 'tokenize', label: '分词粒度', type: 'segment', def: 'word',
+            options: [{ v: 'word', t: '词块' }, { v: 'char', t: '逐字' }, { v: 'line', t: '整句' }]
+          },
+          { key: 'chroma', label: '色散重影', type: 'switch', def: true },
+          { key: 'grain', label: '胶片颗粒', type: 'switch', def: true },
+          { key: 'scanlines', label: '扫描线', type: 'switch', def: true },
+          {
+            key: 'quality', label: '画质', type: 'segment', def: 'high',
+            options: [{ v: 'high', t: '高' }, { v: 'mid', t: '中' }, { v: 'low', t: '低' }]
+          }
+        ]
+      };
+
+      /* =========================================================================
+         SECTION 11: BOOTSTRAP & READY HANDSHAKE
+         ========================================================================= */
+      function boot() {
+        updateCoverLabels();
+        refreshCoverVisibility();
+        generateProceduralCover(state.seedStr, coverThumbCanvas);
+        const initRgb = extractDominantVividRgb(coverThumbCanvas);
+        state.palette = clampAggroPalette(initRgb);
+        applyPaletteToCSS(state.palette);
+        rebuildTimeline();
+        resizeCanvas();
+
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('orientationchange', resizeCanvas);
+
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => {
+            textSliceCache.clear();
+            lineLayoutCache.clear();
+            lineSliceCache.clear();
+            renderFrame(state.currentTimeMs, true);
+          });
+        }
+
+        requestAnimationFrame(rafLoop);
+        try {
+          parent.postMessage({ __c100: 1, type: 'ready' }, '*');
+        } catch (err) { /* ignore when standalone */ }
+      }
+
+      if (document.readyState === 'loading') {
+        window.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>

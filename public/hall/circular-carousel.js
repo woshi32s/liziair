@@ -206,19 +206,7 @@
     const key = LEGACY_PRESET_ALIAS[id] || id;
     return PRESETS.find((p) => p.id === key) || PRESETS[0];
   }
-  function isDevEdition() {
-    try {
-      if (window.__liziStageCatalog && typeof window.__liziStageCatalog.edition === 'function') {
-        return window.__liziStageCatalog.edition() === 'dev';
-      }
-      if (document.body && document.body.dataset && document.body.dataset.stageEdition) {
-        return document.body.dataset.stageEdition === 'dev';
-      }
-      return localStorage.getItem('lizi.stage.edition') === 'dev';
-    } catch {
-      return false;
-    }
-  }
+  function hasCarouselPresets() { return true; }
   let currentPreset = loadPresetId();
 
   let active = null;               // 当前展开的环（null = 没展开，零 rAF）
@@ -416,43 +404,9 @@
     return all[0];
   }
 
-  /* ---------------- 跑马带分批预填（2026-11-09） ----------------
-     开环首帧不再一次补满：指针进入 / 按下跑马带时每帧补一批（app.js 的
-     marqAppendBatch，30 张），环开着时也继续补。每补一批就把新卡并进
-     active.unique，槽位虚拟化会在背面槽位自动换上新卡 —— 用户从第一下
-     拖动起就是 60fps，大歌单也仍然能一路拖到最后一张。 */
-  let fillRaf = 0;
-  function fillState() {
-    return (typeof window.__liziMarqueeFillState === 'function')
-      ? window.__liziMarqueeFillState() : null;
+  function ringCard(cards, i) {
+    return cards.get ? cards.get(i) : cards[i];
   }
-  function appendRingCards() {
-    const s = active;
-    if (!s || s.closing || !s.isMarquee) return;
-    const all = uniqueCards(getMarq(), s.kind);
-    if (all.length > s.unique.length) {
-      s.unique = all;          // 下标稳定（按 data-i/coll/malb 升序），只追加尾部
-      s.len = all.length;
-    }
-  }
-  function pumpMarqueeFill() {
-    if (fillRaf) return;
-    const step = window.__liziMarqueeFillStep;
-    if (typeof step !== 'function') return;
-    const st0 = fillState();
-    if (!st0 || st0.shown >= st0.total) return;
-    fillRaf = requestAnimationFrame(() => {
-      fillRaf = 0;
-      if (!getMarq()) return;
-      const prev = fillState();
-      if (!prev || prev.shown >= prev.total) return;
-      step();
-      appendRingCards();
-      const next = fillState();
-      if (next && next.shown > prev.shown && next.shown < next.total) pumpMarqueeFill();
-    });
-  }
-
   /* ---------------- 展开大环 ---------------- */
   function openRing(pressedCard) {
     const immRoot = pressedCard && pressedCard.closest ? pressedCard.closest(IMM_SEL) : null;
@@ -462,7 +416,8 @@
     /* 只把和按下卡同类的卡放进环（i / coll / malb / imm-t / imm-p）。 */
     const pressedKey = cardKey(pressedCard);
     const kind = pressedKey ? pressedKey.slice(0, pressedKey.indexOf(':')) : null;
-    const unique = uniqueCards(root, kind, isImm);
+    const virtual = isImm ? (kind==='imm-t' && window.__liziImmTracks?.()) : (kind==='i' && window.__liziRingTracks?.());
+    const unique = virtual || uniqueCards(root, kind, isImm);
     if (!unique.length) return false;
 
     /* 上次收起的对齐缓动可能还在跑（尤其 Esc/点空白 220ms 先收完）：
@@ -475,10 +430,13 @@
 
     /* 大厅跑马带优先从「上次收起时正前方」那张开始排；沉浸胶囊跑马带从
        当前手指拖住的那张卡直接展开。slot[0] 始终是 anchor，angle 0 在正前方。 */
-    let start = (!isImm && lastFrontKey != null)
-      ? unique.findIndex((el) => cardKey(el) === lastFrontKey)
-      : -1;
-    if (start < 0) start = unique.findIndex((el) => cardKey(el) === pressedKey);
+    const indexFor = key => {
+      if(!virtual)return unique.findIndex(el=>cardKey(el)===key);
+      const i=Number(String(key).split(':')[1]);
+      return /^(?:i|imm-t):\d+$/.test(key)&&i>=0&&i<unique.length?i:-1;
+    };
+    let start=(!isImm&&lastFrontKey!=null)?indexFor(lastFrontKey):-1;
+    if(start<0)start=indexFor(pressedKey);
     if (start < 0) start = 0;
 
     const vw = Math.max(1, window.innerWidth);
@@ -489,7 +447,8 @@
     /* 手机竖屏（≤560）要一屏正好三张完整卡：视口 390 时 RView=0.82vw≈320，
        侧卡偏移 R·sin(step)。取卡宽 110 → pitch 125.4 → step≈22.6°，
        三张卡分别落在 17.5–127.5 / 140–250 / 262.5–372.5，都在屏内。 */
-    const CARD_W = vw >= 760 ? 236 : (vw <= 560 ? 110 : 156);
+    const shortPhone = document.body.classList.contains('phone-single') && vw>vh && vh<=600;
+    const CARD_W = shortPhone ? clamp(Math.floor((vh-142)*.69),86,184) : vw >= 760 ? 236 : (vw <= 560 ? 110 : 156);
     const edgePad = 18;
     const pitch = CARD_W * 1.14;
 
@@ -525,46 +484,14 @@
     const rect = root.getBoundingClientRect();
     const topbar = document.getElementById('topbar');
     const topEdge = topbar ? Math.max(0, topbar.getBoundingClientRect().bottom) : 0;
-    const cx = clamp(rect.left + rect.width / 2, 0, vw);
-    const dev = isDevEdition();
+    const cx = shortPhone ? vw/2 : clamp(rect.left + rect.width / 2, 0, vw);
+    const dev = hasCarouselPresets();
     const activePresetId = dev ? currentPreset : 'circular-carousel';
-    const baseCy = rect.top + rect.height / 2;
+    const baseCy = shortPhone ? (vh+44)/2 : rect.top + rect.height / 2;
     const cy = computeCy(activePresetId, baseCy, vw, vh, R, cardH, topEdge);
 
     const presetMeta = getPresetMeta(activePresetId);
-    const barHtml = dev
-      ? ('<div class="hcc__bar" role="toolbar" aria-label="环形展示样式">' +
-          '<button type="button" class="hcc__step" data-hcc-act="prev" title="上一款样式 ( [ )" aria-label="上一款样式">‹</button>' +
-          `<button type="button" class="hcc__cur" data-hcc-act="drawer" aria-expanded="false" title="展开全部 52 款样式">` +
-            `<span class="hcc__cur-idx" id="hcc-cur-idx">${presetMeta.num}/52</span>` +
-            `<span id="hcc-cur-name">${presetMeta.name}</span>` +
-            `<span class="hcc__cur-sub" id="hcc-cur-en">${presetMeta.en}</span>` +
-            '<span aria-hidden="true">▾</span>' +
-          '</button>' +
-          '<button type="button" class="hcc__step" data-hcc-act="next" title="下一款样式 ( ] )" aria-label="下一款样式">›</button>' +
-          '<span class="hcc__bar-sep" aria-hidden="true"></span>' +
-          '<button type="button" class="hcc__act" data-hcc-act="pin" aria-pressed="false" title="锁住不自动收回，方便逐个拖动对比">常驻对比</button>' +
-          '<button type="button" class="hcc__act hcc__act--x" data-hcc-act="close" aria-label="收起">×</button>' +
-        '</div>' +
-        '<div class="hcc__drawer" hidden role="region" aria-label="全部 52 款展示样式">' +
-          '<div class="hcc__cats">' +
-            PRESET_CATS.map((c, ci) =>
-              `<button type="button" class="hcc__cat${ci === 0 ? ' is-on' : ''}" data-hcc-cat="${c.key}">${c.name} (${c.count})</button>`
-            ).join('') +
-          '</div>' +
-          '<div class="hcc__grid">' +
-            PRESETS.map((p) =>
-              `<button type="button" class="hcc__item${p.id === activePresetId ? ' is-on' : ''}" data-preset="${p.id}" data-cat="${p.cat}" aria-pressed="${p.id === activePresetId}">` +
-                `<span class="hcc__item-n">${p.num}</span>` +
-                '<span class="hcc__item-txt">' +
-                  `<span class="hcc__item-zh">${p.name}</span>` +
-                  `<span class="hcc__item-en">${p.en}</span>` +
-                '</span>' +
-              '</button>'
-            ).join('') +
-          '</div>' +
-        '</div>')
-      : '';
+    const barHtml = '<div class="hcc__bar hcc-end"><button type="button" class="hcc__act hcc__act--x" data-hcc-act="close" aria-label="收起">×</button></div>';
 
     const overlay = document.createElement('div');
     overlay.className = 'hcc';
@@ -584,7 +511,7 @@
       (dev ? '<div class="hcc__fx" aria-hidden="true"></div>' : '') +
       barHtml +
       '<div class="hcc__view"><div class="hcc__camera"><div class="hcc__ring"></div></div></div>' +
-      `<p class="hcc__hint">${dev ? '拖动旋转 · 点击播放 · [ / ] 顺序切 52 款 · Esc 收回' : '拖动旋转 · 点击播放 · Esc 收回'}</p>`;
+      `<p class="hcc__hint">拖动旋转 · 点击播放</p>`;
 
     const view = overlay.querySelector('.hcc__view');
     const camera = overlay.querySelector('.hcc__camera');
@@ -600,7 +527,7 @@
     const slots = [];
     for (let k = 0; k < n; k++) {
       const idx = modIndex(start + signedSlotOffset(k, 0, n), unique.length);
-      const orig = unique[idx];
+      const orig = ringCard(unique,idx);
       const slot = document.createElement('div');
       slot.className = 'hcc__slot';
       const vinyl = document.createElement('span');
@@ -645,9 +572,11 @@
       isImm,
       autoClose: true,
       kind: kind || 'i',           // 后台补卡时按同一类（i/coll/malb）合并
-      unique, len: unique.length,   // 虚拟化换卡时从这份原始卡里克隆
+      startIdx: start,             // 固定锚点：angle=0 对应的 unique 下标，快拖绝不丢索引
+      lastSyncStep: 0,             // 上次虚拟化同步的逻辑格数
+      unique, len: unique.length,   // 虚拟化换卡时从这份原始卡里原地复用更新
       makeCard: (idx) => {
-        const orig = active && active.unique[idx];
+        const orig = active && ringCard(active.unique,idx);
         if (!orig) return null;
         const card = orig.cloneNode(true);
         card.classList.add('hcc__card');
@@ -657,6 +586,7 @@
       },
       angle: 0, pitch: 0,       // angle 是 render 每帧读的唯一旋转量
       velocity: 0, target: null, // 松手后的惯性 / 吸附目标（目标由 s.angle 算出）
+      pendingClose: false,       // 等待惯性/弹簧停稳后再启动自动收环计时
       /* 俯仰角度按半径缩：R 越大，同样的角度在屏幕上位移越大。
          1500/R 让前排卡的上下浮动恒定在 ~26px 左右（随半径变化不再变夸张），
          只留「微微浮动」的手感；快速斜拖也不会把整排卡甩到屏幕下面。 */
@@ -679,7 +609,10 @@
     };
 
     root.classList.add('is-hcc-faded');
-    if (!isImm) pauseMarquee(root);
+    if (!isImm) {
+      pauseMarquee(root);
+      if (typeof window.__liziHallDragGuard === 'function') window.__liziHallDragGuard(true);
+    }
     ensureCss();
 
     const attachUiHover = (el) => {
@@ -748,7 +681,6 @@
 
     wake();
     /* 环开着时继续在后台补卡（指针已在按下时开始泵，这里只是兜底续上）。 */
-    if (!isImm) pumpMarqueeFill();
     return true;
   }
 
@@ -778,6 +710,13 @@
   }
 
   function frontKey(s) {
+    if (s.len > 1 && s.step > 0) {
+      const logicalStep = Math.round(-s.angle / s.step);
+      const trackIdx = modIndex(s.startIdx + logicalStep, s.len);
+      const orig = s.unique && ringCard(s.unique,trackIdx);
+      const k = orig ? cardKey(orig) : null;
+      if (k) return k;
+    }
     const slot = frontSlot(s, s.angle);
     return slot ? slot.key : null;
   }
@@ -792,10 +731,79 @@
     return off;
   }
 
-  /* 槽位虚拟化的换卡动作：只能在槽位不可见（环背面）时调用。
-     必须重新补上 .hcc__card / dataset.key，并调用 prepareCloneImages()
-     （去 lazy + 加载失败兜底）——点击命中（card.dataset.key）、
-     frontKey/frontScreenX、收起时按 key 对齐跑马带，全都读这些。 */
+  /* 原地复用槽位 DOM 换卡：只改 key、封面 src、歌名/副标题文本，彻底避免拖拽期间
+     反复 cloneNode + replaceChild 造成的重排卡顿；仅当原卡与目标卡结构不一致时兜底克隆。 */
+  function patchSlotCard(s, slot, idx) {
+    const orig = s.unique && ringCard(s.unique,idx);
+    if (!orig) return false;
+    const key = cardKey(orig);
+    const curCard = slot.card;
+    const origImg = orig.querySelector('img');
+    const curImg = curCard ? curCard.querySelector('img') : null;
+    if (!curCard || (!!origImg !== !!curImg)) {
+      return replaceSlotCard(s, slot, idx);
+    }
+    curCard.dataset.key = key;
+    if(orig.dataset.i!=null)curCard.dataset.i=orig.dataset.i;
+    if(orig.dataset.immTrack!=null)curCard.dataset.immTrack=orig.dataset.immTrack;
+    if(orig.dataset.immPl!=null)curCard.dataset.immPl=orig.dataset.immPl;
+    if(s.isImm){
+      for(const selector of ['.imm-card__name','.imm-card__sub']){
+        const from=orig.querySelector(selector),to=curCard.querySelector(selector);
+        if(from&&to)to.textContent=from.textContent;
+      }
+      curCard.classList.toggle('is-playing',orig.classList.contains('is-playing'));
+      curCard.querySelector('.imm-card__badge')?.remove();
+      const badge=orig.querySelector('.imm-card__badge');
+      if(badge)curCard.querySelector('.imm-card__art')?.append(badge.cloneNode(true));
+    }
+    if (orig.hasAttribute('aria-label')) curCard.setAttribute('aria-label', orig.getAttribute('aria-label'));
+    if (orig.hasAttribute('title')) curCard.setAttribute('title', orig.getAttribute('title'));
+    else curCard.removeAttribute('title');
+
+    if (origImg && curImg) {
+      const src = origImg.getAttribute('src') || '';
+      const srcset = origImg.getAttribute('srcset') || '';
+      const sizes = origImg.getAttribute('sizes') || '';
+      const curSrc = curImg.getAttribute('src') || '';
+      const curSrcset = curImg.getAttribute('srcset') || '';
+      if (curSrc !== src || curSrcset !== srcset) {
+        curImg.classList.remove('hcc__img--fail');
+        const art = curImg.closest('.marq__art, .imm-card__art');
+        if (art) art.classList.remove('hcc__art--empty');
+        /* 必须同步更新 srcset：Chromium 优先读 srcset，只改 src 会导致永远只显示前 ~20 张旧封面 */
+        if (srcset) curImg.setAttribute('srcset', srcset);
+        else curImg.removeAttribute('srcset');
+        if (sizes) curImg.setAttribute('sizes', sizes);
+        else curImg.removeAttribute('sizes');
+        curImg.setAttribute('src', src);
+      }
+      const alt = origImg.getAttribute('alt') || '';
+      if (curImg.getAttribute('alt') !== alt) curImg.setAttribute('alt', alt);
+    }
+
+    const origTag = orig.querySelector('.marq__tag');
+    const curTag = curCard.querySelector('.marq__tag');
+    if (origTag && curTag && curTag.textContent !== origTag.textContent) {
+      curTag.textContent = origTag.textContent;
+    }
+
+    const origB = orig.querySelector('b');
+    const curB = curCard.querySelector('b');
+    if (origB && curB && curB.textContent !== origB.textContent) {
+      curB.textContent = origB.textContent;
+    }
+    const origEm = orig.querySelector('em');
+    const curEm = curCard.querySelector('em');
+    if (origEm && curEm && curEm.textContent !== origEm.textContent) {
+      curEm.textContent = origEm.textContent;
+    }
+
+    slot.idx = idx;
+    slot.key = key;
+    return true;
+  }
+
   function replaceSlotCard(s, slot, idx) {
     const card = typeof s.makeCard === 'function' ? s.makeCard(idx) : null;
     if (!card) return false;
@@ -806,25 +814,21 @@
     return true;
   }
 
-  /* 让每个槽位显示「正前方那张卡 + 相对偏移」，也就是一段在歌单里连续的
-     窗口。旋转时窗口跟着正前方卡一起滚动：当正前方从槽 f 走到 f+1，
-     各槽的期望下标正好 ±1 抵消，只有跨过背面接缝的那一个槽需要换卡；
-     换卡时它已经在环背面（|world|≈180°），用户看不到跳变。
-     卡片少于一圈槽数（len < n）时同样需要背面无缝续接，避免 n % len !== 0 时
-     转到背面接缝出现跳号。只有 ≤1 张卡时跳过。 */
-  function syncSlotContent(s) {
-    if (s.len <= 1) return;
-    const front = frontSlot(s, s.angle);
-    if (!front) return;
-    const f = s.slots.indexOf(front);
-    const baseIdx = front.idx;
+  /* 连续逻辑下标虚拟化：
+     以 startIdx + round(-angle / step) 作为唯一正前方索引真相，不再从可能陈旧的
+     front.idx 倒推，彻底杜绝快速拖动 1→20 首时跳回第 1 首的错位 Bug。 */
+  function syncSlotContent(s, force) {
+    if (s.len <= 1 || s.n <= 1 || !s.step) return;
+    const logicalStep = Math.round(-s.angle / s.step);
+    if (!force && logicalStep === s.lastSyncStep) return;
+    s.lastSyncStep = logicalStep;
+    const f = modIndex(logicalStep, s.n);
+    const baseIdx = modIndex(s.startIdx + logicalStep, s.len);
     for (let k = 0; k < s.slots.length; k++) {
       const slot = s.slots[k];
-      /* 只在完全转到背面时换内容（正面可见区是 |world|<86.6°）。 */
-      if (Math.abs(wrap(slot.base + s.angle)) < 90) continue;
       const want = modIndex(baseIdx + signedSlotOffset(k, f, s.n), s.len);
       if (want === slot.idx) continue;
-      replaceSlotCard(s, slot, want);
+      patchSlotCard(s, slot, want);
     }
   }
 
@@ -848,6 +852,8 @@
   ]);
 
   function computeCy(presetId, baseCy, vw, vh, R, cardH, topEdge) {
+    if(document.body.classList.contains('phone-single') && vw>vh && vh<=600)
+      return (vh+Math.max(46,topEdge))/2 - Math.min(22,R*.055);
     const tiltDrop = R * Math.sin(5 * TO_RAD);
     let cy = Math.max(baseCy, topEdge + cardH * 0.66 + 22);
     cy = Math.min(cy, vh - cardH * 0.5 - 32 - tiltDrop);
@@ -901,7 +907,7 @@
   }
 
   function setPreset(nextId, fromUser) {
-    if (!isDevEdition()) return;
+    if (!hasCarouselPresets()) return;
     const meta = getPresetMeta(nextId);
     currentPreset = meta.id;
     savePresetId(meta.id);
@@ -1688,8 +1694,7 @@
   }
 
   /* ---------------- 逐帧：展开 / 惯性 / 吸附 / 变形 / 收回 ---------------- */
-  function render(t) {
-    const s = active;
+  function render(t, s = active) {
     if (!s) return;
 
     const entryRaw = clamp((t - s.introAt) / ENTER_MS, 0, 1);
@@ -1720,9 +1725,7 @@
       s.tilt = isMorphing ? lerp(s.fromTilt, s.targetTilt, morphEase) : s.targetTilt;
     }
 
-    s.frameNo = (s.frameNo || 0) + 1;
-    const syncStride = (s.dragging || Math.abs(s.velocity) > 180) ? 2 : (s.target !== null ? 6 : 4);
-    if (s.frameNo % syncStride === 1) syncSlotContent(s);
+    if (!s.preview) syncSlotContent(s, false);
 
     const camTf =
       `translate3d(0,0,${(-R).toFixed(2)}px) scale(${camScale.toFixed(3)}) ` +
@@ -1764,6 +1767,23 @@
         slot.isFront = wantFront;
       }
 
+      if (pose.hidden) {
+        /* 背面不可见槽位直接跳过 3D transform 与阴影写入，节省 >60% 帧内样式开销 */
+        if (slot.vis !== 'hidden') {
+          slot.el.style.visibility = 'hidden';
+          slot.vis = 'hidden';
+        }
+        if (slot.wc) {
+          slot.el.style.willChange = '';
+          slot.wc = false;
+        }
+        if (slot.op !== '0') {
+          slot.el.style.opacity = '0';
+          slot.op = '0';
+        }
+        continue;
+      }
+
       const tf =
         `translate3d(${pose.x.toFixed(1)}px,${pose.y.toFixed(1)}px,${pose.z.toFixed(1)}px)` +
         (Math.abs(pose.ry) > 0.05 ? ` rotateY(${pose.ry.toFixed(2)}deg)` : '') +
@@ -1776,27 +1796,23 @@
         slot.tf = tf;
       }
 
-      const vis = pose.hidden ? 'hidden' : '';
-      if (vis !== slot.vis) {
-        slot.el.style.visibility = vis;
-        slot.vis = vis;
+      if (slot.vis !== '') {
+        slot.el.style.visibility = '';
+        slot.vis = '';
       }
-      const wantWC = !pose.hidden;
-      if (wantWC !== slot.wc) {
-        slot.el.style.willChange = wantWC ? 'transform' : '';
-        slot.wc = wantWC;
+      if (!slot.wc) {
+        slot.el.style.willChange = 'transform';
+        slot.wc = true;
       }
-      const op = pose.hidden ? '0' : pose.op.toFixed(3);
+      const op = pose.op.toFixed(3);
       if (op !== slot.op) {
         slot.el.style.opacity = op;
         slot.op = op;
       }
-      if (!pose.hidden) {
-        const shadeOp = pose.shade.toFixed(3);
-        if (shadeOp !== slot.shadeOp) {
-          slot.shade.style.opacity = shadeOp;
-          slot.shadeOp = shadeOp;
-        }
+      const shadeOp = pose.shade.toFixed(3);
+      if (shadeOp !== slot.shadeOp) {
+        slot.shade.style.opacity = shadeOp;
+        slot.shadeOp = shadeOp;
       }
     }
   }
@@ -1827,6 +1843,10 @@
         s.angle = target;
         s.velocity = 0;
         s.target = null;
+        if (s.pendingClose && !s.closing && !s.dragging && !s.pinned && !s.barHover) {
+          s.pendingClose = false;
+          scheduleClose(HOLD_MS);
+        }
       }
     }
 
@@ -1917,15 +1937,19 @@
       lastFrontKey = s.seekKey;
       const root = getMarq();
       if (root) root.classList.remove('is-hcc-faded');
-      if (s.seekKey != null && typeof window.__liziMarqueeSeek === 'function') {
-        window.__liziMarqueeSeek(s.seekKey, seekX, {
-          dur: s.closeMs >= 380 ? 460 : 380,
-        });
+      if (s.seekKey != null) {
+        if (typeof window.__liziMarqueeSeek === 'function') {
+          /* 收环瞬间底层跑马带仍被暗色覆盖层挡住：直接一步对齐到目标卡，
+             杜绝淡出期间鼠标轻晃误触发取消、导致跑马带退回起点的问题。 */
+          window.__liziMarqueeSeek(s.seekKey, seekX, { immediate: true });
+        }
       }
     } else if (s.isImm) {
       const immRoot = getImm();
       if (immRoot) immRoot.classList.remove('is-hcc-faded');
-      if (s.seekKey != null && !s.selectedKey) {
+      if(s.seekKey && s.unique.seek && !s.stale){
+        s.unique.seek(Number(s.seekKey.split(':')[1]));
+      }else if (s.seekKey != null && !s.selectedKey) {
         seekImmStrip(immRoot, s.seekKey, seekX, s.closeMs >= 380 ? 460 : 380);
       }
     }
@@ -1955,6 +1979,7 @@
       const root = getMarq();
       if (root) root.classList.remove('is-hcc-faded');
       blockMarqLeave = false;
+      if (typeof window.__liziHallDragGuard === 'function') window.__liziHallDragGuard(false);
       resumeMarquee(root);
     } else if (s.isImm) {
       const immRoot = getImm();
@@ -1977,6 +2002,7 @@
     if (active) {
       active.target = null;
       active.velocity = 0;
+      active.pendingClose = false;
       clearWheelTimer();
     }
     press = {
@@ -2166,7 +2192,7 @@
       /* 2026-11-09：慢拖不足半格松手时，纯「最近槽位」必然把卡拉回起点
          （一张卡约 186px，拖 100px 就白拖）。这里加方向滞后：只要拖动
          超过 0.22 格，就朝拖动方向预推 0.28 格，让最近的槽位变成下一张。
-         快速甩动仍走原来的惯性，不叠加。 */
+         快速甩动保持完整惯性行程，不人为截断，依靠逻辑下标与停稳后收环彻底杜绝弹回。 */
       let projected = s.angle + v * TAU * 0.55;
       const moving = Math.abs(v) >= 1 && idle <= 80;
       if (!moving && p) {
@@ -2195,7 +2221,15 @@
       s.target = cardCenterNear(s, s.angle);
     }
 
-    scheduleClose(HOLD_MS);
+    syncSlotContent(s, true);
+    /* 还在惯性滑行/弹簧吸附时先不启动收环倒计时，等停稳再留足 HOLD_MS，绝不半路抢收 */
+    if (s.target !== null) {
+      clearCloseTimer();
+      s.pendingClose = true;
+    } else {
+      s.pendingClose = false;
+      scheduleClose(HOLD_MS);
+    }
     wake();
   }
 
@@ -2281,8 +2315,10 @@
     const isImm = !!(active && active.isImm);
     if (active) active.selectedKey = key;
     if (!isImm) lastFrontKey = key;          // 大厅跑马带记住上次选中的卡
-    const orig = findOriginal(key, isImm);
+    const selected=active;
     closeRing(true, () => {
+      if(selected.stale)return;
+      const orig=findOriginal(key,isImm);
       /* 直接触发原卡片的 click：复用 app.js 里的跑马带 / 沉浸抽屉点歌逻辑。 */
       if (orig && orig.isConnected) orig.click();
     });
@@ -2319,7 +2355,7 @@
     e.stopImmediatePropagation();
     ensureCss();
     /* 大厅跑马带按下就开始逐帧补卡（不阻塞这一帧）。 */
-    if (!immRoot) pumpMarqueeFill();
+
     beginPress(e, card, 'marquee');
   }
 
@@ -2342,20 +2378,6 @@
       else closeRing(true);
       return;
     }
-    if (e.key === '[' || e.key === '{') {
-      if (!isDevEdition()) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      stepPreset(-1);
-      return;
-    }
-    if (e.key === ']' || e.key === '}') {
-      if (!isDevEdition()) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      stepPreset(1);
-      return;
-    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -2369,14 +2391,6 @@
       wake();
       return;
     }
-    if (/^[0-9]$/.test(e.key) || e.key === '`') {
-      if (!isDevEdition()) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const idx = e.key === '`' ? 0 : (e.key === '0' ? 10 : Number(e.key));
-      const p = PRESETS[idx];
-      if (p) setPreset(p.id, true);
-    }
   }
 
   function onVisibility() {
@@ -2388,22 +2402,131 @@
   }
 
   /* ---------------- 启动 ---------------- */
+  function setupRingPicker() {
+    const root = document.getElementById('ring-settings');
+    if (!root) return;
+    const get = sel => root.querySelector(sel);
+    const stage = get('.rp-stage'), list = get('.rp-list'), tabs = get('.rp-tabs'), apply = get('.rp-apply');
+    let chosen = getPresetMeta(currentPreset), cat='all', drag=null, animation=0;
+    const n=18, step=360/n;
+    const model={preview:true,overlay:stage,camera:get('.hcc__camera'),ring:get('.hcc__ring'),
+      slots:[],n,step,angle:0,pitch:0,px:0,py:0,spinVel:0,introAt:-10000,morphAt:0};
+    const titles=['落日航线','蓝色时刻','午夜电台','风的来信','山海之间','星光回声','霓虹街角','海岸公路','晨雾'];
+    for(let k=0;k<n;k++){
+      const el=document.createElement('div');
+      el.className='hcc__slot';
+      el.style.setProperty('--tone',String((k*137+13)%360));
+      el.innerHTML='<span class="hcc__vinyl"><span class="hcc__vinyl-disc"></span></span>'+
+        '<div class="hcc__card"><span class="marq__art"><i></i></span><b>'+titles[k%titles.length]+'</b></div><i class="hcc__shade"></i>';
+      model.ring.append(el);
+      model.slots.push({el,base:k*step,shade:el.lastElementChild,isFront:false});
+    }
+    function draw(){render(performance.now(),model);}
+    function resize(){
+      const vw=stage.clientWidth,vh=stage.clientHeight;
+      if(!vw||!vh)return;
+      const cardW=Math.min(118,vw*.26,vh*.50);
+      Object.assign(model,{vw,vh,cardW,cardH:cardW+22,R:cardW*1.14/(step*TO_RAD)});
+      stage.style.setProperty('--hcc-card-w',cardW+'px');
+      stage.style.setProperty('--hcc-card-h',model.cardH+'px');
+      draw();
+    }
+    function settle(target){
+      cancelAnimationFrame(animation);
+      const start=model.angle, t0=performance.now();
+      function frame(t){
+        const f=reduceMotion?1:clamp((t-t0)/340,0,1);
+        model.angle=lerp(start,target,easeOutCubic(f));
+        draw();
+        if(f<1)animation=requestAnimationFrame(frame);
+      }
+      animation=requestAnimationFrame(frame);
+    }
+    tabs.innerHTML=PRESET_CATS.map(c=>'<button type="button" data-cat="'+c.key+'">'+(c.key==='all'?'全部 52':c.name)+'</button>').join('');
+    list.innerHTML=PRESETS.map(p=>'<button type="button" data-id="'+p.id+'" data-family="'+p.cat+'"><small>'+p.num+'</small>'+p.name+'</button>').join('');
+    function update(p,animate){
+      chosen=p;
+      stage.dataset.fx=p.fx;
+      stage.dataset.preset=p.id;
+      Object.assign(model,{preset:p.id,depthFade:p.depthFade,tilt:p.tilt,targetTilt:p.tilt});
+      get('.rp-actions strong').textContent=p.num+' · '+p.name;
+      apply.disabled=currentPreset===p.id;
+      apply.textContent=apply.disabled?'已应用':'应用';
+      for(const b of tabs.children)b.setAttribute('aria-pressed',String(cat===b.dataset.cat));
+      for(const b of list.children){
+        b.hidden=cat!=='all'&&cat!==b.dataset.family;
+        b.setAttribute('aria-pressed',String(p.id===b.dataset.id));
+        b.classList.toggle('saved',b.dataset.id===currentPreset);
+      }
+      resize();
+      if(animate)settle(Math.round(model.angle/step)*step-step);
+    }
+    function select(p){
+      update(p,true);
+      const btn=get('[data-id="'+p.id+'"]');
+      const y=btn.getBoundingClientRect().top-list.getBoundingClientRect().top;
+      if(y<0||y+btn.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/2+btn.offsetHeight/2;
+    }
+    function cycle(delta){
+      const options=PRESETS.filter(p=>cat==='all'||p.cat===cat);
+      select(options[modIndex(options.indexOf(chosen)+delta,options.length)]);
+    }
+    root.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.cat){
+        cat=b.dataset.cat;list.scrollTop=0;
+        select(cat==='all'||chosen.cat===cat?chosen:PRESETS.find(p=>p.cat===cat));
+      }else if(b.dataset.id)select(getPresetMeta(b.dataset.id));
+      else if(b.dataset.step)cycle(Number(b.dataset.step));
+      else if(b===apply){setPreset(chosen.id,false);update(chosen,false);}
+    });
+    stage.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      cancelAnimationFrame(animation);
+      drag={x:e.clientX,angle:model.angle,id:e.pointerId};
+      stage.setPointerCapture(e.pointerId);
+    };
+    stage.onpointermove=e=>{
+      if(!drag||drag.id!==e.pointerId)return;
+      model.angle=drag.angle+(e.clientX-drag.x)*step/(model.cardW*1.14);
+      model.spinVel=clamp(e.movementX*32,-480,480);
+      model.px=e.offsetX/stage.clientWidth-.5;
+      model.py=e.offsetY/stage.clientHeight-.5;
+      draw();
+    };
+    stage.onlostpointercapture=()=>{
+      drag=null;model.spinVel=model.px=model.py=0;
+      settle(Math.round(model.angle/step)*step);
+    };
+    stage.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      e.preventDefault();settle(model.angle+(e.key==='ArrowRight'?-step:step));
+    };
+    update(chosen,false);
+    new ResizeObserver(resize).observe(stage);
+    new MutationObserver(()=>{
+      if(document.body.dataset.view!=='settings'){
+        cat='all';update(getPresetMeta(currentPreset),false);list.scrollTop=0;
+      }
+    }).observe(document.body,{attributes:true,attributeFilter:['data-view']});
+  }
+
   function init() {
     ensureCss();
+    setupRingPicker();
     const root = getMarq();
     if (root) {
-      /* 悬停就跑马带预填：用户在看卡、还没按下去的那几百毫秒里，
-         后台已经把大部分卡补进 DOM，按下时首帧不用再建。 */
-      root.addEventListener('pointerenter', pumpMarqueeFill, { passive: true });
-      /* 平台切换 / 跑马带重绘：立刻让旧环失效，下一次拖重新取卡片。 */
+      /* 平台切换 / 跑马带重绘：app.js 切换歌单或来源时一律替换 #hall-marq 直接子节点（innerHTML）。
+         这里绝不能开 subtree: true，否则分批追加卡片（marqAppendBatch 往 .marq__seg 末尾插卡）
+         会误触发 observer，直接打断用户正在进行的拖动并强行收环！ */
       marqObserver = new MutationObserver(() => {
-        /* 卡片集可能整体换了：旧的卡片 key 不再是同一首歌，别拿它当重开 anchor。 */
+        /* 卡片集整体换了：旧的卡片 key 不再是同一首歌，别拿它当重开 anchor。 */
         lastFrontKey = null;
         if (active) active.stale = true;
         if (press) detachPress();
         if (active && !active.closing) closeRing(true);
       });
-      marqObserver.observe(root, { childList: true, subtree: true });
+      marqObserver.observe(root, { childList: true });
     }
 
     const imm = getImm();
@@ -2411,11 +2534,12 @@
       imm.addEventListener('pointerdown', cancelImmSeek, { passive: true });
       imm.addEventListener('wheel', cancelImmSeek, { passive: true });
       immObserver = new MutationObserver(() => {
+        if (active && active.isImm && active.closing) return;
         if (active && active.isImm) active.stale = true;
         if (press && press.card && press.card.classList.contains('imm-card')) detachPress();
         if (active && active.isImm && !active.closing) closeRing(true);
       });
-      immObserver.observe(imm, { childList: true, subtree: true });
+      immObserver.observe(imm, { childList: true });
     }
 
     /* 展开期间 app.js 的真实 pointerleave 会被吞掉，保证 marqPaused 不被它重置

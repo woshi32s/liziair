@@ -1,0 +1,359 @@
+/* ==========================================================================
+   public/lite-stages.css —— LIZI Lite 按需形态下载弹窗、管理器与徽标样式
+   ========================================================================== */
+
+/* Lite 纯净模式：隐藏未加载的重型工具入口（如人声跟唱按钮） */
+body.is-lizi-lite #imm-play-sing,
+body.is-lizi-lite [data-imm-tool="sing"],
+body.is-lizi-lite [data-imm-tool="voiceswap"],
+body.is-lizi-lite [data-imm-tool="remix"],
+body.is-lizi-lite [data-imm-tool="mixsuite"],
+body.is-lizi-lite [data-imm-tool="videoexport"],
+body.is-lizi-lite [data-imm-tool="wallpaper"],
+body.is-lizi-lite [data-imm-tool="studio"],
+body.is-lizi-lite [data-imm-tool="worldcup"],
+body.is-lizi-lite [data-imm-tool="ringescape"],
+body.is-lizi-lite [data-imm-tool="spatial"],
+body.is-lizi-lite [data-imm-tool="plugins"],
+body.is-lizi-lite [data-imm-tool="migrate"] {
+  display: none !important;
+}
+
+/* 形态列表项上的 Lite 云端/本地小标 */
+.stage-item__lite-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.stage-item__lite-tag--builtin {
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.12);
+}
+.stage-item__lite-tag--local {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+}
+.stage-item__lite-tag--cloud {
+  color: rgba(255, 255, 255, 0.52);
+  background: rgba(255, 255, 255, 0.07);
+}
+.pickcell.is-lite-cloud .pickcell__art::after {
+  content: '点击按需下载';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(18, 20, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---- 下载进度浮层 ---- */
+.lite-dl-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2147480100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 16, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.lite-dl-mask.is-open {
+  opacity: 1;
+}
+.lite-dl-card {
+  width: min(390px, calc(100vw - 36px));
+  padding: 22px 24px 20px;
+  border-radius: 18px;
+  background: rgba(24, 26, 31, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  color: #f3f4f6;
+  font-family: inherit;
+}
+.lite-dl-card__eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.48);
+  margin-bottom: 6px;
+}
+.lite-dl-card__title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #fff;
+  line-height: 1.3;
+}
+.lite-dl-card__sub {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.68);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.lite-dl-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.lite-dl-bar__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), #fff, rgba(255, 255, 255, 0.25));
+  animation: liteDlSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.lite-dl-card.is-error .lite-dl-bar {
+  display: none;
+}
+@keyframes liteDlSlide {
+  0% { left: -40%; }
+  100% { left: 105%; }
+}
+.lite-dl-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.lite-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+.lite-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.lite-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.lite-btn--primary {
+  background: #fff;
+  color: #111317;
+  border-color: transparent;
+}
+.lite-btn--primary:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
+.lite-btn--danger {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(248, 113, 113, 0.08);
+}
+.lite-btn--danger:hover {
+  background: rgba(248, 113, 113, 0.18);
+}
+
+/* ---- LIZI Lite 形态库与缓存管理弹窗 ---- */
+.lite-mgr-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2147480050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 16, 0.58);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 20px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.lite-mgr-mask.is-open {
+  opacity: 1;
+}
+.lite-mgr {
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 56px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: rgba(22, 24, 29, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+  color: #f3f4f6;
+  overflow: hidden;
+}
+.lite-mgr__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lite-mgr__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+}
+.lite-mgr__stat {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.58);
+  font-variant-numeric: tabular-nums;
+}
+.lite-mgr__close {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lite-mgr__close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.lite-mgr__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.lite-mgr__tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  gap: 2px;
+}
+.lite-mgr__tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.lite-mgr__tab.is-on {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.lite-mgr__search {
+  flex: 1 1 180px;
+  min-width: 140px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+.lite-mgr__search:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+}
+.lite-mgr__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 12px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lite-mgr__empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.lite-mgr__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.lite-mgr__row:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+.lite-mgr__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.lite-mgr__name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lite-mgr__id {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+.lite-mgr__desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.54);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lite-mgr__size {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.lite-mgr__row-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.lite-mgr__row-acts .lite-btn {
+  padding: 5px 11px;
+  font-size: 12px;
+  border-radius: 8px;
+}

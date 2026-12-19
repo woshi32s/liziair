@@ -23,9 +23,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const zlib = require('node:zlib');
-const { registerVideoExporter } = require('./video-exporter');
-const { registerWallpaper } = require('./wallpaper');
-const { registerVocalSep } = require('./vocal-sep');
+const ROOT = path.join(__dirname, '..');
+const IS_LITE = process.env.LIZI_LITE === '1'
+  || process.argv.includes('--lite')
+  || fs.existsSync(path.join(ROOT, 'lite.marker'));
+const APP_NAME = IS_LITE ? 'LIZI Lite' : 'LIZI';
+
+function optRequire(rel) {
+  if (IS_LITE) return null;
+  try { return require(rel); } catch { return null; }
+}
+const videoExporterMod = optRequire('./video-exporter');
+const wallpaperMod = optRequire('./wallpaper');
+const vocalSepMod = optRequire('./vocal-sep');
+const voiceSwapMod = optRequire('./voice-swap');
+const remixMod = optRequire('./remix');
 const { registerMiniPlayer } = require('./mini-player');
 
 /* 防一枪：如果整个进程被 ELECTRON_RUN_AS_NODE=1 污染（比如从 Electron 系
@@ -35,14 +47,18 @@ const { registerMiniPlayer } = require('./mini-player');
    所以更稳的是在 package.json 的 start 脚本里清（见 DESKTOP.md）。 */
 delete process.env.ELECTRON_RUN_AS_NODE;
 
-const ROOT = path.join(__dirname, '..');
-const PORT_FILE = path.join(ROOT, '.port');
+const PORT_FILE = path.join(ROOT, IS_LITE ? '.port.lite' : '.port');
 const IS_PACKAGED = app.isPackaged;
+// 仅 01 工位试用，正式包与其他工位不加载模型。
+const s6Dir = process.env.LIZI_S6_DIR || 'D:/Project codex/2026-12-19/work/mimia';
+const s6Enabled = !IS_PACKAGED && !IS_LITE && process.env.PORT === '24519' &&
+  process.argv.includes('--edition=dev') &&
+  ['student-s6-r4fix.int8.onnx','tokens.txt'].every(file => fs.existsSync(path.join(s6Dir,file)));
 
 /* ---- Windows SMTC（系统媒体传输控制）启动期初始化 ----
    必须在 app.whenReady() 之前设置 AppUserModelID 与 Chromium SMTC 特性开关，
    才能让 Windows 10/11 媒体浮窗、锁屏、任务栏、蓝牙/硬件多媒体键及第三方 SMTC 读取器正确识别 LIZI。 */
-const APP_USER_MODEL_ID = 'app.lizi.player';
+const APP_USER_MODEL_ID = IS_LITE ? 'app.lizi.lite' : 'app.lizi.player';
 function smtcConfigFile() {
   return path.join(app.getPath('userData'), 'smtc.json');
 }
@@ -89,14 +105,22 @@ let serverPort = 0;
 /* 开发者版启动参数 --edition=dev|release。只影响页面 URL 的 ?edition=，
    app.js 会把它当成形态版本写进 localStorage（dev = 形态长廊列全部）。 */
 function editionFromArgv(argv) {
+  if (IS_PACKAGED && !IS_LITE) return 'release';
   const hit = (argv || []).find((a) => typeof a === 'string' && a.startsWith('--edition='));
   const v = hit ? hit.slice('--edition='.length) : '';
   return (v === 'dev' || v === 'release') ? v : '';
 }
-function pageUrl(port, edition, previewUpd) {
+/* 正式候选版独立隔离开关：默认关闭；仅显式传 --rc 或 LIZI_RC=1 且非 dev 时启用（支持普通版与 Lite 轻量版）。
+   候选版与 Lite 强制以普通用户权限（edition=release）运行，绝不加载本地开发者 F7 调试工具。 */
+function rcFromArgv(argv) {
+  if (editionFromArgv(argv) === 'dev') return false;
+  return (argv || []).includes('--rc') || process.env.LIZI_RC === '1';
+}
+function pageUrl(port, edition, previewUpd, rc) {
   const qs = [];
   if (previewUpd) qs.push(`upd=${encodeURIComponent(previewUpd)}`);
   if (edition) qs.push(`edition=${edition}`);
+  if (rc && edition !== 'dev') qs.push('rc=1');
   return `http://127.0.0.1:${port}/${qs.length ? `?${qs.join('&')}` : ''}`;
 }
 let tray = null;
@@ -172,7 +196,13 @@ function ping(port) {
 function startServer() {
   const child = spawn(process.execPath, [path.join(ROOT, 'server.mjs')], {
     cwd: ROOT,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', LIZI_USER_DATA: app.getPath('userData') },
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      LIZI_USER_DATA: app.getPath('userData'),
+      ...(IS_LITE ? { LIZI_LITE: '1' } : {}),
+      ...(IS_PACKAGED ? {} : { LIZI_DEV_NO_HOT: '1' }),
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', (d) => log('[server]', String(d).trim()));
@@ -363,7 +393,7 @@ function createWindow(port) {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    title: 'LIZI',
+    title: APP_NAME,
     /* 无边框 + 透明：Win10 没有原生大圆角，只能靠页面 body 自己裁。
        hasShadow 必须关掉 —— Windows 会给透明窗口画一圈白边/阴影，圆角外就是它。 */
     frame: false,
@@ -377,6 +407,7 @@ function createWindow(port) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: s6Enabled ? ['--lizi-lyric-s6'] : [],
       preload: path.join(__dirname, 'preload.js'),
     },
   });
@@ -387,7 +418,14 @@ function createWindow(port) {
   const previewUpd = String(process.env.LIZI_UPDATE_PREVIEW || '').trim();
   /* 不带 --edition 时按发行版加载（显式带 ?edition=release，
      避免开发者版写进 localStorage 后，普通启动也继续列全部形态）。 */
-  win.loadURL(pageUrl(port, editionFromArgv(process.argv) || 'release', previewUpd));
+  // 本地开发工具在打包清单之外，发行版、候选版及 Lite 均不加载、不注册快捷键。
+  const launchEdition = editionFromArgv(process.argv);
+  const launchRc = rcFromArgv(process.argv);
+  if (!IS_PACKAGED && !IS_LITE && launchEdition === 'dev') {
+    const devTools = path.join(ROOT, 'tools', 'dev-track-export.cjs');
+    if (fs.existsSync(devTools)) require(devTools)(win, port);
+  }
+  win.loadURL(pageUrl(port, launchEdition || 'release', previewUpd, launchRc));
 
   win.once('ready-to-show', () => {
     win.show();
@@ -525,6 +563,12 @@ function rebuildTrayMenu() {
       checked: !!(miniPlayer && miniPlayer.isOpen()),
       click: () => { if (miniPlayer) miniPlayer.toggle(); },
     },
+    {
+      label: '最小化时自动弹出迷你窗',
+      type: 'checkbox',
+      checked: !!(miniPlayer && miniPlayer.getState && miniPlayer.getState().autoOnMinimize),
+      click: (item) => { if (miniPlayer && miniPlayer.setAutoOnMinimize) miniPlayer.setAutoOnMinimize(!!item.checked); },
+    },
     ...dlyricsItems,
     ...wallpaperItems,
     { type: 'separator' },
@@ -546,7 +590,7 @@ function createTray() {
   const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
   const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(img);
-  tray.setToolTip('LIZI');
+  tray.setToolTip(APP_NAME);
   rebuildTrayMenu();
   tray.on('double-click', () => { if (win) { win.show(); win.focus(); } });
 }
@@ -557,6 +601,10 @@ function sendToPage(channel) {
 
 /* ---- 自绘窗口控制：最小化 / 真全屏(最大化) / 关闭(到托盘) ---- */
 const { ipcMain } = require('electron');
+if (s6Enabled) require('./auto-lyrics.cjs').install({
+  app, ipcMain, dir:s6Dir, windowOf:()=>win, originOf:()=>'http://127.0.0.1:'+serverPort
+});
+require('./phone-remote.cjs')({app, ipcMain, windowOf:()=>win, originOf:()=>'http://127.0.0.1:'+serverPort});
 ipcMain.on('win:minimize', () => win && win.minimize());
 ipcMain.on('win:maximize', toggleMaximize);
 ipcMain.on('win:fullscreen', toggleFullscreen);
@@ -1063,7 +1111,7 @@ function updateThumbar(playing) {
 function syncTrayTooltip() {
   if (!tray || downloadingUpdate) return;
   try {
-    const tip = (smtcEnabled && smtcTrackTip) ? `LIZI · ${smtcTrackTip}` : 'LIZI';
+    const tip = (smtcEnabled && smtcTrackTip) ? `${APP_NAME} · ${smtcTrackTip}` : APP_NAME;
     tray.setToolTip(tip.slice(0, 120));
   } catch { /* ignore */ }
 }
@@ -1134,22 +1182,71 @@ function showBox(options) {
   return dialog.showMessageBox(options);
 }
 
-/* 进度同时走任务栏进度条、窗口标题和托盘提示，页面里不加任何 UI。 */
-function setDownloadProgress(percent) {
+/* 进度同时走任务栏进度条、窗口标题、托盘提示，并实时同步给页面（设置 → 更新 / 右下角提示条）。 */
+const updateState = {
+  phase: 'idle',          // 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error'
+  version: '',
+  percent: 0,
+  transferred: 0,
+  total: 0,
+  bytesPerSecond: 0,
+  error: '',
+  canDirectDownload: false,
+};
+let lastUpdateStatePush = 0;
+
+function getPublicUpdateState() {
+  return {
+    ...updateState,
+    currentVersion: app.getVersion(),
+    isPackaged: IS_PACKAGED,
+    isLite: IS_LITE,
+    panQuarkReady: !/PLACEHOLDER/i.test(PAN_QUARK_URL),
+    panBaiduReady: !/PLACEHOLDER/i.test(PAN_BAIDU_URL),
+  };
+}
+
+function broadcastUpdateState(force = true) {
+  const now = Date.now();
+  if (!force && now - lastUpdateStatePush < 160) return;
+  lastUpdateStatePush = now;
+  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
+  const payload = getPublicUpdateState();
+  const send = () => {
+    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+      win.webContents.send('update:state', payload);
+    }
+  };
+  if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+function setDownloadProgress(progress) {
   downloadingUpdate = true;
-  const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  const isObj = progress && typeof progress === 'object';
+  const rawPct = isObj ? progress.percent : progress;
+  const pct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
+  updateState.phase = 'downloading';
+  updateState.percent = pct;
+  updateState.error = '';
+  if (isObj) {
+    if (Number.isFinite(Number(progress.transferred))) updateState.transferred = Number(progress.transferred);
+    if (Number.isFinite(Number(progress.total))) updateState.total = Number(progress.total);
+    if (Number.isFinite(Number(progress.bytesPerSecond))) updateState.bytesPerSecond = Number(progress.bytesPerSecond);
+  }
   if (win && !win.isDestroyed()) {
     win.setProgressBar(pct / 100);
     win.setTitle(`正在下载 ${pct}%`);
   }
   if (tray) tray.setToolTip(`正在下载 ${pct}%`);
+  broadcastUpdateState(pct === 0 || pct >= 100);
 }
 
 function clearDownloadProgress() {
   downloadingUpdate = false;
   if (win && !win.isDestroyed()) {
     win.setProgressBar(-1);
-    win.setTitle('LIZI');
+    win.setTitle(APP_NAME);
   }
   syncTrayTooltip();
 }
@@ -1161,11 +1258,11 @@ function windowVisible() {
 
 /** 把新版本推给页面；页面还在加载就等 did-finish-load，
  *  否则这时页面里的监听器还没挂上，消息会丢。 */
-function sendUpdateAvailable(version) {
+function sendUpdateAvailable(version, force = false) {
   if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
   const send = () => {
     if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
-      win.webContents.send('update:available', { version });
+      win.webContents.send('update:available', { version, force: !!force });
     }
   };
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', send);
@@ -1174,12 +1271,19 @@ function sendUpdateAvailable(version) {
 
 /** 有新版时：窗口可见 → 页面右下角小提示条；不可见 → 原生对话框兜底，
  *  否则用户把窗口收进托盘后完全看不到提示。 */
-function notifyUpdate(info) {
+function notifyUpdate(info, force = false) {
   if (quitting) return;
   const version = info && info.version ? String(info.version) : '';
   if (!version) return;
+  updateState.version = version;
+  updateState.canDirectDownload = true;
+  if (updateState.phase !== 'downloading' && updateState.phase !== 'downloaded') {
+    updateState.phase = 'available';
+    updateState.error = '';
+  }
+  broadcastUpdateState(true);
   if (windowVisible()) {
-    sendUpdateAvailable(version);
+    sendUpdateAvailable(version, force);
     return;
   }
   askUpdate(info).catch((err) => log('[update] 弹窗失败', err));
@@ -1200,14 +1304,17 @@ function checkForUpdatesOnce() {
   return checkingUpdates;
 }
 
-/* 下载失败要有反馈：以前只写日志，用户点了「立即下载」后什么也看不到，
-   还以为在后台下。GitHub 直连在国内经常断，必须给一条能走的路。 */
+/* 下载失败要有反馈：把失败状态实时推给设置页与提示条，窗口不可见时再用系统弹窗兜底。 */
 let downloadErrorOpen = false;
 async function downloadFailed(err) {
   downloading = false;
   clearDownloadProgress();
   const detail = err && err.message ? String(err.message) : '';
   log('[update] 下载失败', detail);
+  updateState.phase = 'error';
+  updateState.error = '下载失败：可能是网络连不上 GitHub，可直接改用夸克或百度网盘下载。';
+  broadcastUpdateState(true);
+  if (windowVisible()) return;
   if (downloadErrorOpen || quitting) return;
   downloadErrorOpen = true;
   try {
@@ -1233,19 +1340,59 @@ async function downloadFailed(err) {
   }
 }
 
-/* 用户选了「立即下载」：只走应用内下载，不打开浏览器；下完再问要不要重启。 */
-function startDownload() {
-  if (!updater || downloading) return;
+/* 用户选了「立即下载」：走应用内下载并实时同步进度到设置页和右下角提示条。 */
+async function startDownload() {
+  if (!updater) return { ok: false, reason: 'no-updater' };
+  if (updateState.phase === 'downloaded') {
+    broadcastUpdateState(true);
+    return { ok: true, downloaded: true };
+  }
+  if (downloading) {
+    broadcastUpdateState(true);
+    return { ok: true, already: true };
+  }
   downloading = true;
+  updateState.transferred = 0;
+  updateState.total = 0;
+  updateState.bytesPerSecond = 0;
+  updateState.error = '';
   setDownloadProgress(0);
   try {
+    if (!updateState.canDirectDownload) {
+      const res = await checkForUpdatesOnce();
+      if (!res || !res.isUpdateAvailable) {
+        downloading = false;
+        clearDownloadProgress();
+        updateState.phase = updateState.version ? 'error' : 'idle';
+        updateState.error = updateState.version
+          ? 'GitHub 直连暂不可用，请直接点击下方夸克或百度网盘下载安装包。'
+          : '';
+        broadcastUpdateState(true);
+        return { ok: false, reason: 'unavailable' };
+      }
+      if (res.updateInfo && res.updateInfo.version) {
+        updateState.version = String(res.updateInfo.version);
+      }
+      updateState.canDirectDownload = true;
+    }
     const p = updater.downloadUpdate();
     if (p && typeof p.catch === 'function') {
       p.catch((err) => downloadFailed(err));
     }
+    return { ok: true };
   } catch (err) {
     downloadFailed(err);
+    return { ok: false, reason: 'error' };
   }
+}
+
+function triggerInstallDownloaded() {
+  if (!updater || updateState.phase !== 'downloaded') return false;
+  quitting = true;
+  setImmediate(() => {
+    try { updater.quitAndInstall(); } catch (err) { log('[update] 安装失败', err); }
+  });
+  return true;
 }
 
 async function askUpdate(info) {
@@ -1295,9 +1442,14 @@ async function askUpdate(info) {
 async function promptRestart(info) {
   downloading = false;
   clearDownloadProgress();
+  const version = (info && info.version) ? String(info.version) : updateState.version;
+  updateState.phase = 'downloaded';
+  if (version) updateState.version = version;
+  updateState.percent = 100;
+  updateState.error = '';
+  broadcastUpdateState(true);
   if (quitting) return;
   try {
-    const version = info && info.version ? info.version : '';
     const { response } = await showBox({
       type: 'info',
       title: 'LIZI 更新',
@@ -1309,10 +1461,7 @@ async function promptRestart(info) {
       noLink: true,
     });
     if (response === 0) {
-      quitting = true;
-      setImmediate(() => {
-        try { updater.quitAndInstall(); } catch (err) { log('[update] 安装失败', err); }
-      });
+      triggerInstallDownloaded();
     }
   } catch (err) {
     log('[update] 重启提示失败', err);
@@ -1321,6 +1470,10 @@ async function promptRestart(info) {
 
 /* 只在打包版联网检查；开发环境、配置缺失、网络错误都不影响启动。 */
 function initAutoUpdate() {
+  if (IS_LITE) {
+    log('[update] LIZI Lite 独立版，跳过主版自动更新检查');
+    return;
+  }
   if (!IS_PACKAGED) {
     log('[update] 开发环境，跳过更新检查');
     return;
@@ -1333,11 +1486,18 @@ function initAutoUpdate() {
 
     updater.on('update-available', (info) => {
       log('[update] 发现新版本', info && info.version);
-      notifyUpdate(info);
+      notifyUpdate(info, false);
     });
-    updater.on('update-not-available', () => log('[update] 已是最新版本'));
+    updater.on('update-not-available', () => {
+      log('[update] 已是最新版本');
+      if (updateState.phase === 'checking') {
+        updateState.phase = 'idle';
+        updateState.error = '';
+        broadcastUpdateState(true);
+      }
+    });
     updater.on('download-progress', (p) => {
-      if (p && typeof p.percent === 'number') setDownloadProgress(p.percent);
+      if (p && typeof p.percent === 'number') setDownloadProgress(p);
     });
     updater.on('update-downloaded', (info) => {
       promptRestart(info).catch((err) => log('[update] 重启提示失败', err));
@@ -1348,6 +1508,10 @@ function initAutoUpdate() {
       if (downloading) { downloadFailed(err); return; }
       downloading = false;
       clearDownloadProgress();
+      if (updateState.phase === 'checking') {
+        updateState.phase = 'idle';
+        broadcastUpdateState(true);
+      }
       log('[update] 更新失败（已忽略，不影响启动）', err && err.message ? err.message : err);
     });
 
@@ -1364,22 +1528,44 @@ function initAutoUpdate() {
 
 /* ---- 更新 IPC：设置页「检查更新」/ 小提示条上的按钮 ---- */
 
+/** 读取当前安装包更新/下载状态（页面刷新或切回设置页时立即恢复进度条与按钮）。 */
+ipcMain.handle('update:getState', () => getPublicUpdateState());
+
 /** 手动检查：开发环境返回明确状态，不抛错（页面据此显示「开发环境不检查更新」）。 */
 ipcMain.handle('update:check', async () => {
   const currentVersion = app.getVersion();
   if (!IS_PACKAGED) return { status: 'dev', currentVersion };
   if (!updater) return { status: 'error', currentVersion, message: '更新组件未就绪' };
+  if (updateState.phase === 'downloading' || updateState.phase === 'downloaded') {
+    broadcastUpdateState(true);
+    return {
+      status: 'available',
+      version: updateState.version,
+      currentVersion,
+      phase: updateState.phase,
+    };
+  }
+  updateState.phase = 'checking';
+  updateState.error = '';
+  broadcastUpdateState(true);
   try {
     const result = await checkForUpdatesOnce();
     const version = result && result.updateInfo && result.updateInfo.version;
     if (result && result.isUpdateAvailable && version) {
-      /* 事件监听器通常已经推过一次；这里再推一次是兜底，页面按版本号去重。 */
-      notifyUpdate(result.updateInfo);
-      return { status: 'available', version, currentVersion };
+      /* 手动检查强制刷新提示，绝不被「本次已提示过」吞掉 */
+      notifyUpdate(result.updateInfo, true);
+      return { status: 'available', version, currentVersion, canDirectDownload: true };
     }
+    updateState.phase = 'idle';
+    updateState.version = '';
+    updateState.canDirectDownload = false;
+    updateState.error = '';
+    broadcastUpdateState(true);
     return { status: 'latest', currentVersion };
   } catch (err) {
     log('[update] 手动检查失败', err && err.message ? err.message : err);
+    updateState.phase = 'idle';
+    broadcastUpdateState(true);
     return {
       status: 'error',
       currentVersion,
@@ -1388,15 +1574,19 @@ ipcMain.handle('update:check', async () => {
   }
 });
 
-/** 小提示条上的「立即下载」：复用现有 electron-updater 下载流程。 */
+/** 设置页或小提示条上的「立即下载」：复用现有 electron-updater 下载流程并实时推进度。 */
 ipcMain.handle('update:download', () => {
   if (!IS_PACKAGED || !updater) return { ok: false, reason: 'dev' };
-  if (downloading) return { ok: true, already: true };
-  startDownload();
-  return { ok: true };
+  return startDownload();
 });
 
-/** 只允许打开两个固定地址，避免把任意 URL 开成系统浏览器。 */
+/** 已下载完成后，在设置页或提示条点击「立即重启安装」。 */
+ipcMain.handle('update:install', () => {
+  if (!IS_PACKAGED || !updater) return { ok: false, reason: 'dev' };
+  return { ok: triggerInstallDownloaded() };
+});
+
+/** 只允许打开固定地址，避免把任意 URL 开成系统浏览器。 */
 ipcMain.handle('update:open', (_e, target) => {
   if (target === 'pan') { openUrl(PAN_QUARK_URL); return true; }
   if (target === 'pan-bd') { openUrl(PAN_BAIDU_URL); return true; }
@@ -1466,7 +1656,7 @@ ipcMain.handle('local:pickFiles', async () => {
 });
 
 /* ---- 后台离屏视频导出 + 本机 ffmpeg 合成 MP4 ---- */
-const videoExporter = registerVideoExporter({
+const videoExporter = videoExporterMod ? videoExporterMod.registerVideoExporter({
   app,
   ipcMain,
   BrowserWindow,
@@ -1475,10 +1665,10 @@ const videoExporter = registerVideoExporter({
   getWin: () => win,
   getServerPort: () => serverPort,
   log,
-});
+}) : null;
 
 /* ---- Windows 动态桌面壁纸引擎 ---- */
-const wallpaper = registerWallpaper({
+const wallpaper = wallpaperMod ? wallpaperMod.registerWallpaper({
   app,
   ipcMain,
   BrowserWindow,
@@ -1487,7 +1677,7 @@ const wallpaper = registerWallpaper({
   getServerPort: () => serverPort,
   onStateChange: () => rebuildTrayMenu(),
   log,
-});
+}) : null;
 
 /* ---- 近期运行日志（供设置页一键复制排障报告，已脱敏） ---- */
 ipcMain.handle('logs:getRecent', () => ({
@@ -1497,6 +1687,7 @@ ipcMain.handle('logs:getRecent', () => ({
   node: process.versions.node || '',
   version: app.getVersion(),
   packaged: IS_PACKAGED,
+  lite: IS_LITE,
   lines: MAIN_LOGS.slice(-80),
 }));
 ipcMain.handle('logs:clear', () => {
@@ -1505,12 +1696,28 @@ ipcMain.handle('logs:clear', () => {
 });
 
 /* ---- AI 实时伴奏/人声分轨引擎（DirectML GPU） ---- */
-const vocalSep = registerVocalSep({
+const vocalSep = vocalSepMod ? vocalSepMod.registerVocalSep({
   app,
   ipcMain,
   getWin: () => win,
   log,
-});
+}) : null;
+
+/* ---- AI 换声双引擎（RVC v2 热门音色库 + Seed-VC v2 零样本克隆，DirectML GPU） ---- */
+const voiceSwap = voiceSwapMod ? voiceSwapMod.registerVoiceSwap({
+  app,
+  ipcMain,
+  getWin: () => win,
+  log,
+}) : null;
+
+/* ---- AI 自动对拍混音（Remix / Mashup：自动 BPM/相位/调性对齐 + WSOLA） ---- */
+const remixEngine = remixMod ? remixMod.registerRemix({
+  app,
+  ipcMain,
+  getWin: () => win,
+  log,
+}) : null;
 
 /* ---- 桌面后台迷你播放窗（Bencho Sound 独立置顶小窗） ---- */
 const miniPlayer = registerMiniPlayer({
@@ -1536,7 +1743,8 @@ if (!app.requestSingleInstanceLock()) {
     /* 已经有一个窗口在跑时，再从开发者版快捷方式点一次：
        把窗口切到对应形态版本，而不是只把它抬到前面。 */
     const edition = editionFromArgv(commandLine);
-    if (edition && serverPort) win.loadURL(pageUrl(serverPort, edition));
+    const rc = rcFromArgv(commandLine);
+    if ((commandLine.some(a=>a.startsWith('--edition=')) || rc) && serverPort) win.loadURL(pageUrl(serverPort, edition || 'release', '', rc));
   });
 
   app.whenReady().then(async () => {
@@ -1559,6 +1767,8 @@ if (!app.requestSingleInstanceLock()) {
     if (wallpaper) wallpaper.cleanup();
     if (videoExporter) videoExporter.cleanup();
     if (vocalSep) vocalSep.cleanup();
+    if (voiceSwap) voiceSwap.cleanup();
+    if (remixEngine) remixEngine.cleanup();
     if (miniPlayer) miniPlayer.cleanup();
     if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.destroy(); } catch {} lyricWin = null; }
     if (serverChild) { try { serverChild.kill(); } catch {} }

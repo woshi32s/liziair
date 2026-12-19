@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>暮色电台 · LIZI 空间封面</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#613931 0%,transparent 57%),linear-gradient(150deg,#201f2b,#10131b 78%);color:#fff5e8;font:14px system-ui}
+main{width:min(89vw,58svh,492px);padding:22px 0}header,section,nav,label{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:20px;letter-spacing:2px;font-size:11px;color:#fdd7c1}header b{display:flex;align-items:center;gap:10px}i{display:inline-block;width:17px;height:16px;background:linear-gradient(90deg,currentColor 20%,transparent 20% 40%,currentColor 40% 60%,transparent 60% 80%,currentColor 80%);transform:skew(-15deg)}
+figure{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1;margin:0;touch-action:none;cursor:grab;border-radius:5%;box-shadow:0 20px 50px #04041473;background:#302a42}
+figure:active{cursor:grabbing}canvas{width:120%;height:120%;position:absolute;left:-10%;top:-10%;pointer-events:none}
+section{margin:20px 0 16px}h1{margin:0;font-size:25px;font-weight:600;letter-spacing:2px}small{display:block;margin-top:6px;color:#d4b9aa;letter-spacing:2px;font-size:10px}
+button{border:1px solid #fff2;color:inherit;border-radius:25px;background:#ffffff09;font:inherit;cursor:pointer;padding:10px 15px}
+button[aria-pressed=true],button:hover{background:#ffcfab;color:#321f1b}
+nav{gap:9px}nav button{flex:1;padding:11px 2px}label{gap:14px;margin:17px 0;font-size:13px;color:#ebd5c6}input{accent-color:#ffc09d;flex:1;min-width:0}output{min-width:38px;text-align:right}
+p{font-size:12px;line-height:1.6;color:#c9b9b2;margin:0}button:focus-visible,figure:focus-visible{outline:2px solid #ffad77}
+</style>
+<main><header><b><i></i>LIZI AIR</b><span>空间封面　03</span></header>
+<figure tabindex="0" aria-label="拖动或按左右键改变视角，轻点回正"><canvas id="sky"></canvas><canvas id="ridge"></canvas><canvas id="near"></canvas></figure>
+<section><div><h1>暮色电台</h1><small>LAST LIGHT　 /　 SIDE A</small></div><button id="sensor">手机倾斜</button></section>
+<nav><button id="left">向左看</button><button id="play" aria-pressed="false">自动演示</button><button id="right">向右看</button></nav>
+<label>视差强度<input type="range" min="0" max="140" value="100" id="gain"><output>100%</output></label>
+<p id="tip" role="status">拖动封面，看松枝、瞭望塔和落日如何错开。轻点封面回正。</p>
+</main><script src="spatial-v3.js"></script></html>

@@ -9,7 +9,7 @@ const API = (() => {
     try { return AbortSignal.timeout(ms); } catch { return undefined; }
   };
 
-  async function call(path, params, method = 'POST') {
+  async function call(path, params, method = 'POST', deadline = 20000) {
     const url = new URL('/api/' + path, location.origin);
     let body;
     if (method === 'POST') {
@@ -21,7 +21,7 @@ const API = (() => {
       method,
       headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
       body,
-      signal: timeout(params && params.all ? 90000 : 20000),
+      signal: timeout(params && params.all ? 90000 : deadline),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
@@ -117,7 +117,7 @@ const API = (() => {
     if (!u) return '';
     /* 本地音乐 / DJ 本地曲目的封面是本地 data URL（内嵌图抠出来的），
        不能塞进 /api/img 代理 —— 直接给 <img>。 */
-    if (/^(data:|blob:)/i.test(u)) return u;
+    if (/^(data:|blob:)/i.test(u) || /^\/api\/js-source\/media\/[a-f0-9]{48}$/.test(u)) return u;
     return `/api/img?url=${encodeURIComponent(sizedCover(u, size))}`;
   };
 
@@ -144,7 +144,24 @@ const API = (() => {
     /* 扫码：走网易云边车（services/netease-api/，和 Folia 同一个 API 服务），
        不再用我们手写的那条 weapi/eapi 通道（上游稳定回 8821）。
        服务端已经把边车的形状对齐成 { code, key, qrimg } / { code, message }。 */
-    qrKey: () => call('netease/login/qr/key', {}, 'GET'),
+    qrKey: async () => {
+      let result;
+      try {
+        result = await call('netease/login/qr/key', {}, 'GET', 45000);
+      } catch (err) {
+        if (err.name === 'TimeoutError' || err.name === 'AbortError')
+          throw new Error('网易云响应超时，请检查网络后刷新二维码');
+        throw new Error('暂时无法连接网易云登录服务，请稍后刷新二维码');
+      }
+      if (!result || !result.key) {
+        const code = Number(result?.code);
+        if (code === 429) throw new Error('请求过于频繁，请稍后再试');
+        if (code === 403) throw new Error('网易云拒绝了本次请求，请稍后再试');
+        throw new Error('网易云未返回登录二维码，请检查网络后刷新重试' + (code && code !== 200 ? '（' + code + '）' : ''));
+      }
+      if (!result.qrimg) throw new Error('二维码生成失败，请刷新重试');
+      return result;
+    },
     qrCheck: (key) => call('netease/login/qr/check', { key }, 'GET'),
     /** 803 之后收 cookie：服务端只取 MUSIC_U / __csrf 写进 .session.json，响应里没有值 */
     harvest: (key) => postSoft('login/harvest', { key }),
@@ -252,7 +269,7 @@ const API = (() => {
     /** Spotify 骨架：PKCE 授权地址（没有 client_id 时服务端会回 { code:400, error } ） */
     srcLoginUrl: (src) => callSoft(`${src}/login/url`),
 
-    srcSearch: (src, s, limit = 20) => call(`${src}/search`, { s, limit }, 'GET'),
+    srcSearch: (src, s, limit = 20) => src === 'js' ? window.LIZI_JS_SOURCES.search(s, limit) : call(`${src}/search`, { s, limit }, 'GET'),
 
     /* 铺色态的内容（2026-11-06）：各平台能给的推荐 / 歌单都收在这里。
        形状和网易云那套对齐：tracks 是 { id,source,name,artists,... }，playlists 是 { id,name,cover,... } */
@@ -313,6 +330,7 @@ const API = (() => {
      * 没有地址时 url 为空串 + reason（登录 / 版权 / 地区等），player 不会再合成演示音。
      */
     srcSongUrl: (track, quality) => {
+      if (track.source === 'js') return window.LIZI_JS_SOURCES.resolve(track);
       const src = track.source;
       /* 档位由音效面板按平台保存；没有档位的源（本地 / Spotify / 未知）不传
          quality，免得服务端把 undefined 当字符串。酷狗服务端白名单是
@@ -344,6 +362,7 @@ const API = (() => {
     },
 
     srcLyric: (track) => {
+      if (track.source === 'js') return window.LIZI_JS_SOURCES.lyric(track);
       const src = track.source;
       if (src === 'kugou') {
         /* 酷狗歌词只认 hash 不够：上游对纯音乐/翻唱会回别人的词（见 server.mjs
@@ -372,6 +391,6 @@ const API = (() => {
     customTest: (cfg) => postSoft('custom/test', cfg),
 
     /** 所有非网易云音源的音频都走各自代理（服务端按源做域名白名单 + 转发 Range） */
-    srcAudio: (src, u) => (u ? `/api/${src}/audio?url=${encodeURIComponent(u)}` : ''),
+    srcAudio: (src, u) => src === 'js' ? u : (u ? `/api/${src}/audio?url=${encodeURIComponent(u)}` : ''),
   };
 })();

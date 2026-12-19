@@ -1,0 +1,1826 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>光学狭缝</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #060608;
+    color: #f4f4f6;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  #stage-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 1;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage-canvas"></canvas>
+<script>
+window.__stagePanel = {
+  title: '光学狭缝',
+  hint: '离屏排版经柱面透镜与时间狭缝折射；默认短词全效、长音拖尾渐慢静止，可开启持续摇摆。',
+  items: [
+    { key: 'layoutMode', label: '排版方式', type: 'select', def: 'mix', options: [
+      { v: 'mix', t: '多样轮换' },
+      { v: 'cascade', t: '斜向阶梯' },
+      { v: 'arc', t: '拱形穹顶' },
+      { v: 'zflow', t: '双行 Z 排' },
+      { v: 'split', t: '左右对撞' },
+      { v: 'center', t: '居中叠排' },
+      { v: 'wave', t: '波浪起伏' },
+      { v: 'saw', t: '锯齿交错' }
+    ] },
+    { key: 'swayLoop', label: '持续摇摆', type: 'switch', def: false },
+    { key: 'camDyn', label: '镜头动态', type: 'range', min: 0, max: 100, step: 1, def: 72 },
+    { key: 'beatImpulse', label: '节拍冲击', type: 'range', min: 0, max: 100, step: 1, def: 82 },
+    { key: 'coverMode', label: '封面显示', type: 'select', def: 'auto', options: [
+      { v: 'auto', t: '自动' },
+      { v: 'show', t: '显示封面' },
+      { v: 'palette-only', t: '仅取色' }
+    ] },
+    { key: 'shake', label: '震动', type: 'switch', def: true }
+  ]
+};
+
+(function () {
+  'use strict';
+
+  var FONT_DISPLAY = '"Arial Black","PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans CJK SC",system-ui,sans-serif';
+  var FONT_MONO = 'ui-monospace,Consolas,"Courier New",monospace';
+
+  /* ==========================================================================
+   * 1. Deterministic PRNG (cyrb128 + mulberry32)
+   * ========================================================================== */
+  function cyrb128(str) {
+    var h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+    for (var i = 0, k; i < str.length; i++) {
+      k = str.charCodeAt(i);
+      h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+      h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+      h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+      h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+    }
+    h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+    h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+    h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+    h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+    return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+  }
+
+  function mulberry32(a) {
+    return function () {
+      var t = (a += 0x6D2B79F5);
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function num(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+  function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  /* ==========================================================================
+   * 2. Colour & palette extraction engine
+   * ========================================================================== */
+  function rgbToHex(r, g, b) {
+    var toHex = function (n) {
+      return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    };
+    return '#' + toHex(r) + toHex(g) + toHex(b);
+  }
+
+  function hexToRgbNorm(hex) {
+    var clean = String(hex || '#000000').replace('#', '');
+    var n = parseInt(clean, 16);
+    if (!isFinite(n)) return [0, 0, 0];
+    return [
+      ((n >> 16) & 255) / 255,
+      ((n >> 8) & 255) / 255,
+      (n & 255) / 255
+    ];
+  }
+
+  function luminance(r, g, b) {
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  function saturation(r, g, b) {
+    var mx = Math.max(r, g, b);
+    var mn = Math.min(r, g, b);
+    return mx === 0 ? 0 : (mx - mn) / mx;
+  }
+
+  function extractPaletteFromImage(imgSource) {
+    var c = document.createElement('canvas');
+    var size = 64;
+    c.width = size;
+    c.height = size;
+    var ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('palette canvas unavailable');
+    ctx.drawImage(imgSource, 0, 0, size, size);
+    var data = ctx.getImageData(0, 0, size, size).data;
+
+    var buckets = new Map();
+    for (var i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      var r = data[i], g = data[i + 1], b = data[i + 2];
+      var qr = r >> 4, qg = g >> 4, qb = b >> 4;
+      var key = (qr << 8) | (qg << 4) | qb;
+      var entry = buckets.get(key);
+      if (!entry) {
+        entry = { r: 0, g: 0, b: 0, count: 0 };
+        buckets.set(key, entry);
+      }
+      entry.r += r;
+      entry.g += g;
+      entry.b += b;
+      entry.count++;
+    }
+
+    var clusters = Array.from(buckets.values()).map(function (e) {
+      var r = e.r / e.count, g = e.g / e.count, b = e.b / e.count;
+      return { r: r, g: g, b: b, count: e.count, lum: luminance(r, g, b), sat: saturation(r, g, b) };
+    });
+    if (!clusters.length) throw new Error('empty palette');
+
+    clusters.sort(function (a, b) { return b.count - a.count; });
+
+    var darkSorted = clusters.slice().sort(function (a, b) {
+      return (a.lum - b.lum) - (b.count - a.count) * 0.0002;
+    });
+    var bgC = darkSorted[0] || { r: 10, g: 12, b: 16, lum: 0.05 };
+    var bgScale = bgC.lum > 0.16 ? 0.14 / Math.max(0.01, bgC.lum) : 1.0;
+    var bgHex = rgbToHex(bgC.r * bgScale, bgC.g * bgScale, bgC.b * bgScale);
+
+    var vibSorted = clusters.slice().sort(function (a, b) {
+      return (b.sat * 0.7 + b.lum * 0.3) - (a.sat * 0.7 + a.lum * 0.3);
+    });
+    var accC = vibSorted[0] || { r: 235, g: 70, b: 95, lum: 0.45 };
+    if (accC.lum < 0.35) {
+      var lift = 0.55 / Math.max(0.08, accC.lum);
+      accC = {
+        r: Math.min(255, accC.r * lift),
+        g: Math.min(255, accC.g * lift),
+        b: Math.min(255, accC.b * lift)
+      };
+    }
+    var accentHex = rgbToHex(accC.r, accC.g, accC.b);
+
+    var brightSorted = clusters.slice().sort(function (a, b) { return b.lum - a.lum; });
+    var priC = brightSorted[0] || { r: 242, g: 244, b: 248, lum: 0.94 };
+    if (priC.lum < 0.78) {
+      priC = { r: 225 + priC.r * 0.12, g: 225 + priC.g * 0.12, b: 225 + priC.b * 0.12 };
+    }
+    var primaryHex = rgbToHex(priC.r, priC.g, priC.b);
+
+    var midSorted = clusters.slice().sort(function (a, b) {
+      return Math.abs(a.lum - 0.46) - Math.abs(b.lum - 0.46);
+    });
+    var mutC = midSorted[0] || { r: 120, g: 126, b: 140, lum: 0.45 };
+    var mutedHex = rgbToHex(mutC.r * 0.9, mutC.g * 0.9, mutC.b * 0.9);
+
+    return { bg: bgHex, primary: primaryHex, accent: accentHex, muted: mutedHex };
+  }
+
+  function derivePaletteFromAccent(rgb) {
+    var r = clamp(num(rgb && rgb[0], 255), 0, 255);
+    var g = clamp(num(rgb && rgb[1], 51), 0, 255);
+    var b = clamp(num(rgb && rgb[2], 85), 0, 255);
+    var lum = luminance(r, g, b);
+
+    var bgScale = lum > 0.05 ? 0.045 / lum : 0.9;
+    var bgHex = rgbToHex(3 + r * bgScale, 3 + g * bgScale, 5 + b * bgScale);
+
+    var ar = r, ag = g, ab = b;
+    if (lum < 0.35) {
+      var lift = 0.55 / Math.max(0.08, lum);
+      ar = Math.min(255, r * lift);
+      ag = Math.min(255, g * lift);
+      ab = Math.min(255, b * lift);
+    }
+    if (Math.max(ar, ag, ab) < 24) {
+      ar = 255;
+      ag = 51;
+      ab = 85;
+    }
+    var accentHex = rgbToHex(ar, ag, ab);
+
+    var primaryHex = rgbToHex(
+      Math.min(255, 225 + ar * 0.12),
+      Math.min(255, 225 + ag * 0.12),
+      Math.min(255, 225 + ab * 0.12)
+    );
+
+    var gray = 0.299 * ar + 0.587 * ag + 0.114 * ab;
+    var mr = 0.5 * ar + 0.5 * gray;
+    var mg = 0.5 * ag + 0.5 * gray;
+    var mb = 0.5 * ab + 0.5 * gray;
+    var mLum = luminance(mr, mg, mb);
+    var mScale = 0.46 / Math.max(0.08, mLum);
+    var mutedHex = rgbToHex(mr * mScale * 0.9, mg * mScale * 0.9, mb * mScale * 0.9);
+
+    return { bg: bgHex, primary: primaryHex, accent: accentHex, muted: mutedHex };
+  }
+
+  /* ==========================================================================
+   * 3. Runtime state
+   * ========================================================================== */
+  var state = {
+    seed: 'opt-lizi-686',
+    style: null,
+    palette: { bg: '#08080a', primary: '#f4f4f6', accent: '#ff3355', muted: '#7a7e8a' },
+    accentRgb: [255, 51, 85],
+    lyrics: { lines: [], duration: 0 },
+    settings: { layoutMode: 'mix', swayLoop: false, camDyn: 0.72, beatImpulse: 0.82, coverMode: 'auto', shake: true },
+    sway: { phase: 0, speed: 0, amp: 0, age: 0, lastKey: '' },
+    sig: {
+      energy: 0, bass: 0, mid: 0, high: 0,
+      hitPulse: 0, emphasisPulse: 0,
+      emphasisPos: [0.5, 0.5]
+    },
+    live: { level: 0, bass: 0, mid: 0, treble: 0 },
+    clock: { base: 0, at: 0, playing: false, lastTick: -1, prevStage: 0 },
+    active: { lineIdx: -1, tokenIdx: -1 },
+    cover: {
+      url: '', image: null, usable: false, textureReady: false,
+      palette: null, request: 0, loading: false
+    },
+    hasInit: false
+  };
+
+  var typoCanvas = document.createElement('canvas');
+  var typoCtx = typoCanvas.getContext('2d');
+  var stageCanvas = document.getElementById('stage-canvas');
+  var ctx2d = null;
+  var gl = null;
+  var glResources = null;
+  var fallbackActive = false;
+  var readySent = false;
+  var texW = 0;
+  var texH = 0;
+  var coverTexError = false;
+
+  function applyPalette(p) {
+    if (!p) return;
+    var isHex = /^#[0-9a-f]{6}$/i;
+    state.palette = {
+      bg: isHex.test(p.bg) ? p.bg : state.palette.bg,
+      primary: isHex.test(p.primary) ? p.primary : state.palette.primary,
+      accent: isHex.test(p.accent) ? p.accent : state.palette.accent,
+      muted: isHex.test(p.muted) ? p.muted : state.palette.muted
+    };
+    try { document.body.style.background = state.palette.bg; } catch (e) {}
+  }
+
+  function parseAccent(value) {
+    if (!Array.isArray(value) || value.length < 3) return [255, 51, 85];
+    return [
+      clamp(num(value[0], 255), 0, 255),
+      clamp(num(value[1], 51), 0, 255),
+      clamp(num(value[2], 85), 0, 255)
+    ];
+  }
+
+  function makeSongSeed(song) {
+    var s = 'lizi-686';
+    if (song && typeof song === 'object') {
+      s += '|' + (song.id == null ? '' : String(song.id));
+      s += '|' + (song.name == null ? '' : String(song.name));
+      s += '|' + (song.artists == null ? '' : String(song.artists));
+      s += '|' + (song.album == null ? '' : String(song.album));
+    }
+    if (!song || (!song.id && !song.name)) {
+      var a = state.accentRgb;
+      s += '|' + Math.round(a[0]) + '-' + Math.round(a[1]) + '-' + Math.round(a[2]);
+    }
+    return 'opt-' + s;
+  }
+
+  function buildStyleFromSeed(seedStr) {
+    var h = cyrb128(seedStr);
+    var rng = mulberry32(h[0]);
+    return {
+      slitAngle: (rng() - 0.5) * 0.55,
+      slitFreq: 9.0 + rng() * 18.0,
+      slitDepth: 0.35 + rng() * 0.55,
+      lensCount: 2.0 + Math.floor(rng() * 4),
+      lensPower: 0.018 + rng() * 0.032,
+      dispersionAxis: rng() * Math.PI * 2,
+      grainAmount: 0.045 + rng() * 0.035,
+      layoutTilt: (rng() - 0.5) * 0.06,
+      bgScale: 1.0 + rng() * 0.35,
+      verticalRailSide: rng() > 0.5 ? 1 : -1
+    };
+  }
+  state.style = buildStyleFromSeed(state.seed);
+  applyPalette(state.palette);
+
+  /* ==========================================================================
+   * 4. Cover texture and palette lifecycle
+   * ========================================================================== */
+  function uploadCoverTexture(img) {
+    if (!img || !state.cover.usable || !gl || !glResources) {
+      state.cover.textureReady = false;
+      return false;
+    }
+    try {
+      clearGLErrors();
+      gl.bindTexture(gl.TEXTURE_2D, glResources.coverTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      if (gl.getError() !== gl.NO_ERROR) {
+        state.cover.textureReady = false;
+        coverTexError = true;
+        return false;
+      }
+      state.cover.textureReady = true;
+      coverTexError = false;
+    } catch (e) {
+      state.cover.textureReady = false;
+      coverTexError = true;
+    }
+    return state.cover.textureReady;
+  }
+
+  function syncCoverTexture() {
+    if (state.settings.coverMode === 'show' && state.cover.usable && state.cover.image && !state.cover.textureReady) {
+      uploadCoverTexture(state.cover.image);
+    } else if (!state.cover.usable) {
+      state.cover.textureReady = false;
+    }
+  }
+
+  function coverIsShown() {
+    return state.settings.coverMode === 'show' && state.cover.textureReady && state.cover.usable;
+  }
+
+  function clearCoverImage() {
+    state.cover.image = null;
+    state.cover.usable = false;
+    state.cover.textureReady = false;
+    state.cover.palette = null;
+    state.cover.loading = false;
+  }
+
+  function loadCoverImage(url, request) {
+    state.cover.loading = true;
+    var img;
+    try { img = new Image(); } catch (e) {
+      state.cover.loading = false;
+      clearCoverImage();
+      return;
+    }
+    if (!/^data:/i.test(url)) {
+      try { img.crossOrigin = 'anonymous'; } catch (e) {}
+    }
+    img.onload = function () {
+      if (request !== state.cover.request) return;
+      state.cover.loading = false;
+      var pal = null;
+      try {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) pal = extractPaletteFromImage(img);
+      } catch (e) {
+        pal = null;
+      }
+      if (!pal) {
+        clearCoverImage();
+        applyPalette(derivePaletteFromAccent(state.accentRgb));
+        return;
+      }
+      state.cover.image = img;
+      state.cover.usable = true;
+      state.cover.palette = pal;
+      applyPalette(pal);
+      if (state.settings.coverMode === 'show') uploadCoverTexture(img);
+    };
+    img.onerror = function () {
+      if (request !== state.cover.request) return;
+      state.cover.loading = false;
+      clearCoverImage();
+      applyPalette(derivePaletteFromAccent(state.accentRgb));
+    };
+    try {
+      img.src = url;
+    } catch (e) {
+      state.cover.loading = false;
+      clearCoverImage();
+      applyPalette(derivePaletteFromAccent(state.accentRgb));
+    }
+  }
+
+  function prepareCover(song, accent) {
+    var url = song && song.cover ? String(song.cover) : '';
+    var valid = /^(https?:|data:|blob:)/i.test(url);
+
+    if (!valid) {
+      state.cover.request++;
+      state.cover.url = '';
+      clearCoverImage();
+      applyPalette(derivePaletteFromAccent(accent));
+      return;
+    }
+
+    if (state.cover.url === url) {
+      if (state.cover.usable && state.cover.palette) {
+        applyPalette(state.cover.palette);
+        if (state.settings.coverMode === 'show' && state.cover.image && !state.cover.textureReady) {
+          uploadCoverTexture(state.cover.image);
+        }
+      } else if (!state.cover.loading) {
+        applyPalette(derivePaletteFromAccent(accent));
+      }
+      return;
+    }
+
+    var request = ++state.cover.request;
+    state.cover.url = url;
+    state.cover.image = null;
+    state.cover.usable = false;
+    state.cover.textureReady = false;
+    state.cover.palette = null;
+    state.cover.loading = false;
+    applyPalette(derivePaletteFromAccent(accent));
+    loadCoverImage(url, request);
+  }
+
+  /* ==========================================================================
+   * 5. Lyric tokenization
+   * ========================================================================== */
+  function pickEmphasis(tokens, line) {
+    var n = tokens.length;
+    if (!n) return;
+    var i;
+    for (i = 0; i < n; i++) tokens[i].emphasis = false;
+
+    var lens = new Array(n);
+    var allSame = true;
+    var maxI = 0;
+    for (i = 0; i < n; i++) {
+      lens[i] = Math.max(1, Array.from(tokens[i].text).length);
+      if (lens[i] > lens[maxI]) maxI = i;
+      if (i > 0 && lens[i] !== lens[0]) allSame = false;
+    }
+
+    var h = cyrb128(String(line.text) + '|' + n + '|' + Math.round(line.start * 1000))[0];
+    if (allSame) maxI = ((h >>> 5) % n);
+    var second = ((h >>> 13) % n);
+    if (second === maxI) second = (second + 1) % n;
+
+    tokens[maxI].emphasis = true;
+    if (n >= 3 && ((h >>> 1) & 1)) tokens[second].emphasis = true;
+  }
+
+  function hasCJK(text) {
+    return /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]/.test(text);
+  }
+
+  function syntheticRanges(text) {
+    var ranges = [];
+    var re = /\S+/g;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      var seg = m[0];
+      var segStart = m.index;
+      if (!hasCJK(seg)) {
+        ranges.push({ start: segStart, end: segStart + seg.length });
+      } else {
+        var cps = Array.from(seg);
+        var offset = segStart;
+        for (var j = 0; j < cps.length; j += 2) {
+          var len = cps[j].length + (cps[j + 1] ? cps[j + 1].length : 0);
+          ranges.push({ start: offset, end: offset + len });
+          offset += len;
+        }
+      }
+    }
+    if (!ranges.length && text.length) ranges.push({ start: 0, end: text.length });
+
+    if (ranges.length > 6) {
+      var groupSize = Math.ceil(ranges.length / 6);
+      var merged = [];
+      for (var k = 0; k < ranges.length; k += groupSize) {
+        var last = Math.min(k + groupSize - 1, ranges.length - 1);
+        merged.push({ start: ranges[k].start, end: ranges[last].end });
+      }
+      ranges = merged;
+    }
+    return ranges;
+  }
+
+  function buildSyntheticTokens(line) {
+    var text = line.text;
+    var ranges = syntheticRanges(text);
+    var raw = [];
+    var i;
+    for (i = 0; i < ranges.length; i++) {
+      var piece = text.slice(ranges[i].start, ranges[i].end).replace(/^\s+|\s+$/g, '');
+      if (!piece.length) continue;
+      raw.push({ text: piece, weight: Math.max(1, Array.from(piece.replace(/\s+/g, '')).length) });
+    }
+    if (!raw.length) return [];
+
+    var total = 0;
+    for (i = 0; i < raw.length; i++) total += raw[i].weight;
+    if (total <= 0) total = raw.length;
+
+    var lineDur = Math.max(0.05, line.end - line.start);
+    var cursor = line.start;
+    var acc = 0;
+    for (i = 0; i < raw.length; i++) {
+      acc += raw[i].weight;
+      var end = i === raw.length - 1 ? line.end : line.start + lineDur * (acc / total);
+      if (!(end > cursor)) end = cursor + 0.04;
+      raw[i].start = cursor;
+      raw[i].end = end;
+      cursor = end;
+    }
+    return raw;
+  }
+
+  function buildCharTokens(line) {
+    var out = [];
+    var chars = line.chars;
+    var cps = Array.from(line.text);
+    var nonSpace = cps.filter(function (ch) { return /\S/.test(ch); });
+    var charMap = chars.length === cps.length ? cps :
+      (chars.length === nonSpace.length ? nonSpace : cps);
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      var raw = '';
+      var ts;
+      if (typeof ch === 'number') {
+        ts = ch;
+      } else if (ch && typeof ch === 'object') {
+        raw = ch.c == null ? '' : String(ch.c);
+        ts = Number(ch.t);
+      } else {
+        continue;
+      }
+      /* 宿主通常带 c；也兼容只给 {t} 或纯数字的逐字时间，按 text 的字符顺位对上。 */
+      var text = raw || charMap[i] || '';
+      if (!text || !/\S/.test(text)) continue;
+      if (!isFinite(ts)) continue;
+      out.push({ text: text, at: ts });
+    }
+    if (!out.length) return null;
+
+    var lastStart = Math.max(line.start, line.end - 0.001);
+    for (var k = 0; k < out.length; k++) {
+      var start = clamp(out[k].at, line.start, lastStart);
+      var next = k + 1 < out.length ? out[k + 1].at : line.end;
+      var end = next > start ? next : start + 0.04;
+      if (end > line.end) end = line.end;
+      if (!(end > start)) end = start + 0.04;
+      out[k].start = start;
+      out[k].end = end;
+    }
+    for (var n = 0; n < out.length; n++) {
+      if (out[n].end <= out[n].start) out[n].end = out[n].start + 0.04;
+    }
+    return out;
+  }
+
+  function handleInit(p) {
+    p = p || {};
+    var song = p.song || null;
+    var rawLines = Array.isArray(p.lines) ? p.lines : [];
+    var parsed = [];
+    var i;
+
+    for (i = 0; i < rawLines.length; i++) {
+      var src = rawLines[i];
+      if (!src || typeof src !== 'object') continue;
+      var text = src.text == null ? '' : String(src.text);
+      if (!text.trim().length) continue;
+      var t = Number(src.t);
+      if (!isFinite(t)) t = 0;
+      var dur = Number(src.dur);
+      parsed.push({
+        start: Math.max(0, t),
+        dur: isFinite(dur) ? dur : 0,
+        text: text,
+        chars: Array.isArray(src.chars) && src.chars.length ? src.chars : null
+      });
+    }
+
+    parsed.sort(function (a, b) { return a.start - b.start; });
+
+    var lines = [];
+    for (i = 0; i < parsed.length; i++) {
+      var line = parsed[i];
+      var nextStart = i + 1 < parsed.length ? parsed[i + 1].start : Infinity;
+      var fallbackDur = line.dur > 0 && isFinite(line.dur) ? line.dur : 3;
+      // 有下一句就用下一句 t；最后一句回落到 t+dur（dur 无效时 3s）。
+      var end = isFinite(nextStart) ? nextStart : line.start + fallbackDur;
+      if (!(end > line.start)) {
+        end = line.start + (isFinite(nextStart) ? Math.max(0.05, nextStart - line.start) : 3);
+      }
+
+      var outLine = { start: line.start, end: end, text: line.text, chars: line.chars };
+      var tokens = line.chars ? buildCharTokens(outLine) : null;
+      if (!tokens || !tokens.length) tokens = buildSyntheticTokens(outLine);
+      outLine.tokens = tokens || [];
+      pickEmphasis(outLine.tokens, outLine);
+      lines.push(outLine);
+    }
+
+    state.hasInit = true;
+    state.lyrics.lines = lines;
+    state.lyrics.duration = Math.max(0, num(p.duration, 0));
+    state.accentRgb = parseAccent(p.accent);
+
+    state.seed = makeSongSeed(song);
+    state.style = buildStyleFromSeed(state.seed);
+
+    state.active.lineIdx = -1;
+    state.active.tokenIdx = -1;
+    state.sig.hitPulse = 0;
+    state.sig.emphasisPulse = 0;
+    state.sig.emphasisPos[0] = 0.5;
+    state.sig.emphasisPos[1] = 0.5;
+    state.sway.phase = 0;
+    state.sway.speed = 0;
+    state.sway.amp = 0;
+    state.sway.age = 0;
+    state.sway.lastKey = '';
+
+    // 时间轴仍然只由 tick 驱动；init 只重建歌词与激活状态。
+    prepareCover(song, state.accentRgb);
+  }
+
+  /* ==========================================================================
+   * 6. Stage clock and host messages
+   * ========================================================================== */
+  function stageNow() {
+    var t = state.clock.base;
+    if (state.clock.playing) {
+      var d = (performance.now() - state.clock.at) / 1000;
+      if (d > 0) t += Math.min(0.5, d);
+    }
+    return Math.max(0, t);
+  }
+
+  function resetActivation() {
+    state.active.lineIdx = -1;
+    state.active.tokenIdx = -1;
+    state.sig.hitPulse = 0;
+    state.sig.emphasisPulse = 0;
+    state.sig.emphasisPos[0] = 0.5;
+    state.sig.emphasisPos[1] = 0.5;
+    state.sway.phase = 0;
+    state.sway.speed = 0;
+    state.sway.amp = 0;
+    state.sway.age = 0;
+    state.sway.lastKey = '';
+  }
+
+  function handleTick(p) {
+    var t = Number(p && p.time);
+    if (!isFinite(t)) return;
+    t = Math.max(0, t);
+    if (state.clock.lastTick >= 0 && Math.abs(t - state.clock.lastTick) > 0.75) {
+      resetActivation();
+      state.clock.prevStage = t;
+    }
+    state.clock.lastTick = t;
+    state.clock.base = t;
+    state.clock.at = performance.now();
+    if (p && typeof p.playing === 'boolean') state.clock.playing = p.playing;
+  }
+
+  function handleBeat(p) {
+    if (!state.settings.shake) return;
+    var level = clamp(num(p && p.level, 0.4), 0, 1);
+    if (level <= 0.001) return;
+    state.sig.hitPulse = Math.max(state.sig.hitPulse, 0.45 + level * 0.55);
+  }
+
+  function handleKick(p) {
+    if (!state.settings.shake) return;
+    var level = clamp(num(p && p.level, 0.5), 0, 1);
+    var energy = clamp(num(p && p.energy, 0), 0, 1);
+    state.sig.bass = Math.max(state.sig.bass, 0.52 + level * 0.48);
+    state.sig.energy = Math.max(state.sig.energy, energy);
+    state.sig.hitPulse = Math.max(state.sig.hitPulse, 0.66 + level * 0.34);
+  }
+
+  function handleLive(p) {
+    if (!p) return;
+    state.live.level = clamp(num(p.level, state.live.level), 0, 1);
+    state.live.bass = clamp(num(p.bass, state.live.bass), 0, 1);
+    state.live.mid = clamp(num(p.mid, state.live.mid), 0, 1);
+    state.live.treble = clamp(num(p.treble, state.live.treble), 0, 1);
+  }
+
+  function handleSetting(p) {
+    if (!p || p.key == null) return;
+    var key = String(p.key);
+    var value = p.value;
+
+    if (key === 'layoutMode') {
+      var lm = String(value);
+      if (lm === 'mix' || lm === 'cascade' || lm === 'arc' || lm === 'zflow' ||
+          lm === 'split' || lm === 'center' || lm === 'wave' || lm === 'saw') {
+        state.settings.layoutMode = lm;
+      }
+    } else if (key === 'swayLoop') {
+      if (typeof value === 'boolean') state.settings.swayLoop = value;
+      else if (typeof value === 'number') state.settings.swayLoop = !!value;
+      else return;
+      if (!state.settings.swayLoop) {
+        state.sway.lastKey = state.active.lineIdx + ':' + state.active.tokenIdx;
+        state.sway.age = Math.max(state.sway.age, 0.45);
+      }
+    } else if (key === 'camDyn') {
+      var cam = Number(value);
+      if (isFinite(cam)) state.settings.camDyn = clamp(cam, 0, 100) / 100;
+    } else if (key === 'beatImpulse') {
+      var imp = Number(value);
+      if (isFinite(imp)) state.settings.beatImpulse = clamp(imp, 0, 100) / 100;
+    } else if (key === 'coverMode') {
+      var mode = String(value);
+      if (mode === 'auto' || mode === 'show' || mode === 'palette-only') {
+        state.settings.coverMode = mode;
+        if (mode === 'show' && state.cover.usable && state.cover.image && !state.cover.textureReady) {
+          uploadCoverTexture(state.cover.image);
+        }
+      }
+    } else if (key === 'shake') {
+      if (typeof value === 'boolean') state.settings.shake = value;
+      else if (typeof value === 'number') state.settings.shake = !!value;
+      else return;
+      if (!state.settings.shake) {
+        state.sig.hitPulse = 0;
+        state.sig.emphasisPulse = 0;
+      }
+    }
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') handleInit(p);
+      else if (d.type === 'tick') handleTick(p);
+      else if (d.type === 'beat') handleBeat(p);
+      else if (d.type === 'kick') handleKick(p);
+      else if (d.type === 'live') handleLive(p);
+      else if (d.type === 'setting') handleSetting(p);
+    } catch (e) {
+      reportError(e);
+    }
+  });
+
+  /* ==========================================================================
+   * 7. Pointer activity and Space forwarding
+   * ========================================================================== */
+  var lastActivityAt = -1000;
+
+  function postActivity() {
+    var n = performance.now();
+    if (n - lastActivityAt < 140) return;
+    lastActivityAt = n;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (e) {}
+  }
+
+  window.addEventListener('pointermove', postActivity, { passive: true });
+  window.addEventListener('pointerdown', postActivity, { passive: true });
+  window.addEventListener('touchmove', postActivity, { passive: true });
+  window.addEventListener('wheel', postActivity, { passive: true });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    postActivity();
+    try {
+      parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*');
+    } catch (x) {}
+  });
+
+  function reportError(e) {
+    try { console.warn('[686]', e && e.message ? e.message : e); } catch (x) {}
+  }
+
+  /* ==========================================================================
+   * 8. Offscreen typography compositor
+   * ========================================================================== */
+  function drawCrosshair(ctx, x, y, size, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x - size, y);
+    ctx.lineTo(x + size, y);
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x, y + size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function fitCanvasText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    var chars = Array.from(text);
+    var lo = 0;
+    var hi = chars.length;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      var candidate = chars.slice(0, mid).join('') + '…';
+      if (ctx.measureText(candidate).width <= maxWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo <= 0) return '…';
+    return chars.slice(0, lo).join('') + '…';
+  }
+
+  function findLineIndex(t) {
+    var lines = state.lyrics.lines;
+    if (!lines.length) return -1;
+    if (t < lines[0].start) return 0;
+    var lo = 0, hi = lines.length - 1, ans = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (lines[mid].start <= t) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function findTokenIndex(line, t) {
+    var tokens = line && line.tokens;
+    if (!tokens || !tokens.length) return -1;
+    if (t < tokens[0].start) return 0;
+    var lo = 0, hi = tokens.length - 1, ans = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (tokens[mid].start <= t) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function padIndex(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function renderTypographyFrame(width, height, t, dtStage) {
+    if (!typoCtx) return;
+    if (typoCanvas.width !== width || typoCanvas.height !== height) {
+      typoCanvas.width = width;
+      typoCanvas.height = height;
+    }
+    var ctx = typoCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+
+    var bg = state.palette.bg;
+    var primary = state.palette.primary;
+    var accent = state.palette.accent;
+    var muted = state.palette.muted;
+    var sig = state.sig;
+    var st = state.style;
+    var lines = state.lyrics.lines;
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.strokeStyle = muted;
+    ctx.globalAlpha = 0.14 + sig.hitPulse * 0.12;
+    ctx.lineWidth = 1;
+    var gridCols = 6;
+    for (var gi = 1; gi < gridCols; gi++) {
+      var gx = (width / gridCols) * gi;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, height);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    var lineIdx = findLineIndex(t);
+    var activeLine = lineIdx >= 0 ? lines[lineIdx] : null;
+    var nextLine = activeLine ? lines[(lineIdx + 1) % lines.length] : null;
+    var lineProgress = activeLine
+      ? clamp((t - activeLine.start) / Math.max(0.001, activeLine.end - activeLine.start), 0, 1)
+      : 0;
+    state.active.lineIdx = lineIdx;
+
+    var tokenIdx = activeLine ? findTokenIndex(activeLine, t) : -1;
+    state.active.tokenIdx = tokenIdx;
+
+    /* ---------------------------------------------------------------------
+     * LAYER 1: giant edge-bleeding background display word
+     * ------------------------------------------------------------------- */
+    if (activeLine) {
+      var focusToken = activeLine.tokens.length
+        ? activeLine.tokens[tokenIdx >= 0 ? tokenIdx : 0]
+        : null;
+      var giantText = String((focusToken && focusToken.text) || activeLine.text || '').toUpperCase();
+      if (giantText.length) {
+        var giantSize = Math.round(Math.min(width, height) * 0.34 * st.bgScale);
+        ctx.save();
+        ctx.font = '900 ' + giantSize + 'px ' + FONT_DISPLAY;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        var focusStart = focusToken ? focusToken.start : activeLine.start;
+        var focusAge = Math.max(0, t - focusStart);
+        var bgProg = state.settings.swayLoop ? lineProgress : (1 - Math.exp(-focusAge * 3.0)) * 0.5;
+        var bgSway = state.settings.swayLoop ? 1 : state.sway.amp;
+        var driftX = Math.sin(bgProg * Math.PI) * width * 0.06 * (lineIdx % 2 === 0 ? 1 : -1) * bgSway;
+        var driftY = Math.cos(bgProg * Math.PI * 0.5) * height * 0.04 * bgSway;
+        ctx.translate(width * 0.5 + driftX, height * 0.5 + driftY);
+        ctx.rotate(st.layoutTilt);
+
+        ctx.lineWidth = Math.max(2, giantSize * 0.012);
+        ctx.strokeStyle = focusToken && focusToken.emphasis ? accent : muted;
+        ctx.globalAlpha = focusToken && focusToken.emphasis
+          ? 0.34 + sig.hitPulse * 0.25
+          : 0.2 + sig.bass * 0.12;
+        ctx.strokeText(giantText, 0, 0);
+
+        ctx.fillStyle = focusToken && focusToken.emphasis ? accent : primary;
+        ctx.globalAlpha = focusToken && focusToken.emphasis
+          ? 0.12 + sig.hitPulse * 0.1
+          : 0.05;
+        ctx.fillText(giantText, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    /* ---------------------------------------------------------------------
+     * LAYER 2: staggered asymmetric foreground lyric tokens
+     * ------------------------------------------------------------------- */
+    var emphasisActive = false;
+    var empUvX = 0.5;
+    var empUvY = 0.5;
+
+    if (activeLine && activeLine.tokens.length) {
+      var tokens = activeLine.tokens;
+      var padX = width * 0.11;
+      var usableW = width - padX * 2;
+      if (usableW < width * 0.5) {
+        padX = width * 0.08;
+        usableW = width - padX * 2;
+      }
+
+      var LAYOUT_POOL = ['cascade', 'arc', 'zflow', 'split', 'center', 'wave', 'saw'];
+      function pickLineLayout(idx, count) {
+        var cfgMode = state.settings.layoutMode;
+        if (cfgMode && cfgMode !== 'mix') return cfgMode;
+        if (count <= 1) return 'center';
+        var pool = count === 2 ? ['cascade', 'zflow', 'split', 'center', 'arc'] : LAYOUT_POOL;
+        function rawPick(i) {
+          var h = cyrb128(state.seed + '-lay-' + i)[0];
+          return pool[h % pool.length];
+        }
+        var picked = rawPick(idx);
+        if (idx > 0 && pool.length > 1 && picked === rawPick(idx - 1)) {
+          var curI = pool.indexOf(picked);
+          picked = pool[(curI + 1 + (idx % (pool.length - 1))) % pool.length];
+        }
+        return picked;
+      }
+
+      var lineLayout = pickLineLayout(lineIdx, tokens.length);
+      var baseFontPx = Math.max(28, Math.min(82, Math.round(width * 0.056)));
+      var rowSlots = tokens.length <= 2 ? 1 : (tokens.length <= 4 ? 2 : 3);
+      var perRow;
+      if (lineLayout === 'center') perRow = 1;
+      else if (lineLayout === 'zflow' || lineLayout === 'split') perRow = Math.ceil(tokens.length / 2);
+      else perRow = rowSlots === 1 ? tokens.length : Math.ceil(tokens.length / rowSlots);
+      var slotW = usableW / Math.max(1, perRow);
+      var maxAllowed = Math.min(slotW * (tokens.length === 1 ? 0.94 : 0.9), usableW * 0.94);
+
+      if (lineLayout === 'center' && tokens.length >= 3) {
+        var maxCenterFs = Math.floor((height * 0.58) / (tokens.length * 1.32));
+        baseFontPx = Math.min(baseFontPx, Math.max(16, maxCenterFs));
+      } else if (lineLayout === 'split' && tokens.length >= 4) {
+        var halfCount = Math.ceil(tokens.length / 2);
+        var maxSplitFs = Math.floor((height * 0.36) / (halfCount * 1.28));
+        baseFontPx = Math.min(baseFontPx, Math.max(16, maxSplitFs));
+      }
+
+      ctx.font = '900 ' + baseFontPx + 'px ' + FONT_DISPLAY;
+      var widest = 0;
+      for (var wi = 0; wi < tokens.length; wi++) {
+        widest = Math.max(widest, ctx.measureText(tokens[wi].text).width);
+      }
+      if (widest > maxAllowed && widest > 1) {
+        baseFontPx = Math.max(14, Math.floor(baseFontPx * (maxAllowed / widest)));
+      }
+
+      var lineRng = mulberry32(cyrb128(state.seed + '-line-' + lineIdx)[0]);
+      var items = [];
+      var maxTokenW = usableW * 0.94;
+      var nTok = tokens.length;
+      var halfTok = Math.ceil(nTok / 2);
+      var cascadeDir = (lineIdx % 2 === 0) ? 1 : -1;
+      var archSign = (lineIdx % 2 === 0) ? -1 : 1;
+
+      for (var ti = 0; ti < nTok; ti++) {
+        var tok = tokens[ti];
+        var isCurrent = t >= tok.start && t < tok.end;
+        var isPast = t >= tok.end;
+        var tokDur = Math.max(0.12, tok.end - tok.start);
+        var tokProg = isCurrent ? clamp((t - tok.start) / tokDur, 0, 1) : (isPast ? 1 : 0);
+        var isEmp = Boolean(tok.emphasis);
+
+        var colFrac = (ti + 0.5) / Math.max(1, nTok);
+        var uPos = nTok > 1 ? ti / (nTok - 1) : 0.5;
+        var jitX = (lineRng() - 0.5) * width * 0.04;
+        var jitY = (lineRng() - 0.5) * height * 0.05;
+        var staggerX = padX + colFrac * usableW + jitX;
+        var staggerY = height * 0.5 + jitY;
+
+        if (lineLayout === 'cascade') {
+          var stepY = nTok > 1 ? (uPos - 0.5) * cascadeDir : 0;
+          staggerX = padX + colFrac * usableW + jitX * 0.6;
+          staggerY = height * (0.5 + stepY * 0.48) + jitY * 0.5;
+        } else if (lineLayout === 'arc') {
+          staggerX = padX + colFrac * usableW + jitX * 0.6;
+          staggerY = height * (0.50 + archSign * (Math.sin(Math.PI * colFrac) - 0.5) * 0.44) + jitY * 0.5;
+        } else if (lineLayout === 'zflow') {
+          var isBotRow = ti >= halfTok && nTok > 1;
+          var rLen = isBotRow ? (nTok - halfTok) : halfTok;
+          var rLocal = isBotRow ? (ti - halfTok) : ti;
+          var rFrac = (rLocal + 0.5) / Math.max(1, rLen);
+          staggerX = padX + rFrac * usableW + jitX * 0.5;
+          staggerY = height * (nTok <= 1 ? 0.5 : (isBotRow ? 0.66 : 0.34)) + jitY * 0.4;
+        } else if (lineLayout === 'split') {
+          var isRightCol = ti >= halfTok && nTok > 1;
+          var sLen = isRightCol ? (nTok - halfTok) : halfTok;
+          var sLocal = isRightCol ? (ti - halfTok) : ti;
+          var sU = sLen > 1 ? sLocal / (sLen - 1) : 0.5;
+          staggerX = isRightCol
+            ? width * (0.72 + (sU - 0.5) * 0.14) + jitX * 0.4
+            : width * (0.28 + (sU - 0.5) * 0.14) + jitX * 0.4;
+          staggerY = isRightCol
+            ? height * (0.56 + sU * 0.24) + jitY * 0.3
+            : height * (0.20 + sU * 0.24) + jitY * 0.3;
+        } else if (lineLayout === 'center') {
+          staggerX = width * 0.5 + (lineRng() - 0.5) * width * 0.14;
+          staggerY = nTok > 1 ? height * (0.22 + uPos * 0.56) : height * 0.5;
+        } else if (lineLayout === 'wave') {
+          staggerX = padX + colFrac * usableW + jitX * 0.5;
+          staggerY = height * (0.50 + 0.20 * Math.sin(colFrac * Math.PI * 2 + lineIdx * 0.9)) + jitY * 0.4;
+        } else {
+          /* saw：原版交错排布 */
+          var rowIdx = ti % rowSlots;
+          staggerY = height * (0.28 + (rowIdx / Math.max(1, rowSlots - 1)) * 0.42) +
+            (lineRng() - 0.5) * height * 0.08;
+          staggerX = padX + colFrac * usableW + (lineRng() - 0.5) * width * 0.06;
+        }
+
+        var scaleBoost = isCurrent
+          ? (isEmp ? 1.24 + sig.hitPulse * 0.14 : 1.08 + sig.hitPulse * 0.05)
+          : (isPast ? 0.96 : 0.92);
+        var fontSize = Math.max(12, Math.round(baseFontPx * scaleBoost * (isEmp ? 1.18 : 1.0)));
+
+        ctx.font = (isEmp ? 900 : 700) + ' ' + fontSize + 'px ' + FONT_DISPLAY;
+        var metrics = ctx.measureText(tok.text);
+        if (metrics.width > maxTokenW && metrics.width > 1) {
+          fontSize = Math.max(10, Math.floor(fontSize * (maxTokenW / metrics.width)));
+          ctx.font = (isEmp ? 900 : 700) + ' ' + fontSize + 'px ' + FONT_DISPLAY;
+          metrics = ctx.measureText(tok.text);
+        }
+
+        var boxW = metrics.width + fontSize * 0.42;
+        var boxH = fontSize * 1.16;
+        staggerX = clamp(staggerX, boxW * 0.5 + 4, width - boxW * 0.5 - 4);
+        staggerY = clamp(staggerY, boxH * 0.5 + 4, height - boxH * 0.5 - 4);
+
+        if (isCurrent && isEmp) {
+          emphasisActive = true;
+          empUvX = clamp(staggerX / width, 0.05, 0.95);
+          empUvY = clamp(1.0 - staggerY / height, 0.05, 0.95);
+        }
+
+        items.push({
+          tok: tok,
+          idx: ti,
+          isCurrent: isCurrent,
+          isPast: isPast,
+          tokProg: tokProg,
+          isEmp: isEmp,
+          fontSize: fontSize,
+          textW: metrics.width,
+          boxW: boxW,
+          boxH: boxH,
+          x: staggerX,
+          y: staggerY
+        });
+      }
+
+      function drawTokenItem(it) {
+        var tok2 = it.tok;
+        var isCurrent2 = it.isCurrent;
+        var isPast2 = it.isPast;
+        var isEmp2 = it.isEmp;
+        var fontSize2 = it.fontSize;
+        var boxW2 = it.boxW;
+        var boxH2 = it.boxH;
+        var blockDur = Math.min(0.42, Math.max(0.08, (tok2.end - tok2.start) * 0.55));
+        var blockOn = isCurrent2 && isEmp2 && (t - tok2.start) < blockDur;
+
+        ctx.save();
+        ctx.translate(it.x, it.y);
+        if (isCurrent2) {
+          var snap = state.settings.swayLoop
+            ? Math.pow(1 - it.tokProg, 3)
+            : Math.exp(-Math.max(0, t - tok2.start) * 6.5);
+          ctx.translate(snap * (it.idx % 2 === 0 ? -24 : 24), 0);
+        }
+
+        ctx.font = (isEmp2 ? 900 : 700) + ' ' + fontSize2 + 'px ' + FONT_DISPLAY;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (blockOn) {
+          ctx.fillStyle = accent;
+          ctx.fillRect(-boxW2 * 0.5, -boxH2 * 0.5, boxW2, boxH2);
+
+          ctx.strokeStyle = primary;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-boxW2 * 0.5 - 5, -boxH2 * 0.5 - 5, boxW2 + 10, boxH2 + 10);
+
+          ctx.fillStyle = bg;
+          ctx.fillText(tok2.text, 0, 2);
+        } else if (isCurrent2) {
+          ctx.fillStyle = primary;
+          ctx.fillText(tok2.text, 0, 0);
+          ctx.fillStyle = accent;
+          ctx.fillRect(-boxW2 * 0.5, boxH2 * 0.48, boxW2 * it.tokProg, 3);
+        } else if (isPast2) {
+          ctx.fillStyle = primary;
+          ctx.globalAlpha = 0.52;
+          ctx.fillText(tok2.text, 0, 0);
+        } else {
+          ctx.strokeStyle = muted;
+          ctx.lineWidth = 1.5;
+          ctx.globalAlpha = 0.55;
+          ctx.strokeText(tok2.text, 0, 0);
+        }
+        ctx.restore();
+      }
+
+      for (var pass = 0; pass < 2; pass++) {
+        for (var di = 0; di < items.length; di++) {
+          if ((items[di].isCurrent ? 1 : 0) !== pass) continue;
+          drawTokenItem(items[di]);
+        }
+      }
+    }
+
+    if (emphasisActive && state.settings.shake) {
+      sig.emphasisPulse = Math.min(1, sig.emphasisPulse + 0.28 * (dtStage * 60));
+    } else {
+      sig.emphasisPulse *= Math.pow(0.88, dtStage * 60);
+    }
+    if (!state.settings.shake) sig.emphasisPulse = 0;
+    if (emphasisActive && dtStage > 0) {
+      var ek = 1 - Math.exp(-dtStage * 25);
+      sig.emphasisPos[0] += (empUvX - sig.emphasisPos[0]) * ek;
+      sig.emphasisPos[1] += (empUvY - sig.emphasisPos[1]) * ek;
+    }
+
+    /* ---------------------------------------------------------------------
+     * LAYER 3: vertical editorial rails, beat ruler, registration crosses
+     * ------------------------------------------------------------------- */
+    var railX = st.verticalRailSide > 0 ? width - 38 : 38;
+    var oppX = st.verticalRailSide > 0 ? 38 : width - 38;
+
+    ctx.save();
+    ctx.font = '600 11px ' + FONT_MONO;
+    ctx.fillStyle = muted;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (activeLine) {
+      ctx.save();
+      ctx.translate(railX, height * 0.5);
+      ctx.rotate(st.verticalRailSide > 0 ? -Math.PI / 2 : Math.PI / 2);
+      var railLabel = 'CH.' + padIndex(lineIdx + 1) + ' // ' + activeLine.text +
+        '  >>>  NEXT: ' + (nextLine ? nextLine.text : 'END');
+      railLabel = fitCanvasText(ctx, railLabel, Math.max(60, height - 84));
+      ctx.fillText(railLabel, 0, 0);
+      ctx.restore();
+    }
+
+    var tickCount = 24;
+    for (var bi = 0; bi < tickCount; bi++) {
+      var ty = height * 0.16 + (height * 0.68) * (bi / (tickCount - 1));
+      var activeTick = (bi / tickCount) <= sig.energy;
+      ctx.fillStyle = activeTick ? accent : muted;
+      ctx.globalAlpha = activeTick ? 0.9 : 0.32;
+      var tw = bi % 4 === 0 ? 16 : 8;
+      ctx.fillRect(oppX - tw * 0.5, ty, tw, 2);
+    }
+
+    ctx.save();
+    drawCrosshair(ctx, 36, 36, 10, accent);
+    drawCrosshair(ctx, width - 36, Math.max(36, height - 92), 10, muted);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  /* ==========================================================================
+   * 9. WebGL2 slit-scan & optical distortion engine
+   * ========================================================================== */
+  var HISTORY_LEN = 10;
+
+  var VERT_SRC = `#version 300 es
+    in vec2 aPos;
+    out vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  var FRAG_SRC = `#version 300 es
+    precision highp float;
+    precision highp sampler2DArray;
+
+    in vec2 vUv;
+    out vec4 fragColor;
+
+    uniform sampler2DArray uHistoryTex;
+    uniform sampler2D uCoverTex;
+    uniform int uHistoryLen;
+    uniform int uWriteIdx;
+
+    uniform float uTime;
+    uniform float uSwayTime;
+    uniform float uSwayAmp;
+    uniform float uBeat;
+    uniform float uEnergy;
+    uniform float uBass;
+    uniform float uHigh;
+    uniform float uEmphasis;
+    uniform vec2 uEmphasisPos;
+
+    uniform float uCameraDynamics;
+    uniform float uBeatImpulse;
+    uniform float uShowCover;
+
+    uniform float uSlitAngle;
+    uniform float uSlitFreq;
+    uniform float uSlitDepth;
+    uniform float uLensCount;
+    uniform float uLensPower;
+    uniform float uDispersionAxis;
+    uniform float uGrainAmount;
+
+    uniform vec3 uBg;
+    uniform vec3 uPrimary;
+    uniform vec3 uAccent;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    vec4 sampleHistory(vec2 uv, float lagFrames) {
+      float clampedLag = clamp(lagFrames, 0.0, float(uHistoryLen - 1));
+      float f0 = floor(clampedLag);
+      float f1 = min(float(uHistoryLen - 1), f0 + 1.0);
+      float frac = clampedLag - f0;
+
+      int idx0 = (uWriteIdx - int(f0) + uHistoryLen) % uHistoryLen;
+      int idx1 = (uWriteIdx - int(f1) + uHistoryLen) % uHistoryLen;
+
+      vec2 clampedUv = clamp(uv, vec2(0.001), vec2(0.999));
+      vec4 c0 = texture(uHistoryTex, vec3(clampedUv, float(idx0)));
+      vec4 c1 = texture(uHistoryTex, vec3(clampedUv, float(idx1)));
+      return mix(c0, c1, frac);
+    }
+
+    void main() {
+      vec2 uv = vUv;
+      float imp = uBeatImpulse;
+      float cam = uCameraDynamics;
+
+      // 1. Dynamic camera tilt and breathing zoom
+      vec2 centered = uv - 0.5;
+      float sw = clamp(uSwayAmp, 0.0, 1.0);
+      float breathe = 1.0 - (uBass * 0.028 * imp * sw + sin(uSwayTime * 1.4) * 0.012 * cam * sw);
+      float rot = (sin(uSwayTime * 0.7) * 0.022 * cam + (uBeat * 0.018 * imp * sign(sin(uSwayTime * 3.1)))) * sw;
+      float cr = cos(rot);
+      float sr = sin(rot);
+      vec2 camUv = vec2(centered.x * cr - centered.y * sr, centered.x * sr + centered.y * cr) * breathe + 0.5;
+
+      // 2. Cylindrical / anamorphic glass rib refraction
+      float lensCoord = camUv.x * uLensCount + sin(camUv.y * 3.14159 + uSwayTime * 0.8) * 0.25 * cam * sw;
+      float rib = fract(lensCoord) - 0.5;
+      float lensRefract = rib * rib * sign(rib) * uLensPower * sw * (0.4 + uBeat * 2.2 * imp + uEmphasis * 1.6);
+      vec2 refractedUv = camUv + vec2(lensRefract, lensRefract * 0.25);
+
+      // Optional cover substrate modulation
+      vec3 coverSample = vec3(0.0);
+      if (uShowCover > 0.5) {
+        coverSample = texture(uCoverTex, clamp(refractedUv, vec2(0.0), vec2(1.0))).rgb;
+        float coverLuma = dot(coverSample, vec3(0.299, 0.587, 0.114));
+        refractedUv += (coverLuma - 0.5) * 0.018 * sw * (0.5 + uBeat * imp);
+      }
+
+      // 3. True temporal slit-scan time slicing
+      float cs = cos(uSlitAngle);
+      float ss = sin(uSlitAngle);
+      float scanAxis = refractedUv.x * cs + refractedUv.y * ss;
+      float wave = 0.5 + 0.5 * sin(scanAxis * uSlitFreq * 6.28318 + uSwayTime * (2.2 + uEnergy * 3.0));
+      float bandMask = smoothstep(0.15, 0.85, wave);
+      float lag = bandMask * float(uHistoryLen - 1) * uSlitDepth * sw * (0.28 + uBass * 0.65 * imp + uEmphasis * 0.45);
+
+      // 4. Emphasis shockwave and RGB optical chromatic dispersion tear
+      vec2 toEmp = refractedUv - uEmphasisPos;
+      float distEmp = length(toEmp);
+      float shock = exp(-distEmp * 5.5) * uEmphasis * (0.5 + 0.5 * imp);
+      vec2 shockDir = distEmp > 0.0001 ? normalize(toEmp) : vec2(1.0, 0.0);
+      refractedUv -= shockDir * shock * 0.032 * sw * sin(distEmp * 28.0 - uSwayTime * 14.0);
+
+      vec2 dispDir = vec2(cos(uDispersionAxis), sin(uDispersionAxis));
+      float tearBand = step(0.86, hash12(vec2(floor(refractedUv.y * 42.0), floor(uSwayTime * 18.0)))) * (uBeat * 0.025 * imp + uEmphasis * 0.022) * sw;
+      float dispMag = 0.002 + (0.0005 + uBeat * 0.014 * imp + shock * 0.018 + tearBand) * sw;
+
+      vec2 uvR = refractedUv + dispDir * dispMag + vec2(tearBand, 0.0);
+      vec2 uvG = refractedUv;
+      vec2 uvB = refractedUv - dispDir * dispMag - vec2(tearBand * 0.6, 0.0);
+
+      float r = sampleHistory(uvR, lag).r;
+      float g = sampleHistory(uvG, lag * 0.65).g;
+      float b = sampleHistory(uvB, lag * 0.3).b;
+      vec3 col = vec3(r, g, b);
+
+      if (uShowCover > 0.5) {
+        col = mix(col, max(col, coverSample * 0.42), 0.35 + uEnergy * 0.2);
+      }
+
+      // 5. Optical halation and scanline micro-contrast
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      col += uAccent * smoothstep(0.65, 1.0, luma) * (0.08 + uBeat * 0.14 * imp);
+      float scanline = 0.96 + 0.04 * sin(gl_FragCoord.y * 1.5);
+      col *= scanline;
+
+      // 6. Film grain and optical vignette
+      float grain = (hash12(gl_FragCoord.xy + fract(uTime * 61.7) * 512.0) - 0.5) * uGrainAmount * (1.0 + uHigh * 0.6);
+      col += grain;
+
+      float vig = 1.0 - dot(centered, centered) * 0.48;
+      col = mix(uBg, col, clamp(vig, 0.45, 1.0));
+
+      fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  function clearGLErrors() {
+    if (!gl) return;
+    for (var i = 0; i < 8; i++) {
+      if (gl.getError() === gl.NO_ERROR) return;
+    }
+  }
+
+  function compileShader(type, src) {
+    if (!gl) return null;
+    var sh = gl.createShader(type);
+    if (!sh) return null;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      try { console.warn('[686] shader:', gl.getShaderInfoLog(sh)); } catch (e) {}
+      gl.deleteShader(sh);
+      return null;
+    }
+    return sh;
+  }
+
+  function initWebGL2() {
+    if (!gl) return false;
+    var vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+    var fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return false;
+    }
+
+    var prog = gl.createProgram();
+    if (!prog) return false;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      try { console.warn('[686] link:', gl.getProgramInfoLog(prog)); } catch (e) {}
+      gl.deleteProgram(prog);
+      return false;
+    }
+
+    var quad = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+    var vbo = gl.createBuffer();
+    if (!vbo) return false;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+    var vao = gl.createVertexArray();
+    if (!vao) return false;
+    gl.bindVertexArray(vao);
+    var aPos = gl.getAttribLocation(prog, 'aPos');
+    if (aPos < 0) return false;
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    var coverTex = gl.createTexture();
+    if (!coverTex) return false;
+    gl.bindTexture(gl.TEXTURE_2D, coverTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // Never sample an uninitialised texture: always provide a 1x1 black base.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+
+    var uniforms = {};
+    [
+      'uHistoryTex', 'uCoverTex', 'uHistoryLen', 'uWriteIdx',
+      'uTime', 'uSwayTime', 'uSwayAmp', 'uBeat', 'uEnergy', 'uBass', 'uHigh', 'uEmphasis', 'uEmphasisPos',
+      'uCameraDynamics', 'uBeatImpulse', 'uShowCover',
+      'uSlitAngle', 'uSlitFreq', 'uSlitDepth', 'uLensCount', 'uLensPower',
+      'uDispersionAxis', 'uGrainAmount', 'uBg', 'uPrimary', 'uAccent'
+    ].forEach(function (name) {
+      uniforms[name] = gl.getUniformLocation(prog, name);
+    });
+
+    if (gl.getError() !== gl.NO_ERROR) return false;
+
+    glResources = {
+      prog: prog,
+      vao: vao,
+      coverTex: coverTex,
+      uniforms: uniforms,
+      historyTex: null,
+      texW: 0,
+      texH: 0,
+      writeIdx: 0,
+      historyPrimed: false
+    };
+    return true;
+  }
+
+  function ensureHistoryTexture(w, h) {
+    if (!gl || !glResources || w < 1 || h < 1) return;
+    if (glResources.texW === w && glResources.texH === h && glResources.historyTex) return;
+
+    if (glResources.historyTex) {
+      gl.deleteTexture(glResources.historyTex);
+      glResources.historyTex = null;
+    }
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    clearGLErrors();
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, HISTORY_LEN);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (gl.getError() !== gl.NO_ERROR) {
+      gl.deleteTexture(tex);
+      glResources.historyTex = null;
+      glResources.texW = 0;
+      glResources.texH = 0;
+      return;
+    }
+
+    glResources.historyTex = tex;
+    glResources.texW = w;
+    glResources.texH = h;
+    glResources.writeIdx = 0;
+    glResources.historyPrimed = false;
+  }
+
+  function uploadHistoryFrame() {
+    if (!gl || !glResources || !glResources.historyTex) return false;
+    if (!typoCanvas.width || !typoCanvas.height) return false;
+    var w = glResources.texW;
+    var h = glResources.texH;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, glResources.historyTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    if (!glResources.historyPrimed) {
+      clearGLErrors();
+      for (var i = 0; i < HISTORY_LEN; i++) {
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, typoCanvas);
+      }
+      glResources.historyPrimed = true;
+      glResources.writeIdx = 0;
+      if (gl.getError() !== gl.NO_ERROR) return false;
+    } else {
+      glResources.writeIdx = (glResources.writeIdx + 1) % HISTORY_LEN;
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, glResources.writeIdx, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, typoCanvas);
+    }
+    return true;
+  }
+
+  function renderGL(t) {
+    if (fallbackActive || !gl || !glResources) return false;
+    ensureHistoryTexture(texW, texH);
+    if (!glResources.historyTex) return false;
+    if (!uploadHistoryFrame()) return false;
+
+    var canvas = stageCanvas;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(glResources.prog);
+    gl.bindVertexArray(glResources.vao);
+
+    var u = glResources.uniforms;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, glResources.historyTex);
+    gl.uniform1i(u.uHistoryTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, glResources.coverTex);
+    gl.uniform1i(u.uCoverTex, 1);
+
+    gl.uniform1i(u.uHistoryLen, HISTORY_LEN);
+    gl.uniform1i(u.uWriteIdx, glResources.writeIdx);
+
+    gl.uniform1f(u.uTime, t);
+    gl.uniform1f(u.uSwayTime, state.sway.phase);
+    gl.uniform1f(u.uSwayAmp, state.sway.amp);
+    gl.uniform1f(u.uBeat, state.sig.hitPulse);
+    gl.uniform1f(u.uEnergy, state.sig.energy);
+    gl.uniform1f(u.uBass, state.sig.bass);
+    gl.uniform1f(u.uHigh, state.sig.high);
+    gl.uniform1f(u.uEmphasis, state.sig.emphasisPulse);
+    gl.uniform2f(u.uEmphasisPos, state.sig.emphasisPos[0], state.sig.emphasisPos[1]);
+
+    gl.uniform1f(u.uCameraDynamics, state.settings.camDyn);
+    gl.uniform1f(u.uBeatImpulse, state.settings.beatImpulse);
+    gl.uniform1f(u.uShowCover, coverIsShown() ? 1.0 : 0.0);
+
+    var st = state.style;
+    gl.uniform1f(u.uSlitAngle, st.slitAngle);
+    gl.uniform1f(u.uSlitFreq, st.slitFreq);
+    gl.uniform1f(u.uSlitDepth, st.slitDepth);
+    gl.uniform1f(u.uLensCount, st.lensCount);
+    gl.uniform1f(u.uLensPower, st.lensPower);
+    gl.uniform1f(u.uDispersionAxis, st.dispersionAxis);
+    gl.uniform1f(u.uGrainAmount, st.grainAmount);
+
+    var bgNorm = hexToRgbNorm(state.palette.bg);
+    var priNorm = hexToRgbNorm(state.palette.primary);
+    var accNorm = hexToRgbNorm(state.palette.accent);
+    gl.uniform3f(u.uBg, bgNorm[0], bgNorm[1], bgNorm[2]);
+    gl.uniform3f(u.uPrimary, priNorm[0], priNorm[1], priNorm[2]);
+    gl.uniform3f(u.uAccent, accNorm[0], accNorm[1], accNorm[2]);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return true;
+  }
+
+  /* ==========================================================================
+   * 10. Sizing, envelopes, 2D fallback, frame loop
+   * ========================================================================== */
+  function resizeStage() {
+    var W = Math.max(1, window.innerWidth || 1);
+    var H = Math.max(1, window.innerHeight || 1);
+    var narrow = W <= 700;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var maxOutPixels = narrow ? 2200000 : 4200000;
+    var outScale = Math.min(dpr, Math.sqrt(maxOutPixels / Math.max(1, W * H)));
+    if (!(outScale > 0)) outScale = 1;
+
+    var sw = Math.max(1, Math.round(W * outScale));
+    var sh = Math.max(1, Math.round(H * outScale));
+    if (stageCanvas.width !== sw) stageCanvas.width = sw;
+    if (stageCanvas.height !== sh) stageCanvas.height = sh;
+
+    var maxLong = narrow ? 1100 : 1280;
+    var budget = narrow ? 460800 : 921600;
+    var tw = Math.min(W * outScale, maxLong);
+    var th = tw * (H / W);
+    var pixels = tw * th;
+    if (pixels > budget) {
+      var k = Math.sqrt(budget / pixels);
+      tw *= k;
+      th *= k;
+    }
+    tw = Math.max(280, Math.round(tw));
+    th = Math.max(200, Math.round(th));
+    if (tw !== texW || th !== texH) {
+      texW = tw;
+      texH = th;
+    }
+  }
+
+  function updateEnvelopes(dt) {
+    if (!(dt > 0)) return;
+    var sig = state.sig;
+    var live = state.live;
+    var attack = 1 - Math.exp(-dt * 16);
+    var release = 1 - Math.exp(-dt * 4);
+
+    function approach(cur, target) {
+      var k = target > cur ? attack : release;
+      return cur + (target - cur) * k;
+    }
+
+    sig.energy = approach(sig.energy, live.level);
+    sig.bass = approach(sig.bass, live.bass);
+    sig.mid = approach(sig.mid, live.mid);
+    sig.high = approach(sig.high, live.treble);
+
+    sig.hitPulse *= Math.pow(0.86, dt * 60);
+    if (sig.hitPulse < 0.0005) sig.hitPulse = 0;
+    if (!state.settings.shake) sig.hitPulse = 0;
+  }
+
+  function updateSway(dt, t, lineIdx, tokenIdx) {
+    var sw = state.sway;
+    var key = lineIdx + ':' + tokenIdx;
+    if (state.settings.swayLoop) {
+      sw.phase = t;
+      sw.speed = 1;
+      sw.amp = 1;
+      sw.age = 0;
+      sw.lastKey = key;
+      return;
+    }
+    if (lineIdx >= 0 && key !== sw.lastKey) {
+      sw.lastKey = key;
+      sw.age = 0;
+      sw.speed = 1.0;
+      sw.amp = 1.0;
+    }
+    if (dt > 0) {
+      sw.age += dt;
+      var decayT = Math.max(0, sw.age - 0.45);
+      sw.speed = Math.exp(-decayT * 2.2);
+      sw.amp = Math.exp(-decayT * 1.65);
+      if (sw.speed < 0.002) sw.speed = 0;
+      if (sw.amp < 0.002) sw.amp = 0;
+      sw.phase += dt * sw.speed;
+    }
+  }
+
+  function activateFallback(reason) {
+    if (fallbackActive && ctx2d) return;
+    fallbackActive = true;
+    gl = null;
+    glResources = null;
+    coverTexError = false;
+    state.cover.textureReady = false;
+
+    var old = stageCanvas;
+    var ctx = null;
+    try { ctx = old.getContext('2d', { alpha: false }); } catch (e) {}
+
+    if (!ctx) {
+      var next = document.createElement('canvas');
+      next.id = 'stage-canvas';
+      if (old.parentNode) old.parentNode.replaceChild(next, old);
+      else document.body.insertBefore(next, document.body.firstChild);
+      stageCanvas = next;
+      try { ctx = next.getContext('2d', { alpha: false }); } catch (e2) {}
+    }
+    ctx2d = ctx;
+    try { resizeStage(); } catch (e3) {}
+    if (reason) reportError({ message: '2D fallback: ' + reason });
+  }
+
+  function draw2DFallback() {
+    if (!ctx2d) return false;
+    var w = stageCanvas.width;
+    var h = stageCanvas.height;
+    if (!w || !h) return false;
+    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2d.globalAlpha = 1;
+    ctx2d.fillStyle = state.palette.bg;
+    ctx2d.fillRect(0, 0, w, h);
+    if (typoCanvas.width > 0 && typoCanvas.height > 0) {
+      try { ctx2d.drawImage(typoCanvas, 0, 0, w, h); } catch (e) {}
+    }
+    return true;
+  }
+
+  function frame(/* now */) {
+    var drew = false;
+    try {
+      var t = stageNow();
+      var dt = t - state.clock.prevStage;
+      if (!(dt >= 0)) dt = 0;
+      if (dt > 0.1) dt = 0.1;
+      state.clock.prevStage = t;
+
+      updateEnvelopes(dt);
+      resizeStage();
+
+      var lines = state.lyrics.lines;
+      var lineIdx = findLineIndex(t);
+      state.active.lineIdx = lineIdx;
+      state.active.tokenIdx = lineIdx >= 0 ? findTokenIndex(lines[lineIdx], t) : -1;
+      updateSway(dt, t, lineIdx, state.active.tokenIdx);
+
+      renderTypographyFrame(texW, texH, t, dt);
+
+      if (!fallbackActive) {
+        try { drew = renderGL(t); } catch (e) {
+          reportError(e);
+          drew = false;
+        }
+      }
+      if (!drew) {
+        if (!fallbackActive) activateFallback('render failed');
+        drew = draw2DFallback();
+      }
+    } catch (e) {
+      reportError(e);
+      try {
+        if (!fallbackActive) activateFallback('frame failed');
+        draw2DFallback();
+      } catch (e2) {}
+    }
+
+    if (!readySent) {
+      readySent = true;
+      try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (e) {}
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function boot() {
+    try { resizeStage(); } catch (e) {}
+
+    try {
+      stageCanvas.addEventListener('webglcontextlost', function (ev) {
+        try { ev.preventDefault(); } catch (e) {}
+        activateFallback('context lost');
+      }, false);
+    } catch (e) {}
+
+    if (!fallbackActive) {
+      try {
+        gl = stageCanvas.getContext('webgl2', {
+          antialias: false,
+          alpha: false,
+          powerPreference: 'high-performance'
+        });
+      } catch (e) {
+        gl = null;
+      }
+
+      if (!gl) {
+        activateFallback('webgl2 unavailable');
+      } else {
+        var ok = false;
+        try { ok = initWebGL2(); } catch (e) {
+          reportError(e);
+          ok = false;
+        }
+        if (!ok) {
+          activateFallback('shader init failed');
+        } else {
+          try { syncCoverTexture(); } catch (e) { reportError(e); }
+        }
+      }
+    }
+
+    try { resizeStage(); } catch (e) {}
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', function () {
+    try { resizeStage(); } catch (e) {}
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

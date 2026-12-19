@@ -19,7 +19,7 @@
   const STORAGE_KEY = 'lizi.tools.bg.auto.v1';
   const SLOT_MS = 3 * 60 * 60 * 1000; // 每 3 小时轮换一次
   const MODES = ['shape-waves', 'crt-warp', 'pixel-blast', 'faulty-terminal', 'shape-grid'];
-  const MAX_DPR = 1.5;
+  const MAX_DPR = (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 4) <= 6) ? 1.0 : 1.25;
 
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const smooth = (t) => t * t * (3 - 2 * t);
@@ -174,7 +174,8 @@ void main() {
   /* ==========================================================================
      1) ShapeWaves —— 官方 ShapeWaves.jsx 1:1 WebGL2 移植版
      ========================================================================== */
-  function mountShapeWaves(host, theme, isActive) {
+  function mountShapeWaves(host, theme, isActive, opts) {
+    const interactive = !opts || opts.interactive !== false;
     const NOISE_CELLS = 32;
     const TIME_RATE = 0.1;
     const SIMULATION_STEP = 1 / 60;
@@ -507,8 +508,8 @@ void main() {
     let chargesActive = false;
     let simBacklog = 0;
     let introStart = 0;
-    let introProgress = prefersReduced() ? INTRO_END : 0;
-    let introArmed = !prefersReduced();
+    let introProgress = (opts?.instant || prefersReduced()) ? INTRO_END : 0;
+    let introArmed = !opts?.instant && !prefersReduced();
     let presented = false;
     let sceneTarget = null;
     let glowA = null;
@@ -752,8 +753,10 @@ void main() {
     const invalidateBounds = () => { bounds = null; };
     const ro = new ResizeObserver(() => { resize(); wake(); });
     ro.observe(root);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
+    if (interactive) {
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerdown', onDown, { passive: true });
+    }
     window.addEventListener('scroll', invalidateBounds, { capture: true, passive: true });
     document.addEventListener('visibilitychange', wake);
 
@@ -761,6 +764,13 @@ void main() {
     wake();
 
     return {
+      pulse(nx = 0.5, ny = 0.5, strength = 0.45) {
+        if (disposed || !isActive() || prefersReduced()) return;
+        if (!bounds) bounds = root.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return;
+        splash(bounds.width * clamp(nx, 0.1, 0.9), bounds.height * clamp(ny, 0.1, 0.9), s.splashStrength * 0.65 * clamp(strength, 0.2, 0.8));
+        wake();
+      },
       setActive(on) {
         if (on) { resize(); wake(); }
         else if (raf) { cancelAnimationFrame(raf); raf = 0; lastTime = 0; }
@@ -769,8 +779,10 @@ void main() {
         disposed = true;
         if (raf) cancelAnimationFrame(raf);
         ro.disconnect();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerdown', onDown);
+        if (interactive) {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerdown', onDown);
+        }
         window.removeEventListener('scroll', invalidateBounds, { capture: true });
         document.removeEventListener('visibilitychange', wake);
         deleteTarget(sceneTarget);
@@ -790,7 +802,8 @@ void main() {
   /* ==========================================================================
      2) CRTWarp —— 官方 CRTWarp.jsx 1:1 完整移植版
      ========================================================================== */
-  function mountCRTWarp(host, theme, isActive) {
+  function mountCRTWarp(host, theme, isActive, opts) {
+    const interactive = !opts || opts.interactive !== false;
     const CELL_ASPECT = 0.56;
     const INTRO_SECONDS = 1.6;
     const FLIP_SECONDS = 0.8;
@@ -1153,7 +1166,7 @@ void main() {
       interference: 0.2,
       vignette: 0.3,
       brightness: 1,
-      intro: true,
+      intro: !opts?.instant,
       mouseReact: true,
       mouseStrength: 0.5,
       changeOnClick: true,
@@ -1375,27 +1388,46 @@ void main() {
     const onLost = (e) => { e.preventDefault(); state.lost = true; };
     const ro = new ResizeObserver(() => { resize(); wake(); });
     ro.observe(container);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown);
-    document.documentElement.addEventListener('pointerleave', onLeave);
+    if (interactive) {
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerdown', onDown);
+      document.documentElement.addEventListener('pointerleave', onLeave);
+    }
     canvas.addEventListener('webglcontextlost', onLost);
     document.addEventListener('visibilitychange', wake);
 
+    let pulseRelaxTimer = 0;
     resize();
     wake();
 
     return {
+      pulse(nx = 0.5, ny = 0.5, strength = 0.45) {
+        if (state.disposed || !isActive() || prefersReduced()) return;
+        const px = clamp(nx, 0.15, 0.85), py = clamp(ny, 0.15, 0.85);
+        state.pointer = [px, py];
+        state.magnetGoal = clamp(strength, 0.2, 0.65) * 0.72;
+        clearTimeout(pulseRelaxTimer);
+        pulseRelaxTimer = setTimeout(() => { state.magnetGoal = 0; }, 680);
+        wake();
+      },
       setActive(on) {
         if (on) { resize(); wake(); }
-        else if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; state.last = 0; }
+        else {
+          clearTimeout(pulseRelaxTimer);
+          state.magnetGoal = 0;
+          if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; state.last = 0; }
+        }
       },
       destroy() {
         state.disposed = true;
+        clearTimeout(pulseRelaxTimer);
         if (state.raf) cancelAnimationFrame(state.raf);
         ro.disconnect();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerdown', onDown);
-        document.documentElement.removeEventListener('pointerleave', onLeave);
+        if (interactive) {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerdown', onDown);
+          document.documentElement.removeEventListener('pointerleave', onLeave);
+        }
         canvas.removeEventListener('webglcontextlost', onLost);
         document.removeEventListener('visibilitychange', wake);
         state.cells.forEach(deleteTarget);
@@ -1412,7 +1444,8 @@ void main() {
   /* ==========================================================================
      3) PixelBlast —— 官方 PixelBlast.jsx 1:1 完整移植版
      ========================================================================== */
-  function mountPixelBlast(host, theme, isActive) {
+  function mountPixelBlast(host, theme, isActive, opts) {
+    const interactive = !opts || opts.interactive !== false;
     const MAX_CLICKS = 10;
     const INTRO_SECONDS = 1.8;
     const SHAPES = { square: 0, circle: 1, triangle: 2, diamond: 3, cross: 4, ring: 5 };
@@ -1775,7 +1808,7 @@ void main() {
       color: hexToRgb(theme.primary),
       accent: hexToRgb(theme.accent),
       patternScale: 2,
-      patternDensity: 1,
+      patternDensity: opts?.instant ? 1.85 : 1,
       pixelSizeJitter: 0.15,
       enableRipples: true,
       rippleIntensityScale: 1.15,
@@ -1811,7 +1844,7 @@ void main() {
     let presence = 0;
     let driftX = 0;
     let driftY = 0;
-    let introClock = prefersReduced() ? 1 : 0;
+    let introClock = (opts?.instant || prefersReduced()) ? 1 : 0;
     let raf = 0;
     let last = 0;
     let disposed = false;
@@ -1996,15 +2029,27 @@ void main() {
     const onLeave = () => { pointer.inside = false; };
     const ro = new ResizeObserver(() => { resize(); wake(); });
     ro.observe(container);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
-    document.documentElement.addEventListener('pointerleave', onLeave);
+    if (interactive) {
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerdown', onDown, { passive: true });
+      document.documentElement.addEventListener('pointerleave', onLeave);
+    }
     document.addEventListener('visibilitychange', wake);
 
     resize();
     wake();
 
     return {
+      pulse(nx = 0.5, ny = 0.5) {
+        if (disposed || !isActive() || prefersReduced() || !view.width || !view.height) return;
+        const x = view.width * clamp(nx, 0.15, 0.85);
+        const y = view.height * clamp(ny, 0.15, 0.85);
+        clickPos[clickIndex * 2] = x * view.ratio;
+        clickPos[clickIndex * 2 + 1] = (view.height - y) * view.ratio;
+        clickAt[clickIndex] = clock;
+        clickIndex = (clickIndex + 1) % MAX_CLICKS;
+        wake();
+      },
       setActive(on) {
         if (on) { resize(); wake(); }
         else if (raf) { cancelAnimationFrame(raf); raf = 0; last = 0; }
@@ -2013,9 +2058,11 @@ void main() {
         disposed = true;
         if (raf) cancelAnimationFrame(raf);
         ro.disconnect();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerdown', onDown);
-        document.documentElement.removeEventListener('pointerleave', onLeave);
+        if (interactive) {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerdown', onDown);
+          document.documentElement.removeEventListener('pointerleave', onLeave);
+        }
         document.removeEventListener('visibilitychange', wake);
         for (const t of targets) {
           gl.deleteTexture(t.texture);
@@ -2033,7 +2080,8 @@ void main() {
   /* ==========================================================================
      4) FaultyTerminal —— 官方 FaultyTerminal.jsx 1:1 完整移植版
      ========================================================================== */
-  function mountFaultyTerminal(host, theme, isActive) {
+  function mountFaultyTerminal(host, theme, isActive, opts) {
+    const interactive = !opts || opts.interactive !== false;
     const INTRO_SECONDS = 2;
     const MAX_CLICKS = 4;
     const GLYPHS = { blocks: 0, dots: 1, characters: 2 };
@@ -2490,7 +2538,7 @@ void main() {
     let current = 0;
     let fresh = true;
     let iTime = (theme.variation || 1) * 10 * s.timeScale;
-    let introClock = prefersReduced() ? 1 : 0;
+    let introClock = (opts?.instant || prefersReduced()) ? 1 : 0;
     let raf = 0;
     let last = 0;
     let disposed = false;
@@ -2668,15 +2716,27 @@ void main() {
     const onLeave = () => { pointer.inside = false; };
     const ro = new ResizeObserver(() => { resize(); wake(); });
     ro.observe(container);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
-    document.documentElement.addEventListener('pointerleave', onLeave);
+    if (interactive) {
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerdown', onDown, { passive: true });
+      document.documentElement.addEventListener('pointerleave', onLeave);
+    }
     document.addEventListener('visibilitychange', wake);
 
     resize();
     wake();
 
     return {
+      pulse(nx = 0.5, ny = 0.5, strength = 0.45) {
+        if (disposed || !isActive() || prefersReduced()) return;
+        const o = clickIndex * 4;
+        clicks[o] = clamp(nx, 0.15, 0.85);
+        clicks[o + 1] = 1 - clamp(ny, 0.15, 0.85);
+        clicks[o + 2] = clock;
+        clicks[o + 3] = clamp(strength, 0.2, 0.7);
+        clickIndex = (clickIndex + 1) % MAX_CLICKS;
+        wake();
+      },
       setActive(on) {
         if (on) { resize(); wake(); }
         else if (raf) { cancelAnimationFrame(raf); raf = 0; last = 0; }
@@ -2685,9 +2745,11 @@ void main() {
         disposed = true;
         if (raf) cancelAnimationFrame(raf);
         ro.disconnect();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerdown', onDown);
-        document.documentElement.removeEventListener('pointerleave', onLeave);
+        if (interactive) {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerdown', onDown);
+          document.documentElement.removeEventListener('pointerleave', onLeave);
+        }
         document.removeEventListener('visibilitychange', wake);
         for (const t of targets) {
           gl.deleteTexture(t.rings);
@@ -2706,7 +2768,8 @@ void main() {
   /* ==========================================================================
      5) ShapeGrid —— 官方 ShapeGrid.jsx 1:1 完整移植版
      ========================================================================== */
-  function mountShapeGrid(host, theme, isActive) {
+  function mountShapeGrid(host, theme, isActive, opts) {
+    const interactive = !opts || opts.interactive !== false;
     const DIRECTIONS = {
       right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1],
       diagonal: [Math.SQRT1_2, -Math.SQRT1_2], none: [0, 0]
@@ -2901,7 +2964,7 @@ void main() {
       twinkle: 0.25,
       fade: 0.85,
       clickCascade: true,
-      intro: true
+      intro: !opts?.instant
     };
 
     const container = document.createElement('div');
@@ -3183,16 +3246,32 @@ void main() {
     const onLeave = () => { state.inside = false; };
     const ro = new ResizeObserver(() => { resize(); draw(); wake(); });
     ro.observe(container);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
-    document.documentElement.addEventListener('pointerleave', onLeave);
-    window.addEventListener('blur', onLeave);
+    if (interactive) {
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerdown', onDown, { passive: true });
+      document.documentElement.addEventListener('pointerleave', onLeave);
+      window.addEventListener('blur', onLeave);
+    }
     document.addEventListener('visibilitychange', wake);
 
     resize();
     wake();
 
     return {
+      pulse(nx = 0.5, ny = 0.5, strength = 0.45) {
+        if (!state.alive || !isActive() || prefersReduced() || !state.view.width || !state.view.height) return;
+        const gx = (clamp(nx, 0.15, 0.85) - 0.5) * state.view.width * 0.7;
+        const gy = (clamp(ny, 0.15, 0.85) - 0.5) * state.view.height * 0.7;
+        state.cascades.push({
+          x: gx + state.offsetX,
+          y: gy + state.offsetY,
+          time: state.time,
+          power: clamp(strength, 0.2, 0.65) * 0.75,
+          reach: Math.min(8, Math.hypot(state.view.width, state.view.height) / s.cellSize * 0.45)
+        });
+        if (state.cascades.length > 4) state.cascades.shift();
+        wake();
+      },
       setActive(on) {
         if (on) { resize(); wake(); }
         else if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; state.last = 0; }
@@ -3201,10 +3280,12 @@ void main() {
         state.alive = false;
         if (state.raf) cancelAnimationFrame(state.raf);
         ro.disconnect();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerdown', onDown);
-        document.documentElement.removeEventListener('pointerleave', onLeave);
-        window.removeEventListener('blur', onLeave);
+        if (interactive) {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerdown', onDown);
+          document.documentElement.removeEventListener('pointerleave', onLeave);
+          window.removeEventListener('blur', onLeave);
+        }
         document.removeEventListener('visibilitychange', wake);
         container.remove();
       }
@@ -3218,6 +3299,50 @@ void main() {
     'faulty-terminal': mountFaultyTerminal,
     'shape-grid': mountShapeGrid
   };
+
+  /* 供主播放页等外部容器按需复用 5 款 React Bits 背景引擎，不影响「更多」页自身生命周期。 */
+  function mountCustom(host, mode, theme, isActiveFn, opts) {
+    if (!host) return null;
+    const picked = MODES.includes(mode) ? mode : 'shape-grid';
+    const baseTheme = generateRandomTheme();
+    const mergedTheme = Object.assign({}, baseTheme, theme || {});
+    const mountOpts = Object.assign({ interactive: false }, opts || {});
+    const stage = document.createElement('div');
+    stage.className = 'tools-bg__stage now-tools-bg-stage';
+    stage.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;';
+    host.style.background = mergedTheme.bg || '#0d1018';
+    host.appendChild(stage);
+    const activeCheck = typeof isActiveFn === 'function' ? isActiveFn : () => true;
+    const mounter = MOUNTERS[picked] || mountShapeGrid;
+    let engine = null;
+    try {
+      engine = mounter(stage, mergedTheme, activeCheck, mountOpts);
+      if (!engine && picked !== 'shape-grid') {
+        engine = mountShapeGrid(stage, mergedTheme, activeCheck, mountOpts);
+      }
+    } catch {
+      try { engine = mountShapeGrid(stage, mergedTheme, activeCheck, mountOpts); } catch { engine = null; }
+    }
+    if (!engine) {
+      stage.remove();
+      return null;
+    }
+    return {
+      mode: picked,
+      interactive: mountOpts.interactive !== false,
+      pulse(nx, ny, strength) {
+        try { engine.pulse && engine.pulse(nx, ny, strength); } catch { /* ignore */ }
+      },
+      setActive(on) {
+        try { engine.setActive && engine.setActive(!!on); } catch { /* ignore */ }
+      },
+      destroy() {
+        try { engine.destroy && engine.destroy(); } catch { /* ignore */ }
+        stage.remove();
+      },
+    };
+  }
+  window.ToolsBg = Object.assign(window.ToolsBg || {}, { MODES: MODES.slice(), mountCustom });
 
   /* ==========================================================================
      总控初始化：自动挂载当前 3 小时窗口随机背景 + 轻蒙版，无任何手动选择 UI
@@ -3597,7 +3722,9 @@ void main() {
     syncActive();
 
     // 仅暴露轻调试句柄（平时页面无常驻选择 UI，按 F4 可呼出预览控制面板）
-    window.ToolsBg = {
+    window.ToolsBg = Object.assign(window.ToolsBg || {}, {
+      MODES: MODES.slice(),
+      mountCustom,
       getState: () => activeConfig || loadOrRollConfig(false),
       togglePanel: () => setPanelOpen(!panelOpen),
       reroll: () => {
@@ -3606,7 +3733,7 @@ void main() {
         renderPanel();
         return cfg;
       }
-    };
+    });
   }
 
   if (document.readyState === 'loading') {

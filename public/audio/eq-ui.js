@@ -141,6 +141,28 @@ const EqUI = (() => {
     $('#eq-plat', box).innerHTML = Object.keys(EqEngine.PLATFORM_QUALITIES).map((src) => `
       <button type="button" role="tab" data-plat="${src}" aria-selected="false">${EqEngine.platformLabel(src)}</button>`).join('');
 
+    // 触屏缺少右键、滚轮和 Shift，复用同一组节点操作。
+    const touch = document.createElement('div');
+    touch.className = 'eq-touch-tools';
+    touch.innerHTML = `
+      <button type="button" data-action="type">切换类型</button>
+      <button type="button" data-action="bypass" aria-pressed="false">旁通</button>
+      <button type="button" data-action="less" aria-label="减小 Q 值">Q −</button>
+      <button type="button" data-action="more" aria-label="增大 Q 值">Q ＋</button>`;
+    touch.addEventListener('click', e => {
+      const action = e.target.dataset.action;
+      const node = EqEngine.state.advanced.nodes[selected];
+      const eqEnhanced = window.__liziCaps ? window.__liziCaps.eqEnhanced() : document.body.dataset.liziUi === 'next';
+      if (!node || !action || !eqEnhanced) return;
+      if (action === 'type') EqEngine.cycleType(selected);
+      else if (action === 'bypass') EqEngine.setNode(selected, { bypass: !node.bypass });
+      else {
+        const q = clamp(node.q * (action === 'less' ? 1 / 1.15 : 1.15), .1, 24);
+        EqEngine.setNode(selected, { q: Math.round(q * 100) / 100 });
+      }
+      syncAdv();
+    });
+    $('#eq-canvas-wrap', box).after(touch);
     root = box;
     renderChips();
     wire();
@@ -537,6 +559,7 @@ const EqUI = (() => {
     const s = EqEngine.state;
     const n = s.advanced.nodes[selected];
     if (n) {
+      $('.eq-touch-tools [data-action="bypass"]', root).setAttribute('aria-pressed', String(n.bypass));
       $('#eq-sel', root).textContent =
         `${EqEngine.TYPE_LABEL[n.type]} · ${fmtHz(n.freq)}Hz · ${fmtDb(n.bypass ? 0 : n.gain)}dB · Q ${n.q.toFixed(2)}`
         + (n.bypass ? ' · 旁通' : '');
@@ -648,6 +671,12 @@ const EqUI = (() => {
     }
   }
 
+  // 播放页采用暗色，设置页与普通版保留浅色画布。
+  function darkSheet() {
+    const eqEnhanced = window.__liziCaps ? window.__liziCaps.eqEnhanced() : document.body.dataset.liziUi === 'next';
+    return eqEnhanced && root?.classList.contains('is-sheet');
+  }
+
   function drawMiniCurve() {
     if (!root) return;
     const cv = $('#eq-mini-canvas', root);
@@ -666,7 +695,7 @@ const EqUI = (() => {
     const midY = padY + plotH / 2;
 
     /* 0dB 极淡基准线 */
-    ctx.strokeStyle = 'rgba(28, 30, 38, 0.08)';
+    ctx.strokeStyle = (darkSheet() ? '#ffffff21' : 'rgba(28, 30, 38, 0.08)');
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padX, Math.round(midY) + 0.5);
@@ -690,7 +719,7 @@ const EqUI = (() => {
     }
     ctx.lineTo(padX + plotW, midY);
     ctx.closePath();
-    ctx.fillStyle = EqEngine.state.on ? 'rgba(218, 66, 56, 0.09)' : 'rgba(28, 30, 38, 0.04)';
+    ctx.fillStyle = EqEngine.state.on ? (darkSheet() ? '#aecfff22' : 'rgba(218, 66, 56, 0.09)') : 'rgba(28, 30, 38, 0.04)';
     ctx.fill();
 
     /* 曲线主描边 */
@@ -700,7 +729,7 @@ const EqUI = (() => {
       const y = padY + ((14 - clamp(db[i], -14, 14)) / 28) * plotH;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
-    ctx.strokeStyle = EqEngine.state.on ? '#d94438' : 'rgba(28, 30, 38, 0.25)';
+    ctx.strokeStyle = EqEngine.state.on ? (darkSheet() ? '#bbd5ff' : '#d94438') : 'rgba(28, 30, 38, 0.25)';
     ctx.lineWidth = 1.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -743,14 +772,14 @@ const EqUI = (() => {
 
   let gridCanvas = null, gridKey = '';
   function drawGrid(ctx, g) {
-    const key = `${g.w}x${g.h}x${g.dpr}`;
+    const key = `${g.w}x${g.h}x${g.dpr}-${darkSheet()}`;
     if (gridCanvas && gridKey === key) { ctx.drawImage(gridCanvas, 0, 0, g.w, g.h); return; }
     const off = document.createElement('canvas');
     off.width = Math.round(g.w * g.dpr);
     off.height = Math.round(g.h * g.dpr);
     const c = off.getContext('2d');
     c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
-    c.fillStyle = '#fafafb';
+    c.fillStyle = (darkSheet() ? '#24272f' : '#fafafb');
     c.fillRect(0, 0, g.w, g.h);
 
     const majors = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
@@ -758,10 +787,10 @@ const EqUI = (() => {
     c.textBaseline = 'top';
     for (const f of majors) {
       const x = Math.round(xOf(f, g)) + 0.5;
-      c.strokeStyle = f === 1000 ? 'rgba(28,30,38,.12)' : 'rgba(28,30,38,.05)';
+      c.strokeStyle = f === 1000 ? (darkSheet() ? '#ffffff26' : 'rgba(28,30,38,.12)') : (darkSheet() ? '#ffffff0f' : 'rgba(28,30,38,.05)');
       c.lineWidth = 1;
       c.beginPath(); c.moveTo(x, g.t); c.lineTo(x, g.t + g.plotH); c.stroke();
-      c.fillStyle = 'rgba(28,30,38,.44)';
+      c.fillStyle = (darkSheet() ? '#ffffff94' : 'rgba(28,30,38,.44)');
       if (f === 20) { c.textAlign = 'left'; c.fillText(fmtHz(f), g.l, g.t + g.plotH + 6); }
       else if (f === 20000) { c.textAlign = 'right'; c.fillText(fmtHz(f), g.l + g.plotW, g.t + g.plotH + 6); }
       else { c.textAlign = 'center'; c.fillText(fmtHz(f), x, g.t + g.plotH + 6); }
@@ -770,9 +799,9 @@ const EqUI = (() => {
     c.textAlign = 'left'; c.textBaseline = 'middle';
     for (const d of [-24, -12, 0, 12, 24]) {
       const y = Math.round(yOf(d, g)) + 0.5;
-      c.strokeStyle = d === 0 ? 'rgba(28,30,38,.14)' : 'rgba(28,30,38,.05)';
+      c.strokeStyle = d === 0 ? (darkSheet() ? '#ffffff26' : 'rgba(28,30,38,.14)') : (darkSheet() ? '#ffffff0f' : 'rgba(28,30,38,.05)');
       c.beginPath(); c.moveTo(g.l, y); c.lineTo(g.l + g.plotW, y); c.stroke();
-      c.fillStyle = 'rgba(28,30,38,.44)';
+      c.fillStyle = (darkSheet() ? '#ffffff94' : 'rgba(28,30,38,.44)');
       c.fillText(d > 0 ? '+' + d : String(d).replace('-', '−'), g.l + g.plotW + 8, y);
     }
     gridCanvas = off; gridKey = key;
@@ -799,7 +828,7 @@ const EqUI = (() => {
     }
     ctx.lineTo(g.l + g.plotW, g.t + g.plotH);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(28,30,38,.045)';
+    ctx.fillStyle = (darkSheet() ? '#bbcfff25' : 'rgba(28,30,38,.045)');
     ctx.fill();
   }
 
@@ -817,7 +846,7 @@ const EqUI = (() => {
     for (let i = 0; i < n; i++) ctx.lineTo(g.l + i, yOf(db[i], g));
     ctx.lineTo(g.l + n - 1, zeroY);
     ctx.closePath();
-    ctx.fillStyle = EqEngine.state.on ? 'rgba(217, 68, 56, 0.08)' : 'rgba(28, 30, 38, 0.04)';
+    ctx.fillStyle = EqEngine.state.on ? (darkSheet() ? '#aecfff22' : 'rgba(217, 68, 56, 0.08)') : 'rgba(28, 30, 38, 0.04)';
     ctx.fill();
 
     ctx.beginPath();
@@ -825,7 +854,7 @@ const EqUI = (() => {
       const x = g.l + i, y = yOf(db[i], g);
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
-    ctx.strokeStyle = EqEngine.state.on ? '#d94438' : 'rgba(28,30,38,.28)';
+    ctx.strokeStyle = EqEngine.state.on ? (darkSheet() ? '#bbd5ff' : '#d94438') : 'rgba(28,30,38,.28)';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -842,9 +871,9 @@ const EqUI = (() => {
       const x = xOf(n.freq, g), y = yOf(n.bypass ? 0 : n.gain, g);
       ctx.beginPath();
       ctx.arc(x, y, i === hovered ? 6 : 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = (darkSheet() ? '#22252e' : '#ffffff');
       ctx.fill();
-      ctx.strokeStyle = n.bypass ? 'rgba(28,30,38,.26)' : '#d94438';
+      ctx.strokeStyle = n.bypass ? (darkSheet() ? '#ffffff5f' : 'rgba(28,30,38,.26)') : (darkSheet() ? '#bbd5ff' : '#d94438');
       ctx.lineWidth = 1.6;
       ctx.stroke();
     });
@@ -853,9 +882,9 @@ const EqUI = (() => {
       const x = xOf(n.freq, g), y = yOf(n.bypass ? 0 : n.gain, g);
       ctx.beginPath();
       ctx.arc(x, y, 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = n.bypass ? '#ffffff' : '#d94438';
+      ctx.fillStyle = n.bypass ? (darkSheet() ? '#22252e' : '#ffffff') : (darkSheet() ? '#bbd5ff' : '#d94438');
       ctx.fill();
-      ctx.strokeStyle = n.bypass ? 'rgba(28,30,38,.36)' : '#ffffff';
+      ctx.strokeStyle = n.bypass ? (darkSheet() ? '#ffffff8a' : 'rgba(28,30,38,.36)') : (darkSheet() ? '#22252e' : '#ffffff');
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -869,7 +898,7 @@ const EqUI = (() => {
       by = clamp(by, g.t + 1, g.t + g.plotH - 20);
       ctx.fillStyle = 'rgba(255,255,255,.95)';
       ctx.fillRect(bx - 4, by - 2, tw + 8, 17);
-      ctx.strokeStyle = 'rgba(28,30,38,.12)';
+      ctx.strokeStyle = (darkSheet() ? '#ffffff26' : 'rgba(28,30,38,.12)');
       ctx.lineWidth = 1;
       ctx.strokeRect(bx - 3.5, by - 1.5, tw + 7, 16);
       ctx.fillStyle = n.bypass ? 'rgba(28,30,38,.42)' : '#1c1e26';
@@ -936,6 +965,8 @@ const EqUI = (() => {
     const h = document.getElementById('eq-host-sheet');
     if (!h) return;
     sheet.hidden = false;
+    const eqEnhanced = window.__liziCaps ? window.__liziCaps.eqEnhanced() : document.body.dataset.liziUi === 'next';
+    if (eqEnhanced) h.scrollTop = 0;
     sheet.classList.add('is-open');
     sheetOpen = true;
     document.body.classList.add('is-eqsheet');
@@ -1020,6 +1051,9 @@ const EqUI = (() => {
     if (silent) hide(); else setTimeout(hide, 280);
   }
 
+  document.addEventListener('lizi:stage-edition', () => {
+    if (root) requestAnimationFrame(syncAll);
+  });
   window.addEventListener('resize', () => {
     resizeCanvas();
     resizeMiniCanvas();

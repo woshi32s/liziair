@@ -1,0 +1,2759 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>663 · 弹簧诗行 / Spring Verse</title>
+<!--
+  663 · 弹簧诗行 / Spring Verse
+  机制：每字一条独立弹簧，逐字错帧从下方破土回弹，镜头呼吸推进，五组空间构图按句轮换，
+        壁纸铺底、字缘微光与底部液态高光条贴着壁纸运行。
+-->
+<style>
+:root{
+  --accent-primary: 150, 170, 255;
+  --accent-secondary: 96, 154, 248;
+  --accent-ambient: 44, 50, 78;
+  --bg-deep: #06070b;
+  --dim: .55;
+  --serif: "Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","Noto Serif SC","FangSong","STFangsong","KaiTi","SimSun",serif;
+  --sans: system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --mono: ui-monospace,"SFMono-Regular","Cascadia Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden}
+body{
+  background:
+    radial-gradient(ellipse at 50% 42%, #141821 0%, #0b0d13 55%, #06070b 100%) fixed,
+    #06070b;
+  color:#fff;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block;pointer-events:none}
+#scrim{
+  position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 0%, rgba(0,0,0,.42) 100%),
+    linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,0) 42%);
+  opacity:var(--dim);
+  transition:opacity .18s linear;
+}
+#grain{
+  position:fixed;inset:-12%;z-index:2;pointer-events:none;opacity:.035;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:240px 240px;
+}
+#vignette{
+  position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 52%, rgba(0,0,0,.38) 82%, rgba(0,0,0,.62) 100%);
+  opacity:.9;
+}
+/* 2026-11-16 自定义背景（只留歌词）：photo-mode 才出现的一层压暗，
+   默认 display:none，不参与原形态渲染。透明度由 JS 按用户照片亮度算，
+   亮照片压得更狠，保证白字不糊在浅背景上。 */
+#photoShade{
+  position:fixed;inset:0;z-index:4;pointer-events:none;display:none;
+  background:rgba(0,0,0,var(--photo-shade,.4));
+}
+html.photo-mode #photoShade{display:block}
+html.photo-mode #flowbg,
+html.photo-mode #scrim,
+html.photo-mode #grain,
+html.photo-mode #vignette,
+html.photo-mode #hud{display:none !important}
+/* 用户照片不像原流色背景那样可控，原来的彩色微光字会糊；改成深色字缘。
+   必须 !important：renderChar 把 text-shadow 内联写在每个字上。 */
+html.photo-mode #stage .seg .ch{
+  text-shadow:0 0 16px rgba(0,0,0,.88), 0 2px 6px rgba(0,0,0,.78) !important;
+}
+/* 底部液态条也算「歌词以外的元素」，photo 模式下隐藏；
+   用 !important 是因为 applyLiquidVisible 会写内联 display。 */
+html.photo-mode .ph .track{display:none !important}
+#stage{
+  position:fixed;inset:0;z-index:10;pointer-events:none;overflow:hidden;
+  perspective:1200px;perspective-origin:50% 50%;
+}
+#camera{position:absolute;inset:0;transform-style:preserve-3d;transform-origin:50% 50%}
+.ph{
+  position:absolute;max-width:78vw;pointer-events:none;
+  transform-style:preserve-3d;transform-origin:50% 50%;
+}
+.ph .track{
+  position:absolute;left:0;bottom:-10px;height:2.5px;border-radius:999px;
+  background:rgba(255,255,255,.04);overflow:visible;pointer-events:none;
+}
+.ph .fill{
+  position:absolute;left:0;top:0;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,
+    rgba(var(--accent-secondary),1) 0%,
+    rgba(var(--accent-primary),.85) 50%,
+    #ffffff 80%,
+    rgba(var(--accent-primary),0) 100%);
+  box-shadow:0 0 14px 1px rgba(var(--accent-primary),.65),
+             0 0 32px 4px rgba(var(--accent-secondary),.28);
+  opacity:0;
+}
+.seg{position:relative;font-family:var(--sans)}
+.seg-whisper{font-weight:300;color:rgba(255,255,255,.5)}
+.seg-lead{font-weight:300;color:rgba(255,255,255,.85)}
+.seg-hero{font-family:var(--serif);font-weight:900;color:#fff}
+.seg-tail{font-weight:400;color:rgba(255,255,255,.75)}
+/* 逐字渐变填充不可行：每个字是独立的 inline-block，background-clip:text 的渐变
+   只铺到单字自己的盒子，f 的钩 / r 的肩这类越出盒子的墨迹会变成透明（掉笔画）；
+   Chromium 130 下逐字还常常整句不绘制。改成纯白 + 字缘细描边，发光交给
+   renderChar 里的 text-shadow，观感几乎一致（详见 2026-11-14 的排查）。 */
+.rim{
+  color:#fff !important;
+  -webkit-text-stroke:.6px rgba(255,255,255,.28);
+}
+.ch{display:inline-block;transform-origin:50% 85%;white-space:pre;backface-visibility:hidden}
+.sp{display:inline-block;width:.55em;height:.1em;vertical-align:baseline;pointer-events:none}
+
+/* ---- 构图 0：极小引子 × 巨幅主字，左锚不对称 ---- */
+.c0 .seg-whisper{display:block;letter-spacing:.42em;color:rgba(255,255,255,.5);margin:0 0 .75rem .25rem}
+.c0 .seg-lead{display:inline;letter-spacing:.05em;color:rgba(255,255,255,.85);margin-right:.75rem;vertical-align:baseline}
+.c0 .seg-hero{display:inline;letter-spacing:-.025em;vertical-align:baseline}
+.c0 .seg-tail{display:block;letter-spacing:.22em;color:rgba(255,255,255,.75);margin-top:.75rem;padding-left:6rem}
+
+/* ---- 构图 1：右上悬停 × 阶梯式对角下沉 ---- */
+.c1 .seg-lead{display:block;letter-spacing:.28em;color:rgba(255,255,255,.7);margin-bottom:.5rem}
+.c1 .seg-whisper{display:inline;letter-spacing:.35em;color:rgba(255,255,255,.45);margin-right:1rem;margin-left:3rem;vertical-align:middle}
+.c1 .seg-hero{display:inline;letter-spacing:-.025em;vertical-align:middle;margin-top:.5rem}
+
+/* ---- 构图 2：竖排旁白 × 巨物横切，东方留白 ---- */
+.c2 .seg-whisper{display:inline;letter-spacing:.35em;color:rgba(255,255,255,.45);margin-right:1.5rem;vertical-align:top;border-left:1px solid rgba(255,255,255,.15);padding:.25rem 0 .25rem .75rem}
+.c2 .seg-hero{display:inline;letter-spacing:-.05em;vertical-align:middle}
+.c2 .seg-tail{display:inline;font-weight:600;letter-spacing:.18em;color:rgba(255,255,255,.85);margin-left:.75rem;vertical-align:baseline}
+
+/* ---- 构图 3：远景微缩 × 纵深推进 ---- */
+.c3 .seg-whisper{display:block;font-weight:400;letter-spacing:.45em;color:rgba(255,255,255,.45);margin:0 0 1rem .5rem}
+.c3 .seg-lead{display:inline;letter-spacing:.02em;color:rgba(255,255,255,.8);margin-right:.75rem;vertical-align:baseline}
+.c3 .seg-hero{display:inline;letter-spacing:-.025em;vertical-align:baseline}
+.c3 .seg-tail{display:block;font-weight:300;letter-spacing:.3em;color:rgba(255,255,255,.65);margin-top:1rem;margin-left:4rem}
+
+/* ---- 构图 4：黄金分割错位 × 极窄高反差 ---- */
+.c4 .seg-lead{display:block;letter-spacing:.32em;color:rgba(255,255,255,.6);margin-bottom:.5rem}
+.c4 .seg-hero{display:inline;letter-spacing:-.025em;margin-right:1rem;vertical-align:baseline}
+.c4 .seg-tail{display:inline;letter-spacing:.2em;color:rgba(255,255,255,.8);vertical-align:baseline}
+
+#hud{
+  position:fixed;left:26px;top:20px;z-index:11;pointer-events:none;
+  max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:300 10px/1.6 var(--sans);letter-spacing:.16em;color:rgba(255,255,255,.32);
+  text-shadow:0 1px 10px rgba(0,0,0,.55);
+}
+#hud .sep{opacity:.55;margin:0 .5em}
+#sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%)}
+#flowbg{
+  position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 42%, #141821 0%, #0b0d13 55%, #06070b 100%);
+}
+#flowbg canvas{display:block;width:100%;height:100%}
+#flowbg.is-off{display:none}
+@media (prefers-reduced-motion: reduce){
+  #scrim{transition:none}
+}
+</style>
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div id="flowbg" aria-hidden="true"></div>
+<div id="scrim" aria-hidden="true"></div>
+<div id="grain" aria-hidden="true"></div>
+<div id="vignette" aria-hidden="true"></div>
+<div id="photoShade" aria-hidden="true"></div>
+<div id="stage" aria-hidden="true"><div id="camera"></div></div>
+<div id="hud" aria-hidden="true"><span id="hudSong"></span><span class="sep">·</span><span id="hudMeta"></span></div>
+<div id="sr" aria-live="polite" aria-atomic="true"></div>
+<script>
+/**
+ * Grainient（ReactBits 背景）→ 原生 JS 版（2026-11-06）
+ * 来源：https://www.reactbits.dev/backgrounds/grainient
+ *
+ * 做成了「一个容器 + 一块 WebGL2 canvas」，接口只有：
+ *   const g = LiziGrainient.mount(el, { colors, angle, ... });
+ *   g.destroy();
+ *
+ * 和原版的差别只在宿主：原版是 React 组件，这里是普通脚本（挂在 window 上）。
+ * 着色器、颜色空间、鼠标搅拌 / 点击旋涡 / 颗粒合成都没改，参数默认值也照抄。
+ * WebGL2 不可用时返回 null，容器保持原来的 CSS 渐变（不会变成一块黑）。
+ */
+(() => {
+  const MAX_COLORS = 8;
+  const MAX_STIRS = 24;
+  const MAX_TWIRLS = 4;
+  const STIR_LIFE = 1.3;
+  const STIR_STEP = 0.06;
+  const TWIRL_LIFE = 2.6;
+  const INTRO_SECONDS = 1.6;
+  const DEFAULT_COLORS = ['#120f17', '#2a0f0a', '#9a3412', '#f97316', '#fed7aa'];
+  const TYPES = { linear: 0, radial: 1 };
+  const LIFT = 0.2;
+
+  const VERTEX = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+  const FIELD = `#version 300 es
+precision highp float;
+precision highp int;
+uniform float uAspect;
+uniform float uTime;
+uniform vec3 uRamp[8];
+uniform int uCount;
+uniform int uType;
+uniform vec2 uDir;
+uniform float uExtent;
+uniform float uBands;
+uniform float uSoftness;
+uniform float uFlow;
+uniform float uScale;
+uniform float uSilk;
+uniform vec4 uStir[24];
+uniform float uStirWeight[24];
+uniform vec4 uTwirl[4];
+uniform vec2 uSeed;
+uniform float uContrast;
+uniform float uSaturation;
+uniform float uSettle;
+uniform float uReveal;
+in vec2 vUv;
+out vec4 outColor;
+
+vec2 hash2(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.103, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy) * 2.0 - 1.0;
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(hash2(i), f);
+  float b = dot(hash2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+  float c = dot(hash2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+  float d = dot(hash2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+  return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+vec2 drift(vec2 p, float t) {
+  vec2 w1 = vec2(
+    noise(p * 0.85 + vec2(t * 0.11, t * 0.07)),
+    noise(p * 0.85 + vec2(4.1, 1.7) - vec2(t * 0.08, t * 0.12))
+  );
+  vec2 w2 = vec2(
+    noise(p * 1.55 + w1 * 1.8 + vec2(1.3, 7.1) + t * 0.05),
+    noise(p * 1.55 + w1 * 1.8 + vec2(6.4, 2.2) - t * 0.06)
+  );
+  return (w1 - 0.5) * 1.1 + (w2 - 0.5) * 0.55;
+}
+
+vec2 warp(vec2 p) {
+  vec2 q = p / uScale;
+  if (uType == 1) {
+    float turn = uTime * 0.35;
+    q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
+  } else {
+    q += vec2(-uDir.y, uDir.x) * uTime * 0.45;
+  }
+  return p + drift(q + uSeed, uTime) * uFlow * uScale * uSettle;
+}
+
+float coord(vec2 p) {
+  vec2 w = warp(p);
+  return uType == 1 ? 1.0 - length(w) * 1.1 : dot(w, uDir) / uExtent + 0.5;
+}
+
+vec3 labToRgb(vec3 lab) {
+  float l = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  float m = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  float s = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+  l = l * l * l;
+  m = m * m * m;
+  s = s * s * s;
+  return vec3(
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  );
+}
+
+vec3 encode(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+void main() {
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+  for (int i = 0; i < 24; i++) {
+    float w = uStirWeight[i];
+    if (w <= 0.0) continue;
+    vec2 d = p - uStir[i].xy;
+    p -= uStir[i].zw * w * exp(-dot(d, d) / 0.045);
+  }
+  for (int i = 0; i < 4; i++) {
+    float angle = uTwirl[i].z;
+    if (angle == 0.0) continue;
+    vec2 d = p - uTwirl[i].xy;
+    float a = angle * exp(-dot(d, d) / (uTwirl[i].w * uTwirl[i].w));
+    float c = cos(a);
+    float s = sin(a);
+    p = uTwirl[i].xy + mat2(c, -s, s, c) * d;
+  }
+  float raw = coord(p);
+  float s = raw;
+  if (uBands > 1.0) {
+    s *= uBands;
+    float cycle = floor(s);
+    s = fract(s);
+    if (mod(cycle, 2.0) > 0.5) s = 1.0 - s;
+  }
+  s = clamp(s, 0.0, 1.0);
+  float scaled = s * float(uCount - 1);
+  int index = int(min(floor(scaled), float(uCount - 2)));
+  float f = scaled - float(index);
+  float edge = max(uSoftness * 0.5, fwidth(scaled) * 0.75);
+  float shaped = smoothstep(0.5 - edge, 0.5 + edge, f);
+  vec3 from = uRamp[0];
+  vec3 to = uRamp[1];
+  for (int i = 0; i < 7; i++) {
+    if (i == index) {
+      from = uRamp[i];
+      to = uRamp[i + 1];
+    }
+  }
+  vec3 lab = mix(from, to, shaped);
+  if (uSilk > 0.0) {
+    vec2 grad = vec2(coord(p + vec2(0.004, 0.0)) - raw, coord(p + vec2(0.0, 0.004)) - raw) / 0.004;
+    vec2 slope = grad * sin(3.14159265 * clamp(raw, 0.0, 1.0) * uBands) * uSilk * 4.0;
+    vec3 normal = normalize(vec3(-slope, 1.0));
+    vec3 light = normalize(vec3(-uDir.y, uDir.x, 1.2));
+    float diffuse = dot(normal, light) - light.z;
+    lab = uRamp[0] + (lab - uRamp[0]) * (1.0 + (diffuse * 0.35 + max(diffuse, 0.0) * diffuse * 0.6) * uSilk);
+  }
+  lab = mix(uRamp[0], lab, smoothstep(0.0, 1.0, uReveal * 1.5 - length(vUv - 0.5) * 0.6));
+  lab.x = (lab.x - 0.55) * uContrast + 0.55;
+  lab.yz *= uSaturation;
+  outColor = vec4(encode(labToRgb(lab)), 1.0);
+}`;
+
+  const COMPOSITE = `#version 300 es
+precision highp float;
+uniform sampler2D uField;
+uniform float uGrain;
+uniform float uGrainSize;
+uniform float uFrame;
+in vec2 vUv;
+out vec4 outColor;
+
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+float clump(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void main() {
+  vec3 color = texture(uField, vUv).rgb;
+  vec2 pixel = gl_FragCoord.xy + uFrame * vec2(17.0, 59.0);
+  float fine = hash(pixel) + hash(pixel + 7.13) - 1.0;
+  float coarse = (clump(pixel / max(uGrainSize, 1.0)) - 0.5) * 2.0;
+  float grain = mix(fine, coarse, clamp(uGrainSize - 1.0, 0.0, 1.0) * 0.8);
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  color += grain * uGrain * (0.45 + 2.2 * luma * (1.0 - luma));
+  outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+}`;
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  const toLinear = (value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+
+  const toLab = ([r, g, b]) => {
+    const lr = toLinear(r);
+    const lg = toLinear(g);
+    const lb = toLinear(b);
+    const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+    const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+    const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+
+  const compile = (gl, type, source) => {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
+    gl.deleteShader(shader);
+    return null;
+  };
+
+  const link = (gl, fragmentSource) => {
+    const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
+    const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+    const program = gl.createProgram();
+    if (!vertex || !fragment || !program) return null;
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    const uniforms = {};
+    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) {
+      const info = gl.getActiveUniform(program, i);
+      if (!info) continue;
+      const name = info.name.replace(/\[0\]$/, '');
+      uniforms[name] = gl.getUniformLocation(program, name);
+    }
+    return { program, uniforms };
+  };
+
+  function mount(container, options) {
+    if (!container || container.__liziGrainient) return null;
+    const opts = Object.assign({
+      colors: DEFAULT_COLORS,
+      type: 'linear',
+      angle: 55,
+      bands: 1,
+      speed: 1,
+      flow: 0.8,
+      scale: 1,
+      softness: 1,
+      silk: 0.35,
+      grainAmount: 0.08,
+      grainSize: 1.2,
+      grainAnimated: true,
+      contrast: 1,
+      saturation: 1,
+      variation: 0,
+      interactive: true,
+      stir: 1,
+      clickSwirl: true,
+      intro: true,
+      lightMode: false,
+      dpr: 0,
+    }, options || {});
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'grainient-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    const gl = canvas.getContext('webgl2', {
+      alpha: false, antialias: false, depth: false, stencil: false,
+    });
+    if (!gl) return null;
+
+    const field = link(gl, FIELD);
+    const composite = link(gl, COMPOSITE);
+    if (!field || !composite) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return null;
+    }
+    container.__liziGrainient = true;
+    container.classList.add('has-grain');
+    container.appendChild(canvas);
+
+    const fu = field.uniforms;
+    const cu = composite.uniforms;
+    const vao = gl.createVertexArray();
+    const target = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const buffer = gl.createFramebuffer();
+    const fieldSize = { width: 0, height: 0 };
+
+    const palette = (Array.isArray(opts.colors) && opts.colors.length ? opts.colors : DEFAULT_COLORS).slice(0, MAX_COLORS);
+    const settings = {
+      colors: palette.length > 1 ? palette : [palette[0], palette[0]],
+      type: TYPES[opts.type] ?? 0,
+      angle: opts.angle,
+      bands: clamp(opts.bands, 1, 8),
+      speed: Math.max(0, opts.speed),
+      flow: clamp(opts.flow, 0, 3),
+      scale: clamp(opts.scale, 0.25, 3),
+      softness: clamp(opts.softness, 0, 1),
+      silk: clamp(opts.silk, 0, 1),
+      grainAmount: clamp(opts.grainAmount, 0, 0.5),
+      grainSize: clamp(opts.grainSize, 0.5, 4),
+      grainAnimated: !!opts.grainAnimated,
+      contrast: clamp(opts.contrast, 0.2, 2),
+      saturation: clamp(opts.saturation, 0, 2),
+      variation: Math.max(0, opts.variation),
+      interactive: !!opts.interactive,
+      stir: clamp(opts.stir, 0, 2),
+      clickSwirl: !!opts.clickSwirl,
+      intro: !!opts.intro,
+      lightMode: !!opts.lightMode,
+      dpr: opts.dpr,
+    };
+
+    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const colorCache = new Map();
+    const parse = (value) => {
+      const key = String(value);
+      const cached = colorCache.get(key);
+      if (cached) return cached;
+      let rgb = [0, 0, 0];
+      if (probe) {
+        probe.clearRect(0, 0, 1, 1);
+        probe.fillStyle = '#000000';
+        probe.fillStyle = key;
+        probe.fillRect(0, 0, 1, 1);
+        const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+        rgb = [r / 255, g / 255, b / 255];
+      }
+      colorCache.set(key, rgb);
+      return rgb;
+    };
+
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const view = { width: 1, height: 1, ratio: 1 };
+    const ramp = new Float32Array(MAX_COLORS * 3);
+    const stirs = new Float32Array(MAX_STIRS * 4);
+    const stirWeights = new Float32Array(MAX_STIRS);
+    const twirls = new Float32Array(MAX_TWIRLS * 4);
+    const trail = [];
+    const spins = [];
+    const pointer = { x: 0.5, y: 0.5, sx: 0.5, sy: 0.5, vx: 0, inside: false, fresh: true };
+    let paletteKey = '';
+    let time = 0;
+    let introClock = settings.intro && !reduce ? 0 : 1;
+    let frameSeed = 0;
+    let grainClock = 0;
+    let raf = 0;
+    let last = 0;
+    let visible = true;
+    let alive = true;
+    let paused = false;
+
+    const syncPalette = () => {
+      const key = `${settings.colors.join(',')}|${settings.lightMode}`;
+      if (key === paletteKey) return;
+      paletteKey = key;
+      const labs = settings.colors.map((color) => toLab(parse(color)));
+      if (!settings.lightMode) {
+        labs.forEach((lab, i) => ramp.set(lab, i * 3));
+      } else {
+        const blank = labs.map(([L]) => Math.abs(L - labs[0][0]) < 0.1);
+        const tints = labs.filter((_, i) => !blank[i]).reverse();
+        labs.forEach((_, i) => {
+          const [L, a, b] = blank[i] ? [1, 0, 0] : tints.shift();
+          ramp.set([L + (1 - L) * LIFT, a * (1 - LIFT), b * (1 - LIFT)], i * 3);
+        });
+      }
+    };
+
+    const draw = () => {
+      const aspect = view.width / view.height;
+      syncPalette();
+      gl.bindVertexArray(vao);
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+      gl.viewport(0, 0, fieldSize.width, fieldSize.height);
+      gl.useProgram(field.program);
+      gl.uniform1f(fu.uAspect, aspect);
+      gl.uniform1f(fu.uTime, time);
+      gl.uniform3fv(fu.uRamp, ramp);
+      gl.uniform1i(fu.uCount, settings.colors.length);
+      const radians = (settings.angle * Math.PI) / 180;
+      gl.uniform1i(fu.uType, settings.type);
+      gl.uniform2f(fu.uDir, Math.sin(radians), Math.cos(radians));
+      gl.uniform1f(fu.uExtent, aspect * Math.abs(Math.sin(radians)) + Math.abs(Math.cos(radians)));
+      gl.uniform1f(fu.uBands, settings.bands);
+      gl.uniform1f(fu.uSoftness, settings.softness);
+      gl.uniform1f(fu.uFlow, settings.flow);
+      gl.uniform1f(fu.uScale, settings.scale);
+      gl.uniform1f(fu.uSilk, settings.silk);
+      gl.uniform4fv(fu.uStir, stirs);
+      gl.uniform1fv(fu.uStirWeight, stirWeights);
+      gl.uniform4fv(fu.uTwirl, twirls);
+      gl.uniform2f(fu.uSeed, settings.variation * 3.17, settings.variation * 1.91);
+      gl.uniform1f(fu.uContrast, settings.contrast);
+      gl.uniform1f(fu.uSaturation, settings.saturation);
+      gl.uniform1f(fu.uSettle, introClock * introClock * (3 - 2 * introClock));
+      gl.uniform1f(fu.uReveal, introClock);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(composite.program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, target);
+      gl.uniform1i(cu.uField, 0);
+      gl.uniform1f(cu.uGrain, settings.grainAmount);
+      gl.uniform1f(cu.uGrainSize, settings.grainSize * view.ratio);
+      gl.uniform1f(cu.uFrame, frameSeed);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    const resize = () => {
+      view.width = Math.max(1, container.clientWidth);
+      view.height = Math.max(1, container.clientHeight);
+      view.ratio = Math.min(settings.dpr || window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
+      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      const width = Math.max(1, Math.round(canvas.width / 2));
+      const height = Math.max(1, Math.round(canvas.height / 2));
+      if (width !== fieldSize.width || height !== fieldSize.height) {
+        fieldSize.width = width;
+        fieldSize.height = height;
+        gl.bindTexture(gl.TEXTURE_2D, target);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      draw();
+      wake();
+    };
+
+    const updateTouches = (dt, aspect) => {
+      const follow = 1 - Math.exp(-dt / 0.06);
+      const px = pointer.sx;
+      const py = pointer.sy;
+      pointer.sx += (pointer.x - pointer.sx) * follow;
+      pointer.sy += (pointer.y - pointer.sy) * follow;
+      const vx = ((pointer.sx - px) / dt) * aspect;
+      const vy = (pointer.sy - py) / dt;
+      pointer.vx = vx;
+      const head = trail[0];
+      trail.forEach((sample) => { if (sample.done) sample.age += dt; });
+      if (settings.interactive && pointer.inside && Math.hypot(vx, vy) > 0.02 && !reduce) {
+        if (!head || head.done) {
+          trail.unshift({ x: 0, y: 0, vx: 0, vy: 0, age: 0, grow: 0, done: false });
+          if (trail.length > MAX_STIRS) trail.pop();
+        }
+        const live = trail[0];
+        live.x = (pointer.sx - 0.5) * aspect;
+        live.y = pointer.sy - 0.5;
+        live.vx = vx;
+        live.vy = vy;
+        live.grow = Math.min(1, live.grow + dt / STIR_STEP);
+        live.done = live.grow >= 1;
+      } else if (head) {
+        head.done = true;
+      }
+      while (trail.length && trail[trail.length - 1].age > STIR_LIFE) trail.pop();
+      for (let i = 0; i < MAX_STIRS; i++) {
+        const sample = trail[i];
+        if (!sample) { stirWeights[i] = 0; continue; }
+        const fade = 1 - sample.age / STIR_LIFE;
+        const cap = Math.min(1, 2.2 / Math.max(Math.hypot(sample.vx, sample.vy), 0.001));
+        stirs.set([sample.x, sample.y, sample.vx * cap, sample.vy * cap], i * 4);
+        stirWeights[i] = fade * fade * sample.grow * settings.stir * 0.05;
+      }
+      spins.forEach((spin) => { spin.age += dt; });
+      while (spins.length && spins[spins.length - 1].age > TWIRL_LIFE) spins.pop();
+      for (let i = 0; i < MAX_TWIRLS; i++) {
+        const spin = spins[i];
+        if (!spin) { twirls[i * 4 + 2] = 0; continue; }
+        const k = spin.age / TWIRL_LIFE;
+        const envelope = Math.min(1, spin.age / 0.18) * (1 - k) * (1 - k);
+        twirls.set([spin.x, spin.y, spin.direction * 2.4 * envelope, 0.16 + 0.1 * Math.min(1, spin.age / 0.5)], i * 4);
+      }
+    };
+
+    const frame = (now) => {
+      raf = 0;
+      if (!alive || !visible || paused || document.hidden) return;
+      const dt = last ? clamp((now - last) / 1000, 0.001, 0.05) : 1 / 60;
+      last = now;
+      if (!reduce) time += dt * settings.speed * 0.16;
+      if (introClock < 1) introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
+      grainClock += dt;
+      if (settings.grainAnimated && !reduce && grainClock > 1 / 24) {
+        grainClock = 0;
+        frameSeed = (frameSeed + 1) % 97;
+      }
+      updateTouches(dt, view.width / view.height);
+      draw();
+      const busy = (!reduce && (settings.speed > 0 || settings.grainAnimated))
+        || introClock < 1 || trail.length > 0 || spins.length > 0;
+      if (busy) raf = requestAnimationFrame(frame);
+      else last = 0;
+    };
+
+    function wake() {
+      if (!raf && alive && visible && !paused && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+
+    const locate = (event) => {
+      const rect = container.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / Math.max(1, rect.width);
+      const y = 1 - (event.clientY - rect.top) / Math.max(1, rect.height);
+      pointer.inside = x >= 0 && x <= 1 && y >= 0 && y <= 1;
+      pointer.x = x;
+      pointer.y = y;
+      if (pointer.fresh || !pointer.inside) {
+        pointer.sx = x;
+        pointer.sy = y;
+        pointer.fresh = false;
+      }
+    };
+
+    const onPointerMove = (event) => {
+      locate(event);
+      if (pointer.inside || trail.length) wake();
+    };
+    const onPointerDown = (event) => {
+      locate(event);
+      if (!pointer.inside || !settings.clickSwirl || reduce) return;
+      spins.unshift({
+        x: (pointer.x - 0.5) * (view.width / view.height),
+        y: pointer.y - 0.5,
+        age: 0,
+        direction: pointer.vx < 0 ? 1 : -1,
+      });
+      if (spins.length > MAX_TWIRLS) spins.pop();
+      wake();
+    };
+    const onPointerLeave = () => { pointer.inside = false; };
+    const onVisibility = () => { last = 0; wake(); };
+
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(container);
+    const intersection = new IntersectionObserver((entries) => {
+      visible = entries.some((entry) => entry.isIntersecting);
+      if (visible) { last = 0; wake(); }
+    });
+    intersection.observe(container);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onPointerLeave);
+    document.addEventListener('visibilitychange', onVisibility);
+    resize();
+
+    return {
+      /** 换平台时只换调色板，不重建 WebGL 上下文 */
+      setColors(list) {
+        if (!Array.isArray(list) || !list.length) return;
+        const next = list.slice(0, MAX_COLORS);
+        settings.colors = next.length > 1 ? next : [next[0], next[0]];
+        paletteKey = '';
+        draw();
+      },
+      /** 有封面时海报底图完全被盖住，没必要继续跑 WebGL */
+      setPaused(value) {
+        paused = !!value;
+        if (paused) {
+          if (raf) { cancelAnimationFrame(raf); raf = 0; }
+          last = 0;
+        } else {
+          wake();
+        }
+      },
+      /** 外部喂一个“触摸”点（归一化坐标：x 左→右，y 下→上），用于歌词经过处搅动流色 */
+      touchAt(x, y, vx, vy) {
+        if (!alive || reduce) return;
+        if (!(x >= 0 && x <= 1) || !(y >= 0 && y <= 1)) return;
+        const aspect = view.width / view.height;
+        trail.unshift({ x: (x - 0.5) * aspect, y: y - 0.5, vx: vx || 0, vy: vy || 0, age: 0, grow: 1, done: true });
+        if (trail.length > MAX_STIRS) trail.pop();
+        wake();
+      },
+      destroy() {
+        alive = false;
+        cancelAnimationFrame(raf);
+        resizeObserver.disconnect();
+        intersection.disconnect();
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerDown);
+        document.documentElement.removeEventListener('pointerleave', onPointerLeave);
+        document.removeEventListener('visibilitychange', onVisibility);
+        gl.deleteTexture(target);
+        gl.deleteFramebuffer(buffer);
+        gl.deleteVertexArray(vao);
+        gl.deleteProgram(field.program);
+        gl.deleteProgram(composite.program);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        canvas.remove();
+        container.classList.remove('has-grain');
+        delete container.__liziGrainient;
+      },
+    };
+  }
+
+  window.LiziGrainient = { mount, DEFAULT_COLORS };
+})();
+</script>
+<script>
+(function(){
+'use strict';
+
+/* ---------- 1) 面板（脚本顶层同步声明，ready 之前） ---------- */
+window.__stagePanel = {
+  title: '弹簧诗行',
+  items: [
+    { key:'stiffness', label:'弹簧刚度', type:'range', min:80, max:420, step:5, def:210 },
+    { key:'damping', label:'流体阻尼', type:'range', min:6, max:32, step:0.5, def:14.5 },
+    { key:'stagger', label:'逐字错帧', type:'range', min:12, max:95, step:2, def:42 },
+    { key:'glow', label:'微光强度', type:'range', min:0.2, max:1, step:0.05, def:0.65 },
+    { key:'size', label:'字号', type:'range', min:0.75, max:1.3, step:0.05, def:1 },
+    { key:'liquid', label:'底部液态条', type:'switch', def:false },
+    { key:'bg', label:'流色背景', type:'switch', def:true },
+    { key:'dim', label:'壁纸暗化', type:'range', min:0, max:1, step:0.05, def:0.55 },
+    /* 2026-11-16 自定义背景：独立开关 + 媒体，默认关。
+       关着的时候整条逻辑不生效，原形态（流色背景、壁纸、HUD）100% 保持原样。
+       这两项故意不放进下面的 Android 过滤，手机也要能传图。
+       bgImg 用 type:'media'：宿主会额外推 bgImgKind / bgImgCrop 两个伴随键。 */
+    { key:'customBg', label:'自定义背景（只留歌词）', type:'switch', def:false },
+    { key:'bgImg', label:'背景图片', type:'media', def:'' }
+  ]
+};
+
+/* Android 没有 Wallpaper Engine：面板不出现壁纸相关项，也不请求 /api/wallpaper */
+if (window.__liziAndroid) {
+  window.__stagePanel.items = window.__stagePanel.items.filter(function (it) {
+    return it.key !== 'bg' && it.key !== 'dim';
+  });
+}
+
+/* ---------- 2) 状态与自检口 ---------- */
+var S = {
+  lines: [], idx: -1, t: 0, playing: false, frames: 0, duration: 0,
+  didInit: false, song: { id:'', name:'', artists:'' }, err: '', js: 0,
+  seek: false, endFade: false, beat: 0, live: { bpm:0, level:0, bass:0, mid:0, treble:0 }
+};
+window.__stage = function(){
+  return { lines:S.lines.length, idx:S.idx, t:+S.t.toFixed(2), playing:S.playing, frames:S.frames, gl:false };
+};
+
+var P = {
+  stiffness: 210, damping: 14.5, stagger: 42, glow: .65,
+  size: 1, liquid: false, bg: true, dim: .55,
+  customBg: false, bgImg: '',
+  /* 2026-11-16 宿主伴随键：kind 缺省 image，crop 缺省整幅。
+     放在 P 里和 bgImg 一样只做运行态，不改原开关语义。 */
+  bgImgKind: 'image', bgImgCrop: { x:0, y:0, w:1, h:1 }
+};
+var ACCENT = [150,170,255], SECONDARY = [96,154,248], AMBIENT = [44,50,78];
+
+/* ---------- 3) DOM / 尺寸 ---------- */
+var cv = document.getElementById('bg');
+var ctx = cv.getContext('2d');
+var rig = document.getElementById('camera');
+var hudSong = document.getElementById('hudSong');
+var hudMeta = document.getElementById('hudMeta');
+var sr = document.getElementById('sr');
+var W = 1, H = 1, DPR = 1;
+
+function num(v, d){ v = Number(v); return isFinite(v) ? v : d; }
+function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+function nowMs(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+function readSize(){
+  W = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+  H = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+}
+function setupCanvas(){
+  cv.width = Math.max(1, Math.round(W * DPR));
+  cv.height = Math.max(1, Math.round(H * DPR));
+  cv.style.width = W + 'px';
+  cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+/* ---------- 4) 配色 ---------- */
+function mix(a, b, t){
+  return [ Math.round(a[0]*(1-t) + b[0]*t),
+           Math.round(a[1]*(1-t) + b[1]*t),
+           Math.round(a[2]*(1-t) + b[2]*t) ];
+}
+function setAccent(a){
+  var r = 150, g = 170, b = 255;
+  if (Array.isArray(a) && a.length >= 3 && isFinite(Number(a[0])) && isFinite(Number(a[1])) && isFinite(Number(a[2]))) {
+    r = clamp(Math.round(Number(a[0])), 0, 255);
+    g = clamp(Math.round(Number(a[1])), 0, 255);
+    b = clamp(Math.round(Number(a[2])), 0, 255);
+  }
+  var lum = (0.2126*r + 0.7152*g + 0.0722*b) / 255;
+  if (lum < .25) {
+    r = Math.round(r*.4 + 255*.6);
+    g = Math.round(g*.4 + 255*.6);
+    b = Math.round(b*.4 + 255*.6);
+  }
+  ACCENT = [r,g,b];
+  SECONDARY = mix(ACCENT, [80,160,255], .45);
+  AMBIENT = mix(ACCENT, [18,18,28], .62);
+  var root = document.documentElement;
+  root.style.setProperty('--accent-primary', ACCENT.join(','));
+  root.style.setProperty('--accent-secondary', SECONDARY.join(','));
+  root.style.setProperty('--accent-ambient', AMBIENT.join(','));
+  /* 没有封面调色板时，流色背景跟随 accent 重建 fallback 色阶 */
+  if (!FLOW.hasCover){
+    FLOW.colors = fallbackPalette(ACCENT);
+    if (FLOW.inst){ try { FLOW.inst.setColors(FLOW.colors); } catch (e) {} }
+  }
+}
+
+/* ---------- 5) 行解析 / 查找 ---------- */
+function parseLines(raw){
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var l = raw[i];
+    if (!l || typeof l !== 'object') continue;
+    var text = (l.text == null) ? '' : String(l.text);
+    if (text.trim() === '') continue;
+    var t = num(l.t, 0);
+    var dur = num(l.dur, 0);
+    if (!(dur > 0)) dur = 6;
+    out.push({ t: t, dur: Math.max(.4, dur), text: text, chars: Array.isArray(l.chars) ? l.chars : null });
+  }
+  out.sort(function(a, b){ return a.t - b.t; });
+  for (var j = 0; j < out.length - 1; j++) {
+    var gap = out[j+1].t - out[j].t;
+    if (gap > 0 && (!isFinite(out[j].dur) || out[j].dur <= 0)) out[j].dur = gap;
+  }
+  return out;
+}
+function idxAt(t){
+  var ls = S.lines;
+  if (!ls.length) return -1;
+  if (t < ls[0].t - 0.02) return -1;
+  var lo = 0, hi = ls.length - 1, ans = -1;
+  while (lo <= hi) {
+    var mid = (lo + hi) >> 1;
+    if (ls[mid].t <= t + 0.02) { ans = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return ans;
+}
+
+/* ---------- 6) 错误记录 ---------- */
+var lastErrAt = 0;
+function fail(e, tag){
+  var msg = '';
+  try { msg = String((e && e.message) ? e.message : e); } catch (_) { msg = 'error'; }
+  S.err = msg.slice(0, 240);
+  var t = nowMs();
+  if (t - lastErrAt > 1000) {
+    lastErrAt = t;
+    try { console.error('[663]', tag || '', msg); } catch (_) {}
+  }
+}
+
+/* ---------- 7) 时钟 / 主循环状态 ---------- */
+var stopped = false;
+var raf = 0;
+var lastFrame = nowMs();
+var visMs = 0;
+var lastTickAt = 0;
+var lastTickT = 0;
+var readySent = false;
+var readyTimer = 0;
+var rzT = 0, sizeT = 0, relayoutT = 0;
+var px = 0, py = 0, pxS = 0, pyS = 0;
+
+function sendReady(){
+  if (readySent) return;
+  readySent = true;
+  try { parent.postMessage({ __c100:1, type:'ready' }, '*'); } catch (e) {}
+  try { initFlowBg(); } catch (e) { fallbackBg(); }
+}
+
+/* ---------- 8) 消息协议 ---------- */
+function handleInit(p){
+  var song = p.song || {};
+  var id = (song.id == null) ? '' : String(song.id);
+  var nm = (song.name != null) ? String(song.name) : (song.title != null ? String(song.title) : '');
+  var ar = song.artists;
+  if (Array.isArray(ar)) ar = ar.join(' / ');
+  else ar = (ar == null) ? '' : String(ar);
+  S.song = { id:id, name:nm, artists:ar };
+  S.duration = num(p.duration, 0);
+  if (p.playing !== undefined) S.playing = !!p.playing;
+  FLOW.hasCover = false;   /* 换歌先回到 accent 色阶，封面到了再覆盖 */
+  setAccent(p.accent);
+  loadCoverPalette(song.cover);
+  S.lines = parseLines(p.lines);
+  S.didInit = true;
+  var at = num(p.time, NaN);
+  if (isFinite(at)) S.t = at;
+  else if (!isFinite(S.t)) S.t = 0;
+  lastTickAt = nowMs();
+  lastTickT = S.t;
+  resetStage();
+  S.idx = idxAt(S.t);
+  S.seek = false;
+  S.endFade = false;
+  layoutWindow(true, true);
+  updateHud(true);
+  updateSr(true);
+}
+function handleTick(p){
+  var t = num(p.time, num(p.t, NaN));
+  if (!isFinite(t)) return;
+  if (p.playing !== undefined) S.playing = !!p.playing;
+  var now = nowMs();
+  var jumped = lastTickAt > 0 && Math.abs(t - lastTickT) > 0.5;
+  lastTickT = t;
+  lastTickAt = now;
+  if (jumped) {
+    S.t = t;
+    S.seek = true;
+    lastFrame = now;
+  } else if (!S.playing) {
+    S.t = t;
+  } else {
+    var diff = t - S.t;
+    if (Math.abs(diff) > 0.45) S.t = t;
+    else if (Math.abs(diff) > 0.10) S.t += diff * 0.55;
+  }
+}
+function onMessage(ev){
+  var d = ev.data;
+  if (!d || d.__c100 !== 1) return;
+  var p = d.payload || {};
+  try {
+    if (d.type === 'init') handleInit(p);
+    else if (d.type === 'tick') handleTick(p);
+    else if (d.type === 'beat') {
+      var lv = clamp(num(p.level, .5), 0, 1);
+      S.beat = Math.max(S.beat, .35 + lv * .9);
+      if (p.playing !== undefined) S.playing = !!p.playing;
+    } else if (d.type === 'live') {
+      S.live.bpm = num(p.bpm, 0);
+      S.live.level = clamp(num(p.level, 0), 0, 1);
+      S.live.bass = clamp(num(p.bass, 0), 0, 1);
+      S.live.mid = clamp(num(p.mid, 0), 0, 1);
+      S.live.treble = clamp(num(p.treble, 0), 0, 1);
+      if (p.playing !== undefined) S.playing = !!p.playing;
+    } else if (d.type === 'setting') {
+      applySetting(p.key, p.value);
+    }
+  } catch (e) { fail(e, 'message:' + d.type); }
+}
+
+/* ---------- 9) 设置 ---------- */
+function markRelayout(delay){
+  clearTimeout(relayoutT);
+  relayoutT = setTimeout(function(){
+    try { layoutWindow(true, false); } catch (e) { fail(e, 'relayout'); }
+  }, delay);
+}
+function applySetting(key, value){
+  if (!key) return;
+  switch (key) {
+    case 'stiffness':
+      if (isFinite(Number(value))) { P.stiffness = clamp(Number(value), 80, 420); refreshPhysics(); }
+      break;
+    case 'damping':
+      if (isFinite(Number(value))) { P.damping = clamp(Number(value), 6, 32); refreshPhysics(); }
+      break;
+    case 'stagger':
+      if (isFinite(Number(value))) { P.stagger = clamp(Number(value), 12, 95); retimePending(); }
+      break;
+    case 'glow':
+      if (isFinite(Number(value))) P.glow = clamp(Number(value), .2, 1);
+      break;
+    case 'size':
+      if (isFinite(Number(value))) { P.size = clamp(Number(value), .75, 1.3); markRelayout(120); }
+      break;
+    case 'liquid':
+      P.liquid = !!value;
+      applyLiquidVisible();
+      break;
+    case 'bg':
+      P.bg = !!value;
+      /* photo 模式期间「流色背景」开关不生效：先把状态记下，
+         等用户关掉自定义背景时 applyPhotoMode 再按 P.bg 恢复 */
+      if (photoActive()){ try { if (FLOW.inst) FLOW.inst.setPaused(true); } catch (e) {} }
+      else setBgEnabled(P.bg);
+      break;
+    case 'dim':
+      if (isFinite(Number(value))) {
+        P.dim = clamp(Number(value), 0, 1);
+        document.documentElement.style.setProperty('--dim', P.dim);
+        document.getElementById('scrim').style.opacity = P.dim;
+      }
+      break;
+    /* 2026-11-16 自定义背景：开关和图片分开，先传图后开、先开后传都行。
+       只有两者同时成立才进入「只留歌词」模式。 */
+    case 'customBg':
+      P.customBg = !!value;
+      /* 同上：默认的 false 推送不触发任何恢复动作；只有已经进/出过 photo 模式才处理 */
+      if (document.documentElement.classList.contains('photo-mode') || photoActive()) applyPhotoMode();
+      break;
+    case 'bgImg':
+      applyPhotoImage();
+      break;
+    /* 2026-11-16 媒体类型 / 取景框伴随键。重复推送同一个值不会重建视频 */
+    case 'bgImgKind':
+      P.bgImgKind = (value === 'video') ? 'video' : 'image';
+      applyPhotoImage();
+      break;
+    case 'bgImgCrop':
+      P.bgImgCrop = normCrop(value);
+      PHOTO.crop = P.bgImgCrop;
+      drawStaticBackground();
+      break;
+    default: break;
+  }
+}
+
+/* ---------- 10) 指针 / reduced-motion ---------- */
+function onPointer(e){
+  var nx = (W > 0) ? (e.clientX / W) * 2 - 1 : 0;
+  var ny = (H > 0) ? (e.clientY / H) * 2 - 1 : 0;
+  px = clamp(nx, -1.4, 1.4);
+  py = clamp(ny, -1.4, 1.4);
+}
+var mqRM = null;
+var RM = false;
+function readRM(){ RM = !!(mqRM && mqRM.matches); }
+function onRM(){
+  readRM();
+  try {
+    if (RM){
+      /* 2026-11-16 减少动态时，自定义视频也停掉，只保留最后一帧 */
+      pauseVideo();
+      pausePhotoVideo();
+      drawStaticBackground();
+      if (S.idx >= 0) layoutWindow(true, false);
+    } else {
+      resumeVideo();
+      resumePhotoVideo();
+    }
+  } catch (e) {}
+}
+
+/* ---------- 11) 尺寸 / 生命周期 ---------- */
+function onResize(){
+  if (stopped) return;
+  clearTimeout(rzT);
+  rzT = setTimeout(function(){
+    try {
+      readSize();
+      setupCanvas();
+      drawStaticBackground();
+      layoutWindow(true, false);
+    } catch (e) { fail(e, 'resize'); }
+  }, 150);
+}
+function onVisibility(){
+  try {
+    if (document.hidden) {
+      pauseVideo();
+      /* 2026-11-16 页面隐藏时自定义视频也暂停；回到前台按当前模式续播 */
+      pausePhotoVideo();
+    }
+    else {
+      lastFrame = nowMs();
+      if (photoActive()) resumePhotoVideo();
+      else if (P.bg) resumeVideo();
+    }
+  } catch (e) { fail(e, 'visibility'); }
+}
+function onPageHide(){
+  stopped = true;
+  if (raf) { try { cancelAnimationFrame(raf); } catch (e) {} raf = 0; }
+  clearTimeout(rzT); clearTimeout(sizeT); clearTimeout(relayoutT); clearTimeout(readyTimer);
+  clearTimeout(BG.retryT);
+  try { if (BG.ctrl) BG.ctrl.abort(); } catch (e) {}
+  try { pauseVideo(); } catch (e) {}
+  try { pausePhotoVideo(); } catch (e) {}
+  try { if (FLOW.inst) FLOW.inst.setPaused(true); } catch (e) {}
+  unbindEvents();
+}
+function onPageShow(){
+  lastFrame = nowMs();
+  lastTickAt = 0;
+  if (stopped){
+    stopped = false;
+    bindEvents(false);
+    if (!raf) raf = requestAnimationFrame(frame);
+    if (photoActive()) resumePhotoVideo();
+    else if (P.bg) resumeVideo();
+  }
+  try { if (FLOW.inst && P.bg) FLOW.inst.setPaused(false); } catch (e) {}
+}
+function bindEvents(withShow){
+  window.addEventListener('message', onMessage);
+  window.addEventListener('resize', onResize, { passive:true });
+  window.addEventListener('pointermove', onPointer, { passive:true });
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
+  if (withShow !== false) window.addEventListener('pageshow', onPageShow);
+  if (mqRM) {
+    if (mqRM.addEventListener) mqRM.addEventListener('change', onRM);
+    else if (mqRM.addListener) mqRM.addListener(onRM);
+  }
+}
+function unbindEvents(){
+  try { window.removeEventListener('message', onMessage); } catch (e) {}
+  try { window.removeEventListener('resize', onResize); } catch (e) {}
+  try { window.removeEventListener('pointermove', onPointer); } catch (e) {}
+  try { document.removeEventListener('visibilitychange', onVisibility); } catch (e) {}
+  try { window.removeEventListener('pagehide', onPageHide); } catch (e) {}
+  // pageshow 保留，用于 bfcache 回来时重新绑定并重启单循环
+  if (mqRM) {
+    if (mqRM.removeEventListener) { try { mqRM.removeEventListener('change', onRM); } catch (e) {} }
+    else if (mqRM.removeListener) { try { mqRM.removeListener(onRM); } catch (e) {} }
+  }
+}
+
+/* ---------- 12) 帧循环（phys/build/render 由后续段实现） ---------- */
+function frame(now){
+  if (stopped) return;
+  if (!readySent) sendReady();
+  var dt = (now - lastFrame) / 1000;
+  lastFrame = now;
+  if (!isFinite(dt) || dt < 0) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (S.playing) visMs += dt * 1000;
+
+  if (S.playing && lastTickAt > 0 && (now - lastTickAt) < 400) S.t += dt;
+
+  var smooth = 1 - Math.exp(-dt * 7.5);
+  pxS += (px - pxS) * smooth;
+  pyS += (py - pyS) * smooth;
+  S.beat *= Math.exp(-dt * 2.6);
+
+  try { stepWorld(dt, now); } catch (e) { fail(e, 'step'); }
+  try { renderWorld(now); } catch (e2) { fail(e2, 'render'); }
+  try { feedFlowTouch(now); } catch (e) { fail(e, 'flowtouch'); }
+  S.frames++;
+  if (!stopped) raf = requestAnimationFrame(frame);
+}
+
+/* ---------- 13) 启动 ---------- */
+function boot(){
+  readSize();
+  setupCanvas();
+  cv.style.display = 'none';
+  setAccent(null);
+  document.documentElement.style.setProperty('--dim', P.dim);
+  document.getElementById('scrim').style.opacity = P.dim;
+  mqRM = (window.matchMedia) ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  readRM();
+  bindEvents();
+  updateHud(true);
+  lastFrame = nowMs();
+  readyTimer = setTimeout(sendReady, 800);
+  raf = requestAnimationFrame(frame);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function(){ readSize(); setupCanvas(); });
+  }
+}
+
+/* ---------- 14) 弹簧 ---------- */
+function Spr(k, c, m, v){
+  this.k = k; this.c = c; this.m = m || 1;
+  this.v = v || 0; this.t = this.v; this.vel = 0;
+}
+Spr.prototype.set = function(t, impulse){
+  this.t = t;
+  if (impulse) this.vel += impulse;
+};
+Spr.prototype.snap = function(v){
+  this.v = this.t = v; this.vel = 0;
+};
+Spr.prototype.step = function(h){
+  var a = (-this.k * (this.v - this.t) - this.c * this.vel) / this.m;
+  this.vel += a * h;
+  this.v += this.vel * h;
+};
+
+var N = { prev:null, prev2:null, current:null, next:null, keep:1 };
+var CAM = {
+  x: new Spr(28, 9, 1, 0), y: new Spr(28, 9, 1, 0), z: new Spr(24, 8, 1, 0),
+  rz: new Spr(26, 9, 1, 0), ry: new Spr(26, 9, 1, 0)
+};
+var lastHudAt = 0;
+var lastSrText = '';
+
+/* ---------- 15) 五组构图 ---------- */
+var COMP = [
+  { idx:0, pos:[.13,.30], cam:{x:-45,y:-15,z:35,rz:-.6,ry:2.5}, liq:340,
+    roles:[['whisper',10],['lead',3],['hero',2],['tail',4]],
+    bases:{whisper:14,lead:36,hero:128,tail:30},
+    track:{whisper:.42,lead:.05,hero:-.025,tail:.22},
+    st:{whisper:.70,lead:.90,hero:1.45,tail:1.15},
+    dp:{whisper:1.00,lead:.95,hero:.75,tail:1.25},
+    oy:{whisper:18,lead:36,hero:68,tail:42},
+    sb:{whisper:1,lead:1,hero:1.08,tail:1} },
+  { idx:1, pos:[.36,.24], cam:{x:55,y:-30,z:65,rz:.8,ry:-3.2}, liq:390,
+    roles:[['lead',6],['whisper',2],['hero',5]],
+    bases:{lead:24,whisper:14,hero:96},
+    track:{lead:.28,whisper:.35,hero:-.025},
+    st:{lead:.85,whisper:.90,hero:1.35},
+    dp:{lead:1.00,whisper:1.10,hero:.80},
+    oy:{lead:28,whisper:22,hero:64},
+    sb:{lead:1,whisper:1,hero:1.06} },
+  { idx:2, pos:[.18,.42], cam:{x:-20,y:35,z:95,rz:-.4,ry:1.8}, liq:420,
+    roles:[['whisper',7],['hero',2],['tail',4]],
+    bases:{whisper:14,hero:128, tail:36},
+    track:{whisper:.35,hero:-.05,tail:.18},
+    st:{whisper:.75,hero:1.50,tail:1.25},
+    dp:{whisper:1.05,hero:.72,tail:1.30},
+    oy:{whisper:24,hero:75,tail:50},
+    sb:{whisper:1,hero:1.10,tail:1} },
+  { idx:3, pos:[.26,.33], cam:{x:30,y:20,z:-25,rz:.5,ry:-2.0}, liq:360,
+    roles:[['whisper',9],['lead',3],['hero',2],['tail',9]],
+    bases:{whisper:14,lead:36,hero:96,tail:20},
+    track:{whisper:.45,lead:.02,hero:-.025,tail:.30},
+    st:{whisper:.70,lead:.95,hero:1.40,tail:1.10},
+    dp:{whisper:1.00,lead:.95,hero:.78,tail:1.35},
+    oy:{whisper:20,lead:38,hero:66,tail:32},
+    sb:{whisper:1,lead:1,hero:1.07,tail:1} },
+  { idx:4, pos:[.15,.26], cam:{x:-55,y:-25,z:50,rz:-.75,ry:3.0}, liq:380,
+    roles:[['lead',8],['hero',2],['tail',9]],
+    bases:{lead:20,hero:128,tail:24},
+    track:{lead:.32,hero:-.025,tail:.20},
+    st:{lead:.80,hero:1.40,tail:1.15},
+    dp:{lead:1.00,hero:.74,tail:1.28},
+    oy:{lead:26,hero:72,tail:44},
+    sb:{lead:1,hero:1.09,tail:1} }
+];
+function compFor(i){ return COMP[((i % 5) + 5) % 5]; }
+
+/* ---------- 16) 切段 ---------- */
+function graphemeSplit(text){
+  try {
+    if (window.Intl && Intl.Segmenter){
+      var it = new Intl.Segmenter('zh', { granularity:'grapheme' }).segment(text);
+      var out = [];
+      for (var s of it) out.push(s.segment);
+      return out;
+    }
+  } catch (e) {}
+  return Array.from(text);
+}
+function isLatin(ch){ return /[A-Za-z]/.test(ch); }
+function isPunct(ch){
+  return /^[，。！？、；：,.!?;:…—–「」『』“”‘’（）()《》〈〉]$/.test(ch);
+}
+function isSpace(ch){ return /^[\s　]+$/.test(ch); }
+
+function mergeAdjacentRoles(roles){
+  if (roles.length <= 1) return;
+  var bi = 0, best = Infinity;
+  for (var i = 0; i < roles.length - 1; i++){
+    var sum = roles[i].w + roles[i+1].w;
+    if (sum < best){ best = sum; bi = i; }
+  }
+  var a = roles[bi], b = roles[bi+1];
+  var nr = (a.role === 'hero' || b.role === 'hero') ? 'hero' : (a.w >= b.w ? a.role : b.role);
+  roles.splice(bi, 2, { role:nr, w:a.w + b.w });
+}
+function calcBounds(roles, n, gs){
+  var total = 0;
+  roles.forEach(function(r){ total += r.w; });
+  var bounds = [], cum = 0;
+  for (var i = 0; i < roles.length - 1; i++){
+    cum += roles[i].w;
+    bounds.push(clamp(Math.round(n * cum / total), 1, n - 1));
+  }
+  // 标点吸附：边界若正落在标点上，吸到标点之后
+  for (var i = 0; i < bounds.length; i++){
+    var b = bounds[i];
+    if (b < n && isPunct(gs[b]) && b + 1 < n) bounds[i] = b + 1;
+  }
+  // 英文不切词
+  for (var i = 0; i < bounds.length; i++){
+    var b = bounds[i];
+    if (b > 0 && b < n && isLatin(gs[b-1]) && isLatin(gs[b])){
+      var nb = -1;
+      for (var d = 1; d <= 2 && nb < 0; d++){
+        if (b - d > 0 && isSpace(gs[b-d])) nb = b - d + 1;
+        if (nb < 0 && b + d < n && isSpace(gs[b+d])) nb = b + d + 1;
+      }
+      if (nb < 0) return 'latin';
+      bounds[i] = nb;
+    }
+  }
+  for (var i = 0; i < bounds.length; i++){
+    if (i > 0 && bounds[i] <= bounds[i-1]) bounds[i] = bounds[i-1] + 1;
+    if (bounds[i] > n - (bounds.length - i)) bounds[i] = n - (bounds.length - i);
+  }
+  for (var i = 0; i < bounds.length; i++){
+    if (bounds[i] <= 0 || bounds[i] >= n || (i > 0 && bounds[i] <= bounds[i-1])) return null;
+  }
+  return bounds;
+}
+
+function splitLine(text, comp){
+  var gs = graphemeSplit(text);
+  var n = gs.length;
+  if (n === 0) return [];
+  if (n <= 3) return [{ role:'hero', chars:gs }];
+
+  var roles = comp.roles.map(function(r){ return { role:r[0], w:r[1] }; });
+  while (roles.length > n) mergeAdjacentRoles(roles);
+
+  var bounds = null;
+  for (var guard = 0; guard < 8; guard++){
+    var res = calcBounds(roles, n, gs);
+    if (res === 'latin') return [{ role:'hero', chars:gs }];
+    if (res){ bounds = res; break; }
+    if (roles.length <= 1) break;
+    mergeAdjacentRoles(roles);
+  }
+  if (bounds === null) return [{ role:'hero', chars:gs }];
+
+  var start = 0, segs = [];
+  for (var i = 0; i <= bounds.length; i++){
+    var end = (i < bounds.length) ? bounds[i] : n;
+    var sl = gs.slice(start, end);
+    while (sl.length && isSpace(sl[0])) sl.shift();
+    while (sl.length && isSpace(sl[sl.length-1])) sl.pop();
+    if (!sl.length) return [{ role:'hero', chars:gs }];
+    segs.push({ role:roles[i].role, chars:sl });
+    start = end;
+  }
+  var kept = 0, orig = 0;
+  gs.forEach(function(c){ if (!isSpace(c)) orig++; });
+  segs.forEach(function(s){ s.chars.forEach(function(c){ if (!isSpace(c)) kept++; }); });
+  if (kept !== orig) return [{ role:'hero', chars:gs }];
+  return segs;
+}
+
+/* ---------- 17) 句窗 / 节点 ---------- */
+function disposeNode(node){
+  if (!node) return;
+  if (node.fadeTimer){ clearTimeout(node.fadeTimer); node.fadeTimer = 0; }
+  if (node.el && node.el.parentNode) node.el.parentNode.removeChild(node.el);
+  node.chars = []; node.segs = []; node.el = null;
+}
+function resetStage(){
+  disposeNode(N.prev); disposeNode(N.prev2); disposeNode(N.current); disposeNode(N.next);
+  N.prev = N.prev2 = N.current = N.next = null;
+  try { rig.innerHTML = ''; } catch (e) {}
+  S.endFade = false;
+  layoutCameraDefault();
+}
+function layoutCameraDefault(){
+  CAM.x.snap(0); CAM.y.snap(0); CAM.z.snap(0);
+  CAM.rz.snap(0); CAM.ry.snap(0);
+}
+
+function latinShare(g){
+  var latin = 0, letters = 0;
+  for (var i = 0; i < g.length; i++){
+    if (isLatin(g[i])) { latin++; letters++; }
+    else if (/[A-Za-z0-9]/.test(g[i])) letters++;
+  }
+  return letters ? latin / letters : 0;
+}
+function roleSizes(comp, seg, capMinDim){
+  var role = seg.role;
+  var count = Math.max(1, seg.chars.length);
+  // 抬高标准上限与下限，手机/长句不再被压成小字
+  var base = Math.min(comp.bases[role] || 16, role === 'hero' ? Math.min(160, .19*capMinDim)
+    : role === 'lead' ? Math.min(48, .072*capMinDim)
+    : role === 'whisper' ? Math.min(20, .038*capMinDim)
+    : Math.min(40, .064*capMinDim));
+  var tr = comp.track[role] || 0;
+  var latin = latinShare(seg.chars) > .4;
+  var fit = (.84 * W) / (count * ((latin ? .62 : 1) + tr));
+  var floorPx = role === 'hero' ? 34 : role === 'lead' ? 19 : role === 'whisper' ? 13 : 15;
+  return clamp(fit, floorPx, base) * P.size;
+}
+
+function makeNode(lineIdx){
+  var line = S.lines[lineIdx];
+  if (!line) return null;
+  var comp = compFor(lineIdx);
+  var node = {
+    lineIdx:lineIdx, line:line, comp:comp, el:null, track:null, fill:null,
+    trackW:Math.max(120, Math.min(comp.liq, W * .46)),
+    chars:[], segs:[], n:0, mode:'none'
+  };
+  node.gx = new Spr(55, 13, 1, 64);
+  node.gy = new Spr(55, 13, 1, 155);
+  node.gz = new Spr(48, 12, 1, -260);
+  node.gs = new Spr(60, 13, 1, .85);
+  node.liq = {
+    pos: new Spr(95, 14, 1, 0),
+    width: new Spr(110, 15, 1, 24),
+    op: new Spr(60, 12, 1, 0)
+  };
+  var el = document.createElement('div');
+  el.className = 'ph c' + comp.idx;
+  el.style.zIndex = '5';
+  el.style.left = '0px'; el.style.top = '0px';
+  rig.appendChild(el);
+  node.el = el;
+
+  if (P.liquid){
+    var track = document.createElement('div');
+    track.className = 'track';
+    track.style.width = node.trackW + 'px';
+    var fill = document.createElement('div');
+    fill.className = 'fill';
+    fill.style.width = '24px';
+    track.appendChild(fill);
+    el.appendChild(track);
+    node.track = track; node.fill = fill;
+  }
+
+  var gs = graphemeSplit(line.text);
+  node.n = gs.length;
+  var segs = splitLine(line.text, comp);
+  var minDim = Math.min(W, H);
+
+  var sizes = [];
+  var heroSize = 0;
+  for (var i = 0; i < segs.length; i++){
+    var sz = roleSizes(comp, segs[i], minDim);
+    sizes.push(sz);
+    if (segs[i].role === 'hero' && sz > heroSize) heroSize = sz;
+  }
+  if (heroSize > 0){
+    for (var i = 0; i < segs.length; i++){
+      /* 次要段落跟随主字的层级，但保底 16px，避免主字一变小就把整句压成米粒 */
+      if (segs[i].role !== 'hero') sizes[i] = Math.min(sizes[i], Math.max(16, heroSize / 3.2));
+    }
+  }
+
+  var gi = 0, si = 0;
+  var segObjs = [];
+  for (var i = 0; i < segs.length; i++){
+    var role = segs[i].role, arr = segs[i].chars;
+    var sd = document.createElement('span');
+    sd.className = 'seg seg-' + role;
+    sd.style.fontSize = sizes[i].toFixed(2) + 'px';
+    el.appendChild(sd);
+    var segObj = { el:sd, role:role, size:sizes[i] };
+    node.segs.push(segObj);
+
+    for (var k = 0; k < arr.length; k++){
+      var cp = arr[k];
+      if (isSpace(cp)){
+        var sp = document.createElement('span');
+        sp.className = 'sp';
+        sp.textContent = ' ';
+        sd.appendChild(sp);
+        gi++;
+        continue;
+      }
+      var chEl = document.createElement('span');
+      chEl.className = 'ch';
+      chEl.textContent = cp;
+      sd.appendChild(chEl);
+
+      var ratio = node.n > 1 ? gi / (node.n - 1) : 0;
+      var mass = role === 'hero' ? 1.22 : (.9 + ratio * .3);
+      var dm = (comp.dp[role] || 1) * (.92 + ratio * .28);
+      var oy = comp.oy[role] || 40;
+      var sb = comp.sb[role] || 1;
+      var ch = {
+        el:chEl, gi:gi, si:si, role:role, ratio:ratio, mass:mass, dm:dm,
+        oy:oy, sb:sb, sm:comp.st[role] || 1,
+        y:new Spr(P.stiffness, P.damping * dm, mass, oy),
+        scale:new Spr(P.stiffness * 1.08, P.damping * dm * .92, mass, .78),
+        rot:new Spr(P.stiffness * .85, P.damping * dm, mass, (gi % 2 === 0 ? 6 : -6)),
+        blur:new Spr(90, 15, 1, 14),
+        op:new Spr(90, 15, 1, .08),
+        glow:new Spr(75, 12, 1, 0),
+        state:'init', atT:Infinity, atMs:Infinity, calmAt:0, calmed:false,
+        rim:false, _tr:'', _op:-1, _bl:-1, _gq:-1, _col:''
+      };
+      node.chars.push(ch);
+      gi++; si++;
+    }
+  }
+
+  // 溢出校正（最多两轮）
+  function applyFactor(f){
+    for (var i = 0; i < node.segs.length; i++){
+      node.segs[i].size *= f;
+      node.segs[i].el.style.fontSize = node.segs[i].size.toFixed(2) + 'px';
+    }
+  }
+  // 放宽溢出阈值：累计最多缩到 72%，但只在不造成超过 15% 出血时兜底；
+  // 超长句仍然继续缩，保证文字能看全，不被屏幕裁掉。
+  var shrink = 1;
+  for (var round = 0; round < 2; round++){
+    var mw = el.offsetWidth, mh = el.offsetHeight;
+    if (mw > .92 * W || mh > .86 * H){
+      var fFit = Math.min((.92 * W) / Math.max(1, mw), (.86 * H) / Math.max(1, mh), 1);
+      var fRead = .72 / shrink;                                   // 累计 72% 可读下限
+      var fBleed = Math.min((1.15 * .92 * W) / Math.max(1, mw),
+                            (1.15 * .86 * H) / Math.max(1, mh));  // 最多 15% 出血
+      var f = Math.max(fFit, Math.min(fRead, fBleed, 1));
+      if (f < .995) { applyFactor(f); shrink *= f; }
+    }
+  }
+  // 锚点夹取
+  var lx = comp.pos[0] * W, ty = comp.pos[1] * H;
+  el.style.left = clamp(lx, 24, Math.max(24, W - el.offsetWidth - 24)) + 'px';
+  el.style.top = clamp(ty, 24, Math.max(24, H - el.offsetHeight - 24)) + 'px';
+  // 缓存布局尺寸/坐标：echo 行每帧排版不再读 offsetWidth/offsetHeight
+  node._w = el.offsetWidth;
+  node._h = el.offsetHeight;
+  node._left = parseFloat(el.style.left) || 0;
+  node._top = parseFloat(el.style.top) || 0;
+  return node;
+}
+
+/* ---------- 18) 角色与逐字排期 ---------- */
+function applyFocusLook(ch){
+  if (ch.role === 'hero'){
+    if (!ch.rim){ ch.el.classList.add('rim'); ch.rim = true; }
+  } else {
+    if (ch.rim){ ch.el.classList.remove('rim'); ch.rim = false; }
+    ch.el.style.color = 'rgba(255,255,255,.94)';
+  }
+  ch._gq = -1;
+}
+function applyFadedLook(ch){
+  if (ch.rim){ ch.el.classList.remove('rim'); ch.rim = false; }
+  var a = .38 * P.glow + .22;
+  ch.el.style.color = 'rgba(' + ACCENT.join(',') + ',' + a.toFixed(3) + ')';
+  ch.el.style.textShadow = '0 0 24px rgba(' + AMBIENT.join(',') + ',' + (.75 * P.glow).toFixed(3) + ')';
+  ch._gq = -1;
+}
+function snapActive(ch){
+  ch.state = 'active';
+  ch.y.snap(0); ch.scale.snap(1); ch.rot.snap(0);
+  ch.blur.snap(0); ch.op.snap(1); ch.glow.snap(.22);
+  ch.calmed = true;
+  applyFocusLook(ch);
+}
+function snapPast(ch){
+  ch.state = 'past';
+  var even = (ch.gi % 2 === 0);
+  ch.y.snap(RM ? 0 : -18 - ch.ratio * 14);
+  ch.scale.snap(RM ? 1 : .92);
+  ch.rot.snap(RM ? 0 : (even ? -2.5 : 2.5));
+  ch.blur.snap(RM ? 0 : 6.5 + P.glow * 4);
+  ch.op.snap(.28);
+  ch.glow.snap(.35);
+  applyFadedLook(ch);
+}
+function snapFuture(ch, rm){
+  ch.state = 'future';
+  var even = (ch.gi % 2 === 0);
+  var tY = rm ? 0 : ch.oy * .8;
+  ch.y.snap(tY); ch.scale.snap(rm ? 1 : .86);
+  ch.rot.snap(rm ? 0 : (even ? 4 : -4));
+  ch.blur.snap(rm ? 0 : 11);
+  ch.op.snap(.18);
+  ch.glow.snap(0);
+  applyFadedLook(ch);
+}
+function scheduleEnter(node, now, instant){
+  var line = node.line, chars = line.chars, n = node.n;
+  var rel = false;
+  if (chars && chars.length && isFinite(Number(chars[0].t))) {
+    rel = Number(chars[0].t) < line.t - .08;
+  }
+  var nonSpace = node.chars.length;
+  for (var i = 0; i < node.chars.length; i++){
+    var ch = node.chars[i];
+    applyFocusLook(ch);
+    if (RM){
+      ch.state = 'active';
+      ch.y.snap(0); ch.scale.snap(1); ch.rot.snap(0);
+      ch.blur.snap(0); ch.glow.snap(.22);
+      ch.op.snap(0);
+      ch.op.k = 380; ch.op.c = 36; ch.op.t = 1;
+      ch.calmed = true;
+      continue;
+    }
+    ch.state = 'pending_enter';
+    ch.y.set(ch.oy * .65);
+    ch.scale.set(.84);
+    ch.blur.set(8);
+    ch.op.set(.16);
+    ch.glow.set(0);
+    ch.calmed = false;
+    if (chars && chars.length && nonSpace > 0){
+      var j = (chars.length === nonSpace) ? ch.si : Math.min(chars.length - 1, Math.floor(ch.si * chars.length / nonSpace));
+      var ct = num(chars[j] && chars[j].t, line.t);
+      ch.atT = rel ? line.t + ct : ct;
+    } else {
+      ch.atT = line.t + ch.gi * P.stagger * ch.sm / 1000;
+    }
+    /* seek / resize / 换字号是重排，不是重新入场：已经该唱的字直接落定，不重放逐字波浪 */
+    if (instant && S.t >= ch.atT) snapActive(ch);
+  }
+}
+function schedulePast(node, now){
+  for (var i = 0; i < node.chars.length; i++){
+    var ch = node.chars[i];
+    ch.state = 'pending_past';
+    ch.atMs = now + i * P.stagger * .45;
+    ch.calmed = true;
+  }
+}
+function fireEnter(ch, now){
+  ch.state = 'active';
+  ch.y.set(0, RM ? 0 : -180);
+  ch.scale.set(RM ? 1 : ch.sb, RM ? 0 : 3.2);
+  ch.rot.set(0);
+  ch.blur.set(0);
+  ch.op.set(1);
+  ch.glow.set(RM ? .22 : 1, RM ? 0 : 2.5);
+  ch.calmAt = now + 420;
+  ch.calmed = RM;
+  applyFocusLook(ch);
+}
+function calmChar(ch){
+  ch.calmed = true;
+  if (!RM){
+    ch.scale.set(1);
+    ch.glow.set(.22);
+  }
+}
+function firePast(ch){
+  ch.state = 'past';
+  var even = (ch.gi % 2 === 0);
+  ch.y.set(RM ? 0 : -18 - ch.ratio * 14);
+  ch.scale.set(RM ? 1 : .92);
+  ch.rot.set(RM ? 0 : (even ? -2.5 : 2.5));
+  ch.blur.set(RM ? 0 : 6.5 + P.glow * 4);
+  ch.op.set(.28);
+  ch.glow.set(.35);
+  applyFadedLook(ch);
+}
+
+function applyCamera(comp, instant, impulse){
+  if (!comp) { return; }
+  var tx = comp.cam.x, ty = comp.cam.y, tz = comp.cam.z;
+  var trz = RM ? 0 : comp.cam.rz, try_ = RM ? 0 : comp.cam.ry;
+  if (instant){
+    CAM.x.snap(tx); CAM.y.snap(ty); CAM.z.snap(tz);
+    CAM.rz.snap(trz); CAM.ry.snap(try_);
+  } else {
+    CAM.x.set(tx); CAM.y.set(ty);
+    CAM.z.set(tz, impulse ? 18 : 0);
+    CAM.rz.set(trz); CAM.ry.set(try_);
+  }
+}
+
+function applyRole(node, role, instant, now, initial){
+  if (!node) return;
+  node.mode = role;
+  node.el.style.zIndex = role === 'current' ? '20' : '5';
+  var tx = role === 'current' ? 0 : role === 'prev' ? -48 : 64;
+  var ty = role === 'current' ? 0 : role === 'prev' ? -135 : 155;
+  var tz = role === 'current' ? 0 : role === 'prev' ? -220 : -260;
+  var ts = role === 'current' ? 1 : role === 'prev' ? .82 : .85;
+  var snapGroup = instant || RM || role === 'next' || (initial && role === 'current');
+  if (snapGroup){
+    node.gx.snap(tx); node.gy.snap(ty); node.gz.snap(tz); node.gs.snap(ts);
+  } else {
+    node.gx.set(tx); node.gy.set(ty); node.gz.set(tz); node.gs.set(ts);
+  }
+
+  if (role === 'current'){
+    var p = clamp((S.t - node.line.t) / Math.max(.2, node.line.dur), 0, 1);
+    if (RM){
+      node.liq.pos.snap(0);
+      node.liq.width.snap(68);
+    } else {
+      if (instant || initial){
+        node.liq.pos.snap(p * node.trackW * .72);
+      } else {
+        node.liq.pos.snap(0);
+      }
+      node.liq.width.snap(36);
+    }
+    node.liq.op.set(1);
+    if (!node.track){
+      // 液态条关闭时仍保留弹簧，节点复用时可恢复
+    }
+    scheduleEnter(node, now, instant);
+  } else if (role === 'prev'){
+    node.liq.op.set(0);
+    node.liq.pos.set(0);
+    if (instant){
+      for (var i = 0; i < node.chars.length; i++) snapPast(node.chars[i]);
+    } else {
+      schedulePast(node, now);
+    }
+  } else {
+    node.liq.op.set(0);
+    node.liq.pos.set(0);
+    for (var i = 0; i < node.chars.length; i++) snapFuture(node.chars[i], RM);
+  }
+
+  if (role === 'current') applyCamera(node.comp, initial || RM, !initial && !RM);
+}
+
+/* 每行切换随机保留几行（含当前行）：1/2/3 等概率 */
+function keepCount(){ return 1 + Math.floor(Math.random()*3); }
+
+/* 已唱行作为 echo 原地保留：只缩放压暗，位置不再重排 */
+function applyEcho(node, level, now){
+  if (!node) return;
+  if (node.fadeTimer){ clearTimeout(node.fadeTimer); node.fadeTimer = 0; }
+  node.fading = false;
+  node.el.style.transition = 'opacity .25s ease';
+  node.mode = 'prev';
+  node.el.style.zIndex = '6';
+  node.gs.set(level === 1 ? .62 : .48);
+  node.gx.snap(0); node.gy.snap(0); node.gz.snap(0);
+  // 还没暗下去的字继续按原节奏渐暗，已 past/pending_past 的不重复排期
+  for (var i = 0; i < node.chars.length; i++){
+    var ch = node.chars[i];
+    if (ch.state !== 'past' && ch.state !== 'pending_past'){
+      ch.state = 'pending_past';
+      ch.atMs = now + i * P.stagger * .45;
+      ch.calmed = true;
+    }
+  }
+  node.el.style.opacity = level === 1 ? '1' : '.82';
+  node.echoLevel = level;
+}
+
+/* k=1：上一行留在原位，先逐字暗成阴影，再整行淡出，最后释放 */
+function fadeOutNode(node, now){
+  if (!node) return;
+  node.mode = 'prev';                 // 只借用 pending_past 的逐字渐暗
+  node.el.style.zIndex = '5';
+  schedulePast(node, now);            // 字逐字变暗，不改位置/缩放
+  node.fading = true;
+  /* 先停 0.22s 让阴影被看见，再用 0.55s 整行淡出 */
+  node.el.style.transition = 'opacity .55s ease .22s';
+  void node.el.offsetHeight;          // 强制一次回流，让过渡从当前不透明度开始
+  node.el.style.opacity = '0.001';
+  if (node.fadeTimer) clearTimeout(node.fadeTimer);
+  /* 释放时间必须覆盖 0.22s 延迟 + 0.55s 淡出，再给逐字渐暗留余量 */
+  var dur = Math.max(900, 420 + node.chars.length * P.stagger * .45);
+  node.fadeTimer = setTimeout(function(){
+    node.fadeTimer = 0;
+    if (!node.fading) return;
+    if (N.prev === node) N.prev = null;
+    if (N.prev2 === node) N.prev2 = null;
+    disposeNode(node);
+  }, dur);
+}
+
+function advanceTo(ni){
+  TOUCH.prev = {};
+  var oldCur = N.current, oldNext = N.next;
+  disposeNode(N.prev2);
+  N.prev2 = N.prev;
+  N.prev = oldCur;
+  if (oldCur) { oldCur.mode = 'prev'; }          // 先不调度，交给 applyEcho/普通渐暗
+  if (oldNext && oldNext.lineIdx === ni){
+    N.current = oldNext; N.next = null;
+  } else {
+    disposeNode(oldNext);
+    N.current = makeNode(ni); N.next = null;
+  }
+  if (N.current) applyRole(N.current, 'current', false, nowMs(), false);
+  /* 跳号/迟到换行：字的时间戳已经过去，按当前时刻重新铺一遍错帧，
+     否则所有字同一帧炸出来，看起来就是“卡一下” */
+  var lateCur = N.current;
+  if (lateCur && S.t > lateCur.line.t + .12){
+    var base = Math.max(S.t, lateCur.line.t);
+    for (var li = 0; li < lateCur.chars.length; li++){
+      var lc = lateCur.chars[li];
+      if (lc.state === 'pending_enter') lc.atT = base + lc.gi * P.stagger * lc.sm / 1000;
+    }
+  }
+  var nn = makeNode(ni + 1);
+  N.next = nn;
+  if (nn) applyRole(nn, 'next', true, nowMs(), false);
+  // 随机保留 1/2/3 行：多出来的旧行立即释放
+  var k = keepCount(); N.keep = k;
+  if (k <= 2){ disposeNode(N.prev2); N.prev2 = null; }
+  if (k <= 1){ fadeOutNode(N.prev, nowMs()); }
+  else if (N.prev) applyEcho(N.prev, 1, nowMs());
+  if (k >= 3 && N.prev2) applyEcho(N.prev2, 2, nowMs());
+}
+function rebuildWindow(idx, instant, initial){
+  TOUCH.prev = {};
+  disposeNode(N.prev); disposeNode(N.prev2); disposeNode(N.current); disposeNode(N.next);
+  N.prev = N.prev2 = N.current = N.next = null;
+  if (idx < 0 || !S.lines.length){
+    layoutCameraDefault();
+    S.endFade = false;
+    return;
+  }
+  var now = nowMs();
+  N.current = makeNode(idx);
+  applyRole(N.current, 'current', instant, now, initial);
+  var k = keepCount(); N.keep = k;
+  if (idx > 0){
+    N.prev = makeNode(idx - 1);
+    if (N.prev){
+      if (k >= 2) applyEcho(N.prev, 1, now);
+      else { disposeNode(N.prev); N.prev = null; }
+    }
+  }
+  if (k >= 3 && idx > 1){
+    N.prev2 = makeNode(idx - 2);
+    if (N.prev2) applyEcho(N.prev2, 2, now);
+  }
+  N.next = makeNode(idx + 1);
+  if (N.next) applyRole(N.next, 'next', true, nowMs(), false);
+  if (!N.current && idx >= 0) layoutCameraDefault();
+}
+function targetIdxAt(t){
+  if (!S.lines.length) return -1;
+  var last = S.lines[S.lines.length - 1];
+  if (t > last.t + last.dur + 1.6) return -1;
+  return idxAt(t);
+}
+function layoutWindow(instant, initial){
+  var ti = (typeof targetIdxAt === 'function') ? targetIdxAt(S.t) : idxAt(S.t);
+  if (initial){ rebuildWindow(ti, false, true); S.idx = ti; return; }
+  if (instant || !N.current){ rebuildWindow(ti, true, false); S.idx = ti; return; }
+  if (ti === S.idx){ return; }
+  if (ti >= 0 && S.idx >= 0 && ti === S.idx + 1){ advanceTo(ti); S.idx = ti; updateSr(false); return; }
+  rebuildWindow(ti, true, false);
+  S.idx = ti;
+  updateSr(false);
+}
+
+/* ---------- 19) 每帧物理 ---------- */
+function retimePending(){
+  var node = N.current;
+  if (!node) return;
+  // 有逐字时间时以 YRC 为准；无逐字时间时按新错帧重排尚在等待的字
+  if (node.line.chars && node.line.chars.length) return;
+  for (var i = 0; i < node.chars.length; i++){
+    var ch = node.chars[i];
+    if (ch.state === 'pending_enter'){
+      ch.atT = node.line.t + ch.gi * P.stagger * ch.sm / 1000;
+    }
+  }
+}
+function refreshPhysics(){
+  var nodes = [N.prev, N.prev2, N.current, N.next];
+  for (var i = 0; i < nodes.length; i++){
+    var nd = nodes[i];
+    if (!nd) continue;
+    for (var j = 0; j < nd.chars.length; j++){
+      var ch = nd.chars[j];
+      ch.y.k = P.stiffness; ch.y.c = P.damping * ch.dm;
+      ch.scale.k = P.stiffness * 1.08; ch.scale.c = P.damping * ch.dm * .92;
+      ch.rot.k = P.stiffness * .85; ch.rot.c = P.damping * ch.dm;
+    }
+  }
+}
+function stepSpringsOf(sp, h){
+  sp.step(h);
+}
+function stepNode(node, dt, now, isCur){
+  if (!node) return;
+  var h = Math.min(dt, .05) / 2;
+  // 排期派发（挂音频时间）
+  if (node.mode === 'current'){
+    for (var i = 0; i < node.chars.length; i++){
+      var ch = node.chars[i];
+      if (ch.state === 'pending_enter' && S.t >= ch.atT) fireEnter(ch, now);
+      else if (ch.state === 'active' && !ch.calmed && now >= ch.calmAt) calmChar(ch);
+    }
+  } else if (node.mode === 'prev'){
+    for (var i = 0; i < node.chars.length; i++){
+      var ch2 = node.chars[i];
+      if (ch2.state === 'pending_past' && now >= ch2.atMs) firePast(ch2);
+    }
+  }
+  // 液态条目标
+  var p = 0;
+  if (RM){
+    node.liq.pos.t = 0;
+    node.liq.width.t = 68;
+    node.liq.op.t = (isCur && P.liquid) ? 1 : 0;
+  } else if (isCur){
+    p = clamp((S.t - node.line.t) / Math.max(.2, node.line.dur), 0, 1);
+    node.liq.pos.t = p * node.trackW * .72;
+    node.liq.op.t = P.liquid ? 1 : 0;
+    node.liq.width.t = 68 + Math.min(90, Math.abs(node.liq.pos.vel) * .22);
+  } else {
+    node.liq.pos.t = 0;
+    node.liq.op.t = 0;
+    node.liq.width.t = 24;
+  }
+  for (var s = 0; s < 2; s++){
+    node.gx.step(h); node.gy.step(h); node.gz.step(h); node.gs.step(h);
+    node.liq.pos.step(h); node.liq.width.step(h); node.liq.op.step(h);
+    for (var j = 0; j < node.chars.length; j++){
+      var c = node.chars[j];
+      c.y.step(h); c.scale.step(h); c.rot.step(h);
+      c.blur.step(h); c.op.step(h); c.glow.step(h);
+    }
+  }
+}
+function stepWorld(dt, now){
+  // 末尾淡出
+  if (S.lines.length){
+    var last = S.lines[S.lines.length - 1];
+    if (S.t > last.t + last.dur){
+      if (!S.endFade && N.current){
+        S.endFade = true;
+        for (var i = 0; i < N.current.chars.length; i++) firePast(N.current.chars[i]);
+        N.current.liq.op.set(0);
+      }
+      if (S.t > last.t + last.dur + 1.6 && S.idx >= 0){
+        rebuildWindow(-1, true, false); S.idx = -1; S.endFade = false;
+        updateSr(false);
+      }
+    } else if (S.endFade){
+      S.endFade = false;
+      layoutWindow(true, false);
+    }
+  }
+
+  var seekNow = S.seek;
+  S.seek = false;
+  var ti = targetIdxAt(S.t);
+  if (seekNow){
+    rebuildWindow(ti, true, false); S.idx = ti;
+    updateSr(false);
+  } else if (ti !== S.idx && !S.endFade){
+    if (ti >= 0 && S.idx >= 0 && ti === S.idx + 1){
+      advanceTo(ti); S.idx = ti; updateSr(false);
+    } else if (ti > S.idx && S.idx >= 0){
+      /* 跳号（重复时间戳/丢 tick）也走换行路径，别整窗重建 + 镜头瞬移 */
+      advanceTo(ti); S.idx = ti; updateSr(false);
+    } else if (ti >= 0 && S.idx < 0){
+      rebuildWindow(ti, false, false); S.idx = ti; updateSr(false);
+    } else {
+      rebuildWindow(ti, true, false); S.idx = ti; updateSr(false);
+    }
+  }
+
+  stepNode(N.prev, dt, now, false);
+  stepNode(N.prev2, dt, now, false);
+  stepNode(N.current, dt, now, true);
+  stepNode(N.next, dt, now, false);
+
+  var h = Math.min(dt, .05) / 2;
+  for (var s = 0; s < 2; s++){
+    CAM.x.step(h); CAM.y.step(h); CAM.z.step(h);
+    CAM.rz.step(h); CAM.ry.step(h);
+  }
+}
+/* ---------- 20) 绘制 ---------- */
+var camTr = '';
+function renderChar(ch){
+  var el = ch.el;
+  var tr = 'translate3d(0,' + ch.y.v.toFixed(2) + 'px,0) scale(' + ch.scale.v.toFixed(3) + ') rotateZ(' + ch.rot.v.toFixed(2) + 'deg)';
+  if (tr !== ch._tr){ el.style.transform = tr; ch._tr = tr; }
+  var op = clamp(ch.op.v, 0, 1);
+  if (Math.abs(op - ch._op) > .01 || ch._op < 0){ el.style.opacity = op.toFixed(3); ch._op = op; }
+  var bl = clamp(ch.blur.v, 0, 18);
+  if (Math.abs(bl - ch._bl) > .2 || ch._bl < 0){
+    el.style.filter = bl > .25 ? 'blur(' + bl.toFixed(1) + 'px)' : 'none';
+    ch._bl = bl;
+  }
+  var focused = (ch.state === 'active' || ch.state === 'pending_enter');
+  if (focused){
+    var g = clamp(ch.glow.v, 0, 1) * P.glow;
+    var gq = Math.round(g * 50) / 50;
+    if (gq !== ch._gq){
+      var rimBlur = 8 + g * 22;
+      el.style.textShadow =
+        '0 -1px 1px rgba(255,255,255,' + (g * .5).toFixed(3) + '),' +
+        '0 0 ' + rimBlur.toFixed(1) + 'px rgba(' + ACCENT.join(',') + ',' + (g * .62).toFixed(3) + '),' +
+        '0 8px 28px rgba(' + SECONDARY.join(',') + ',' + (g * .28).toFixed(3) + ')';
+      ch._gq = gq;
+    }
+  } else if (ch._gq !== -2){
+    var a = .38 * P.glow + .22;
+    el.style.color = 'rgba(' + ACCENT.join(',') + ',' + a.toFixed(3) + ')';
+    el.style.textShadow = '0 0 24px rgba(' + AMBIENT.join(',') + ',' + (.75 * P.glow).toFixed(3) + ')';
+    ch._gq = -2;
+  }
+}
+function ensureTrack(node){
+  if (!node.track && node.el){
+    var track = document.createElement('div');
+    track.className = 'track';
+    track.style.width = node.trackW + 'px';
+    var fill = document.createElement('div');
+    fill.className = 'fill';
+    fill.style.width = '24px';
+    track.appendChild(fill);
+    node.el.appendChild(track);
+    node.track = track; node.fill = fill;
+  }
+}
+function renderNode(node){
+  if (!node || !node.el) return;
+  var gt = 'translate3d(' + node.gx.v.toFixed(2) + 'px,' + node.gy.v.toFixed(2) + 'px,' + node.gz.v.toFixed(2) + 'px) scale(' + node.gs.v.toFixed(3) + ')';
+  if (gt !== node._tr){ node.el.style.transform = gt; node._tr = gt; }
+  for (var i = 0; i < node.chars.length; i++) renderChar(node.chars[i]);
+
+  if (P.liquid && !node.track) ensureTrack(node);
+  if (node.track){
+    node.track.style.display = P.liquid ? 'block' : 'none';
+    node.track.style.width = node.trackW + 'px';
+    node.track.style.opacity = P.liquid ? clamp(node.liq.op.v, 0, 1).toFixed(3) : '0';
+    if (P.liquid){
+      var w = Math.max(1, Math.min(node.trackW * 1.5, node.liq.width.v));
+      var x = clamp(node.liq.pos.v, 0, node.trackW * .95);
+      node.fill.style.width = w.toFixed(1) + 'px';
+      node.fill.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0)';
+      node.fill.style.opacity = clamp(node.liq.op.v, 0, 1) * P.glow;
+    }
+  }
+}
+
+function renderWorld(now){
+  drawBackgroundFrame();
+  var breathe = RM ? 0 : Math.sin(visMs * .0014) * 14;
+  var motion = RM ? 0 : 1;
+  var cx = CAM.x.v + pxS * 18 * motion;
+  var cy = CAM.y.v + pyS * 14 * motion;
+  var cz = CAM.z.v + breathe;
+  var crz = RM ? 0 : CAM.rz.v;
+  var cry = RM ? 0 : (CAM.ry.v + pxS * 3.5 * motion);
+  var ct = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,' + cz.toFixed(2) + 'px) ' +
+           'rotateZ(' + crz.toFixed(3) + 'deg) rotateY(' + cry.toFixed(3) + 'deg)';
+  if (ct !== camTr){ rig.style.transform = ct; camTr = ct; }
+
+  renderNode(N.prev2);
+  renderNode(N.prev);
+  renderNode(N.current);
+  renderNode(N.next);
+
+  updateHud(false);
+}
+
+/* ---------- 20.5) 流色背景 ---------- */
+var FLOW = { inst:null, el:null, colors:null, ready:false, hasCover:false };
+function flowEl(){ if (!FLOW.el) FLOW.el = document.getElementById('flowbg'); return FLOW.el; }
+function rgbHex(c){
+  function h(v){ v = clamp(Math.round(v), 0, 255); return (v < 16 ? '0' : '') + v.toString(16); }
+  return '#' + h(c[0]) + h(c[1]) + h(c[2]);
+}
+function fallbackPalette(accent){
+  var a = (Array.isArray(accent) && accent.length >= 3) ? accent : [150,170,255];
+  return [
+    rgbHex(mix(a, [8,8,12], .82)),
+    rgbHex(mix(a, [16,14,20], .58)),
+    rgbHex(a),
+    rgbHex(mix(a, [255,255,255], .55)),
+    rgbHex(mix(a, [255,255,255], .86))
+  ];
+}
+function initFlowBg(){
+  if (FLOW.inst || FLOW.ready === 'dead') return;
+  var el = flowEl();
+  if (!el || !window.LiziGrainient) { FLOW.ready = 'dead'; return; }
+  var inst = window.LiziGrainient.mount(el, {
+    colors: FLOW.colors || fallbackPalette(ACCENT),
+    silk: 0.29, flow: 1.75, speed: 1.25
+  });
+  if (!inst) { FLOW.ready = 'dead'; el.style.display = 'none'; return; }
+  FLOW.inst = inst; FLOW.ready = true;
+  if (!P.bg) inst.setPaused(true);
+}
+/* 封面图：网易云外链有防盗链，走 /api/img 代理；同源图片直接用 */
+function coverSrc(u){
+  if (!u) return '';
+  if (u.charAt(0) === '/') return u;
+  if (/^https?:\/\//i.test(u)) {
+    if (u.indexOf(location.origin) === 0) return u;
+    return '/api/img?url=' + encodeURIComponent(u.indexOf('?') >= 0 ? u : u + '?param=640y640');
+  }
+  return '';
+}
+function extractCoverPalette(img){
+  if (!img) return null;
+  var w = 48, h = 48;
+  var c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  var g = null;
+  try { g = c.getContext('2d', { willReadFrequently:true }); } catch (e) { g = null; }
+  if (!g) return null;
+  try { g.drawImage(img, 0, 0, w, h); } catch (e) { return null; }
+  var data;
+  try { data = g.getImageData(0, 0, w, h).data; } catch (e) { return null; }
+  var px = [];
+  for (var i = 0; i < data.length; i += 4){
+    if (data[i+3] < 16) continue;
+    var r = data[i], gg = data[i+1], bb = data[i+2];
+    px.push([r, gg, bb, 0.2126*r + 0.7152*gg + 0.0722*bb]);
+  }
+  if (!px.length) return null;
+  px.sort(function(a, b){ return a[3] - b[3]; });
+  var out = [];
+  for (var k = 0; k < 5; k++){
+    var start = Math.floor(px.length * k / 5);
+    var end = Math.floor(px.length * (k + 1) / 5);
+    if (end <= start) end = Math.min(px.length, start + 1);
+    var sr = 0, sg = 0, sb = 0, n = 0;
+    for (var j = start; j < end; j++){
+      sr += px[j][0]; sg += px[j][1]; sb += px[j][2]; n++;
+    }
+    var col = n ? [sr/n, sg/n, sb/n] : [128,128,128];
+    if (k === 0) col = mix(col, [0,0,0], .5);
+    if (k === 4) col = mix(col, [255,255,255], .25);
+    out.push(rgbHex(col));
+  }
+  return out;
+}
+function loadCoverPalette(u){
+  var src = coverSrc(u);
+  if (!src) return;
+  var img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = function(){
+    var hexlist = null;
+    try { hexlist = extractCoverPalette(img); } catch (e) { hexlist = null; }
+    if (!hexlist || hexlist.length < 5) return;
+    FLOW.hasCover = true;
+    var key = hexlist.join(',');
+    var prev = FLOW.colors ? FLOW.colors.join(',') : '';
+    if (key !== prev){
+      FLOW.colors = hexlist;
+      if (FLOW.inst){ try { FLOW.inst.setColors(hexlist); } catch (e) {} }
+    }
+  };
+  img.onerror = function(){};
+  img.src = src;
+}
+
+/* ---------- 20.6) 歌词触摸 ---------- */
+var TOUCH = { last:0, prev:{} };
+function feedFlowTouch(now){
+  if (!P.bg || !FLOW.inst || !FLOW.inst.touchAt || RM || !S.playing) return;
+  if (now - TOUCH.last < 60) return;
+  TOUCH.last = now;
+  var node = N.current;
+  if (!node) return;
+  var picks = [];
+  for (var i = 0; i < node.chars.length; i++){
+    var ch = node.chars[i];
+    if (ch.state === 'active' || ch.state === 'pending_enter') picks.push(ch);
+  }
+  if (!picks.length) return;
+  picks.sort(function(a, b){ return b.gi - a.gi; });
+  if (picks.length > 3) picks.length = 3;
+  for (var j = 0; j < picks.length; j++){
+    var c = picks[j];
+    var b = c.el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    var x = (b.left + b.width / 2) / W;
+    var y = 1 - (b.top + b.height / 2) / H;
+    var p = TOUCH.prev[c.gi];
+    var vx = 0, vy = 0;
+    if (p && now > p.ms){
+      var sec = (now - p.ms) / 1000;
+      vx = clamp((x - p.x) / sec, -2, 2);
+      vy = clamp((y - p.y) / sec, -2, 2);
+    }
+    TOUCH.prev[c.gi] = { x:x, y:y, ms:now };
+    FLOW.inst.touchAt(x, y, vx, vy);
+  }
+}
+
+/* ---------- 21) 壁纸 ---------- */
+var BG = {
+  kind:'none', state:'idle', title:'', video:null, preview:null,
+  imgReady:false, videoReady:false, videoBroken:false, imgDrawn:false,
+  fetching:false, attempts:0, ctrl:null, retryT:0, initProbed:false, warned:false
+};
+
+/* 2026-11-16 自定义背景（只留歌词 / 视频）
+   做法选择：复用 #bg 这块 2D canvas 铺用户媒体，不再叠一层 DOM 背景。
+   理由：#bg 已经自带 DPR 和 resize 重绘(drawStaticBackground)这一整套；
+   另起一层要重做层级和裁剪，还会和 z-index:0 的 #flowbg 抢图层。
+   photo 模式下 #flowbg 被 CSS 整个 display:none，画布就是唯一背景。
+   视频只作为隐藏的取帧源，每帧按 Crop 画进 canvas（见 drawCrop）。
+   开关默认 false，未开启时下面每一条路径都不会走到。 */
+var PHOTO = {
+  url:'', kind:'image', crop:{ x:0, y:0, w:1, h:1 },
+  img:null, video:null, ready:false, videoReady:false, gen:0, lum:.5
+};
+/* 2026-11-16 取景框归一化：非法/缺省一律整幅，保证默认视觉与旧版一致 */
+function normCrop(v){
+  if (!v || typeof v !== 'object') return { x:0, y:0, w:1, h:1 };
+  var x = Number(v.x), y = Number(v.y), w = Number(v.w), h = Number(v.h);
+  if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) {
+    return { x:0, y:0, w:1, h:1 };
+  }
+  return {
+    x: clamp(x, 0, 1), y: clamp(y, 0, 1),
+    w: clamp(w, 0.001, 1), h: clamp(h, 0.001, 1)
+  };
+}
+function photoMedia(){ return (PHOTO.kind === 'video') ? PHOTO.video : PHOTO.img; }
+function photoActive(){ return !!(P.customBg && PHOTO.ready && photoMedia()); }
+
+/* 2026-11-16 自定义视频的播放控制。视频不可见（只画进 canvas），
+   但仍要按可见性暂停，避免形态切走/页面隐藏时白耗解码。 */
+function pausePhotoVideo(){
+  var v = PHOTO.video;
+  if (v) { try { v.pause(); } catch (e) {} }
+}
+function resumePhotoVideo(){
+  var v = PHOTO.video;
+  if (!v || stopped || RM || document.hidden || !photoActive()) return;
+  try {
+    var pr = v.play();
+    if (pr && pr.catch) pr.catch(function(){});
+  } catch (e) {}
+}
+/* 销毁媒体：视频 pause + 清 src + load()，防止 blob 解码器长期挂着 */
+function disposePhotoMedia(){
+  var v = PHOTO.video;
+  if (v){
+    try { v.pause(); } catch (e) {}
+    v.removeAttribute('src');
+    try { v.load(); } catch (e) {}
+    if (v.parentNode) v.parentNode.removeChild(v);
+  }
+  PHOTO.video = null;
+  PHOTO.videoReady = false;
+  if (PHOTO.img){
+    PHOTO.img.onload = null;
+    PHOTO.img.onerror = null;
+    try { PHOTO.img.src = ''; } catch (e) {}
+    PHOTO.img = null;
+  }
+  PHOTO.ready = false;
+}
+
+/* 中心加权亮度：歌词总在画面中间，单看全图平均会被四角背景骗。
+   返回 0..1；取不到像素时退回 0.5（按中间调处理，遮罩更稳）。 */
+function photoLum(img){
+  try {
+    var c = document.createElement('canvas');
+    c.width = 32; c.height = 32;
+    var x = c.getContext('2d');
+    if (!x) return .5;
+    x.drawImage(img, 0, 0, 32, 32);
+    var d = x.getImageData(0, 0, 32, 32).data;
+    var sum = 0, wsum = 0;
+    for (var yy = 0; yy < 32; yy++){
+      for (var xx = 0; xx < 32; xx++){
+        var i = (yy * 32 + xx) * 4;
+        var l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        var dx = (xx - 15.5) / 16, dy = (yy - 15.5) / 16;
+        var w = 1 / (1 + (dx * dx + dy * dy) * 1.6);
+        sum += l * w; wsum += w;
+      }
+    }
+    return wsum ? (sum / wsum) : .5;
+  } catch (e) { return .5; }
+}
+/* 越亮压得越狠：0.26（暗图）→ 0.62（接近纯白），避免白字直接压在亮照片上 */
+function applyPhotoShade(){
+  var a = clamp(0.26 + 0.36 * PHOTO.lum, 0.26, 0.62);
+  document.documentElement.style.setProperty('--photo-shade', a.toFixed(3));
+}
+function applyPhotoMode(){
+  var on = photoActive();
+  document.documentElement.classList.toggle('photo-mode', on);
+  /* ⚠️ 原文件 boot() 里有一句 cv.style.display='none'，#bg 画布平时根本不可见
+     （壁纸路径在这版形态里是休眠的）。只在 photo 模式把它点亮；
+     关闭时还原成 none，默认路径和改前完全一致。 */
+  cv.style.display = on ? 'block' : 'none';
+  if (on){
+    /* 只为歌词而存在：视频壁纸和 WebGL 流色都停掉，省电也避免它们往画布上重绘 */
+    pauseVideo();
+    try { if (FLOW.inst) FLOW.inst.setPaused(true); } catch (e) {}
+    /* 自定义视频在 photo 模式里才播放；图片没有视频节点，这里是空操作 */
+    resumePhotoVideo();
+  } else {
+    /* 退出时恢复原本的流色/壁纸开关状态。这里故意不主动拉 /api/wallpaper：
+       原形态启动时也不会拉，补拉会改变默认网络/绘制路径。
+       自定义视频同时暂停：画面已经不显示，不能再继续解码。 */
+    pausePhotoVideo();
+    setBgEnabled(P.bg);
+  }
+  drawStaticBackground();
+}
+function applyPhotoImage(){
+  var url = (typeof P.bgImg === 'string') ? P.bgImg.trim() : '';
+  var kind = (P.bgImgKind === 'video') ? 'video' : 'image';
+  var crop = normCrop(P.bgImgCrop);
+  PHOTO.crop = crop;
+
+  if (!url){
+    var had = !!(PHOTO.url || PHOTO.img || PHOTO.video);
+    PHOTO.url = ''; PHOTO.gen++;
+    disposePhotoMedia();
+    /* 默认启动时宿主也会把空字符串推一遍；只有确实处于 photo 模式才需要退出，
+       否则这一步什么都不做，保证默认路径零改动。 */
+    if (had && document.documentElement.classList.contains('photo-mode')) applyPhotoMode();
+    return;
+  }
+
+  /* 2026-11-16 宿主可能重复推同一个 URL：只要媒体类型没变就不重建、
+     不重新 play()，仅刷新裁切后重绘。 */
+  if (url === PHOTO.url && kind === PHOTO.kind && (PHOTO.img || PHOTO.video)){
+    drawStaticBackground();
+    return;
+  }
+
+  var gen = ++PHOTO.gen;
+  var wasActive = photoActive();
+  PHOTO.url = url;
+  PHOTO.kind = kind;
+  disposePhotoMedia();
+  /* 换源/换类型时旧媒体已经拆掉，先退回原形态；新媒体加载成功后再进 photo 模式 */
+  if (wasActive) applyPhotoMode();
+
+  if (kind === 'video'){
+    var v = document.createElement('video');
+    v.muted = true;
+    v.loop = true;
+    v.playsInline = true;
+    v.autoplay = true;
+    v.preload = 'auto';
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    /* 只作为 canvas 的取帧源，不参与布局：1px 隐藏，避免多一层合成 */
+    v.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+    var onPhotoVideoReady = function(){
+      if (gen !== PHOTO.gen || stopped || PHOTO.videoReady) return;
+      PHOTO.videoReady = true;
+      PHOTO.ready = true;
+      PHOTO.lum = photoLum(v);
+      applyPhotoShade();
+      applyPhotoMode();
+    };
+    v.addEventListener('loadeddata', onPhotoVideoReady);
+    v.addEventListener('canplay', onPhotoVideoReady);
+    v.addEventListener('error', function(){
+      if (gen !== PHOTO.gen) return;
+      PHOTO.ready = false; PHOTO.videoReady = false;
+      applyPhotoMode();
+    });
+    document.body.appendChild(v);
+    PHOTO.video = v;
+    v.src = url;
+    /* 自动播放可能被拒：吃掉 promise，不能留未捕获错误 */
+    try {
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function(){});
+    } catch (e) {}
+    return;
+  }
+
+  var im = new Image();
+  im.decoding = 'async';
+  im.onload = function(){
+    if (gen !== PHOTO.gen || stopped) return;
+    PHOTO.ready = true;
+    PHOTO.lum = photoLum(im);
+    applyPhotoShade();
+    applyPhotoMode();
+  };
+  im.onerror = function(){
+    if (gen !== PHOTO.gen) return;
+    if (PHOTO.img === im) PHOTO.img = null;
+    PHOTO.ready = false;
+    applyPhotoMode();
+  };
+  /* 先挂引用再设 src：同 URL 的重复推送在解码途中也能识别为「已存在」 */
+  PHOTO.img = im;
+  im.src = url;
+  /* 图还没解码完先保持原形态，加载完再切；避免黑一帧 */
+}
+
+function clearCanvas(){
+  try {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+  } catch (e) {}
+}
+function drawCover(src, sw, sh){
+  if (!src || !sw || !sh) return;
+  try {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    var scale = Math.max(W / sw, H / sh);
+    var dw = sw * scale, dh = sh * scale;
+    var dx = (W - dw) / 2, dy = (H - dh) / 2;
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(src, dx, dy, dw, dh);
+  } catch (e) { fail(e, 'drawCover'); }
+}
+/* 2026-11-16 取景裁切（cover 语义，与 629/631 的 UV 采样一致）：
+   取景区先等比缩放到刚好盖住 canvas，多出来的部分居中裁掉，不拉伸变形。
+   取景框与舞台比例一致时等价于 width=W/w、left=-x*W/w；
+   Crop 默认 {0,0,1,1} 时就是原 drawCover 的整幅 cover 居中，像素一致。
+   壁纸路径继续用 drawCover，两条路径互不影响。 */
+function drawCrop(src, sw, sh, crop){
+  if (!src || !sw || !sh) return;
+  var c = crop || { x:0, y:0, w:1, h:1 };
+  var cw = ((c.w > 0) ? c.w : 1) * sw;
+  var ch = ((c.h > 0) ? c.h : 1) * sh;
+  if (!(cw > 0 && ch > 0)) return;
+  try {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (Math.abs(cw / ch - W / H) <= 1e-9) {
+      /* 比例一致（正常情况）：与旧公式逐像素相同 */
+      var ew = W / c.w, eh = H / c.h;
+      ctx.drawImage(src, -c.x * ew, -c.y * eh, ew, eh);
+    } else {
+      /* 兜底：cover 缩放，取景区中心对齐舞台中心 */
+      var s = Math.max(W / cw, H / ch);
+      var dw = sw * s, dh = sh * s;
+      var dx = W / 2 - (c.x + c.w / 2) * sw * s;
+      var dy = H / 2 - (c.y + c.h / 2) * sh * s;
+      ctx.drawImage(src, dx, dy, dw, dh);
+    }
+  } catch (e) { fail(e, 'drawCrop'); }
+}
+function drawStaticBackground(){
+  /* 自定义背景下用户图优先于一切壁纸：即便 P.bg 是关的也照画 */
+  if (photoActive()){
+    if (PHOTO.kind === 'video' && PHOTO.video && PHOTO.video.readyState >= 2){
+      drawCrop(PHOTO.video, PHOTO.video.videoWidth || 0, PHOTO.video.videoHeight || 0, PHOTO.crop);
+    } else if (PHOTO.img){
+      drawCrop(PHOTO.img, PHOTO.img.naturalWidth || 0, PHOTO.img.naturalHeight || 0, PHOTO.crop);
+    }
+    return;
+  }
+  if (!P.bg){ clearCanvas(); return; }
+  var src = null, sw = 0, sh = 0;
+  if (BG.kind === 'video' && BG.video && BG.videoReady && !BG.videoBroken && BG.video.readyState >= 2 && !(RM && BG.imgReady)){
+    src = BG.video; sw = BG.video.videoWidth || 0; sh = BG.video.videoHeight || 0;
+  }
+  if (!src && BG.preview && BG.imgReady){
+    src = BG.preview; sw = BG.preview.naturalWidth || 0; sh = BG.preview.naturalHeight || 0;
+  }
+  if (src){ drawCover(src, sw, sh); BG.imgDrawn = (src === BG.preview); }
+  else clearCanvas();
+}
+function drawBackgroundFrame(){
+  /* 2026-11-16 自定义图片：drawStaticBackground 已经画过，这里挡住壁纸视频逐帧重绘。
+     自定义视频：每帧把当前帧按 Crop 画进 canvas（视频本身是隐藏的取帧源）。 */
+  if (photoActive()){
+    if (PHOTO.kind === 'video' && PHOTO.video && PHOTO.video.readyState >= 2){
+      drawCrop(PHOTO.video, PHOTO.video.videoWidth || 0, PHOTO.video.videoHeight || 0, PHOTO.crop);
+    }
+    return;
+  }
+  if (!P.bg) return;
+  if (BG.kind === 'video' && BG.video && BG.videoReady && !BG.videoBroken && BG.video.readyState >= 2 && !(RM && BG.imgReady)){
+    drawCover(BG.video, BG.video.videoWidth || 0, BG.video.videoHeight || 0);
+    return;
+  }
+  if ((BG.kind === 'video' || BG.kind === 'image') && BG.preview && BG.imgReady && !BG.imgDrawn){
+    drawCover(BG.preview, BG.preview.naturalWidth || 0, BG.preview.naturalHeight || 0);
+    BG.imgDrawn = true;
+  }
+}
+function safeBgUrl(u, fb){
+  var raw = (typeof u === 'string' && u) ? u : fb;
+  try {
+    var x = new URL(raw, location.href);
+    if (x.origin !== location.origin) return null;
+    if (!x.pathname.startsWith('/api/wallpaper/')) return null;
+    return x.pathname + x.search;
+  } catch (e) { return null; }
+}
+function fallbackBg(){
+  BG.kind = 'none'; BG.state = 'failed';
+  BG.videoReady = false;
+  pauseVideo();
+  clearCanvas();
+  if (!BG.warned){
+    BG.warned = true;
+    try { console.warn('[663] wallpaper unavailable, dark fallback'); } catch (e) {}
+  }
+}
+function scheduleBgRetry(){
+  if (stopped || BG.retryT || BG.attempts >= 2) return;
+  BG.retryT = setTimeout(function(){
+    BG.retryT = 0;
+    if (P.bg && BG.state !== 'ok') ensureWallpaper('retry');
+  }, 10000);
+}
+function fetchWallpaper(){
+  BG.fetching = true;
+  BG.attempts++;
+  var ctrl = null, tm = 0;
+  try { ctrl = new AbortController(); BG.ctrl = ctrl; } catch (e) { ctrl = null; }
+  tm = setTimeout(function(){
+    try { if (ctrl) ctrl.abort(); } catch (e) {}
+  }, 3000);
+  var opts = {
+    cache:'no-store',
+    credentials:'same-origin',
+    headers:{ Accept:'application/json' }
+  };
+  if (ctrl) opts.signal = ctrl.signal;
+  try {
+    fetch('/api/wallpaper', opts).then(function(r){
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function(data){
+      clearTimeout(tm); BG.fetching = false; BG.ctrl = null;
+      handleWallpaperData(data);
+    }).catch(function(e){
+      clearTimeout(tm); BG.fetching = false; BG.ctrl = null;
+      fallbackBg();
+      if (BG.attempts === 1) scheduleBgRetry();
+    });
+  } catch (e) {
+    clearTimeout(tm); BG.fetching = false; BG.ctrl = null;
+    fallbackBg();
+    if (BG.attempts === 1) scheduleBgRetry();
+  }
+}
+function handleWallpaperData(data){
+  if (!data || data.ok === false || !data.kind || data.kind === 'none'){
+    fallbackBg(); return;
+  }
+  var pv = safeBgUrl(data.preview, '/api/wallpaper/preview');
+  var md = safeBgUrl(data.media, '/api/wallpaper/media');
+  BG.title = (data.title == null) ? '' : String(data.title);
+  if (data.kind === 'video' && md){
+    BG.kind = 'video'; BG.state = 'ok';
+    BG.imgDrawn = false;
+    loadPreview(pv);
+    loadVideo(md);
+    return;
+  }
+  if (data.kind === 'image' && pv){
+    BG.kind = 'image'; BG.state = 'ok';
+    BG.imgDrawn = false;
+    loadPreview(pv);
+    return;
+  }
+  fallbackBg();
+}
+function loadPreview(url){
+  if (!url) return;
+  var im = new Image();
+  im.decoding = 'async';
+  im.onload = function(){
+    BG.preview = im; BG.imgReady = true; BG.imgDrawn = false;
+    drawStaticBackground();
+  };
+  im.onerror = function(){
+    BG.imgReady = false; BG.preview = null;
+    if (BG.kind === 'image' || BG.videoBroken) fallbackBg();
+  };
+  im.src = url;
+}
+function onVideoReady(){
+  var v = BG.video;
+  if (!v) return;
+  if (v.readyState >= 2){
+    BG.videoReady = true;
+    if (P.bg && !RM && !document.hidden) resumeVideo();
+  }
+}
+function onVideoFail(){
+  BG.videoBroken = true; BG.videoReady = false;
+  pauseVideo();
+  if (BG.imgReady) drawStaticBackground();
+  else clearCanvas();
+}
+function loadVideo(url){
+  var v = BG.video;
+  if (!v){
+    v = document.createElement('video');
+    v.muted = true; v.loop = true; v.playsInline = true;
+    v.autoplay = false; v.preload = 'auto';
+    v.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+    v.addEventListener('loadeddata', onVideoReady);
+    v.addEventListener('canplay', onVideoReady);
+    v.addEventListener('error', onVideoFail);
+    document.body.appendChild(v);
+    BG.video = v;
+  }
+  BG.videoBroken = false;
+  BG.videoReady = false;
+  BG.imgDrawn = false;
+  v.src = url;
+  try { v.load(); } catch (e) {}
+}
+function ensureWallpaper(reason){
+  if (stopped || !readySent) return;
+  /* Android 没有 Wallpaper Engine：直接不请求，静默回退，不刷控制台错误 */
+  if (window.__liziAndroid) return;
+  /* 2026-11-16 自定义背景生效时没必要再拉 Wallpaper Engine */
+  if (photoActive()) return;
+  if (!P.bg || BG.fetching || BG.state === 'ok') return;
+  if (reason === 'init'){
+    if (BG.initProbed || BG.attempts >= 3) return;
+    BG.initProbed = true;
+  } else if (reason === 'retry'){
+    if (BG.attempts >= 2) return;
+  } else {
+    if (BG.attempts >= 2) return;
+  }
+  fetchWallpaper();
+}
+function maybeProbeWallpaper(){ ensureWallpaper('init'); }
+function setBgEnabled(on){
+  var el = flowEl();
+  if (!on){
+    if (el) el.classList.add('is-off');
+    if (FLOW.inst) FLOW.inst.setPaused(true);
+    return;
+  }
+  if (el) el.classList.remove('is-off');
+  if (FLOW.inst) FLOW.inst.setPaused(false);
+  else initFlowBg();
+}
+function pauseVideo(){
+  if (BG.video){ try { BG.video.pause(); } catch (e) {} }
+}
+function resumeVideo(){
+  if (stopped || !P.bg || photoActive() || RM || document.hidden || BG.videoBroken) return;
+  var v = BG.video;
+  if (v && BG.videoReady && v.readyState >= 2){
+    try {
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function(){});
+    } catch (e) {}
+  }
+}
+function applyLiquidVisible(){
+  var nodes = [N.prev, N.prev2, N.current, N.next];
+  for (var i = 0; i < nodes.length; i++){
+    if (nodes[i] && nodes[i].track) nodes[i].track.style.display = P.liquid ? 'block' : 'none';
+  }
+}
+
+/* ---------- 22) HUD / 读屏 ---------- */
+function fmtTime(t){
+  t = Math.max(0, Math.floor(t || 0));
+  var m = Math.floor(t / 60), s = t % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+function updateHud(force){
+  var t = nowMs();
+  if (!force && t - lastHudAt < 400) return;
+  lastHudAt = t;
+  var name = S.song.name || '弹簧诗行';
+  hudSong.textContent = name + (S.song.artists ? ' — ' + S.song.artists : '');
+  hudMeta.textContent = (S.lines.length ? S.lines.length + ' 行' : '—') + ' · ' + fmtTime(S.t);
+}
+function updateSr(force){
+  var line = (S.idx >= 0 && S.idx < S.lines.length) ? S.lines[S.idx] : null;
+  var text = line ? line.text : '';
+  var out = text ? ('当前歌词：' + text) : (S.didInit && !S.lines.length ? '本曲无歌词' : '');
+  if (force || out !== lastSrText){
+    lastSrText = out;
+    try { sr.textContent = out; } catch (e) {}
+  }
+}
+
+boot();
+})();
+</script>
+</body>
+</html>

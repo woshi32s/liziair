@@ -1,0 +1,3759 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>和纸诗镜 // LIZI-696</title>
+  <style>
+    @font-face {
+      font-family: 'Noto Serif SC';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('../assets/fonts/noto-serif-sc-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Noto Serif SC';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('../assets/fonts/noto-serif-sc-700.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Noto Serif SC';
+      font-style: normal;
+      font-weight: 900;
+      font-display: swap;
+      src: url('../assets/fonts/ref-noto-serif-sc-900.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'JetBrains Mono';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('../assets/fonts/jetbrains-mono-latin-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Cormorant Garamond';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('../assets/fonts/cormorant-garamond-latin-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Cormorant Garamond';
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url('../assets/fonts/cormorant-garamond-latin-600.woff2') format('woff2');
+    }
+
+    :root {
+      --bg: #f4f2ed;
+      --primary: #232629;
+      --accent: #6d8c9e;
+      --muted: #8b8f94;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--primary);
+      user-select: none;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <script id="stage-src">
+    /* =========================================================================
+       LIZI Stage 696 // 和纸诗镜 (Poetic Washi Camera Rig)
+       ========================================================================= */
+
+    window.__stagePanel = {
+      title: '和纸诗镜',
+      hint: '默认使用经典 6 套和纸构图（可在「版式预设」切换全部 16 套更多新版式），配合立体伴字毛笔游丝与封面水彩取色。',
+      items: [
+        { key: 'cameraDynamics', label: '镜头动态', type: 'range', min: 0.4, max: 1.6, step: 0.05, def: 1.0 },
+        { key: 'beatImpulse', label: '呼吸脉冲', type: 'range', min: 0, max: 1.0, step: 0.05, def: 0.35 },
+        { key: 'breathClock', label: '柔和呼吸时钟', type: 'switch', def: true },
+        { key: 'coverMode', label: '封面模式', type: 'segment', def: 'palette', options: [{ v: 'palette', t: '只取色' }, { v: 'show', t: '显示封面' }] },
+        { key: 'layoutPreset', label: '版式预设', type: 'segment', def: 'classic', options: [{ v: 'classic', t: '经典 6 套' }, { v: 'expanded', t: '更多新版式' }] },
+        { key: 'shotOrder', label: '构图轮换', type: 'segment', def: 'sequence', options: [{ v: 'sequence', t: '顺序' }, { v: 'shuffle', t: '随机' }] },
+        { key: 'seed', label: '空间种子', type: 'range', min: 0, max: 99, step: 1, def: 0 },
+        { key: 'trail', label: '残影层数', type: 'segment', def: '2', options: [{ v: '0', t: '0' }, { v: '1', t: '1' }, { v: '2', t: '2' }] },
+        { key: 'threadMode', label: '笔迹模式', type: 'segment', def: 'follow', options: [{ v: 'orbit', t: 'A 牵引' }, { v: 'follow', t: 'B 伴字' }, { v: 'static', t: '静线' }] },
+        { key: 'brushLength', label: '笔迹留存', type: 'range', min: 3, max: 20, step: 1, def: 10 },
+        { key: 'brushWidth', label: '笔锋粗细', type: 'range', min: 0.4, max: 2.4, step: 0.1, def: 1.0 },
+        { key: 'brushInk', label: '笔墨色调', type: 'segment', def: 'ink', options: [{ v: 'ink', t: '松烟墨' }, { v: 'accent', t: '封面色' }] },
+        { key: 'brushDepth', label: '立体穿插', type: 'switch', def: true }
+      ]
+    };
+
+    (function () {
+      'use strict';
+
+      var CFG = {
+        cameraDynamics: 1.0,
+        beatImpulse: 0.35,
+        breathClock: true,
+        coverMode: 'palette',
+        layoutPreset: 'classic',
+        shotOrder: 'sequence',
+        seed: 0,
+        trail: '2',
+        threadMode: 'follow',
+        brushLength: 10,
+        brushWidth: 1.0,
+        brushInk: 'ink',
+        brushDepth: true
+      };
+
+      var PANEL_ITEMS = window.__stagePanel.items;
+      var ITEM_BY_KEY = {};
+      for (var pIdx = 0; pIdx < PANEL_ITEMS.length; pIdx++) {
+        ITEM_BY_KEY[PANEL_ITEMS[pIdx].key] = PANEL_ITEMS[pIdx];
+      }
+
+      var SERIF_FONT = '"Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif SC", "Songti SC", Georgia, serif';
+      var DISPLAY_FONT = '"Cormorant Garamond", "Shippori Mincho", "Noto Serif SC", Georgia, serif';
+      var MONO_FONT = '"JetBrains Mono", monospace';
+      var COMPOSITION_TYPES = [
+        'asym_stroke',
+        'micro_vertical',
+        'cross_axis_90',
+        'diagonal_cascade',
+        'tracking_dolly',
+        'poem_stanza',
+        'marginalia_note',
+        'arch_arc',
+        'split_echo',
+        'ladder_stagger',
+        'book_spread',
+        'monumental_crop',
+        'triptych_rail',
+        'horizon_rule',
+        'haiku_seal',
+        'tidal_wave'
+      ];
+      var CLASSIC_TYPES = COMPOSITION_TYPES.slice(0, 6);
+
+      /* -----------------------------------------------------------------------
+         Utilities
+         ----------------------------------------------------------------------- */
+      function clamp(v, a, b) {
+        return v < a ? a : (v > b ? b : v);
+      }
+
+      function num(v, d) {
+        var n = Number(v);
+        return isFinite(n) ? n : d;
+      }
+
+      function pad2(n) {
+        return (n < 10 ? '0' : '') + n;
+      }
+
+      function easeOutCubic(t) {
+        var c = Math.max(0, Math.min(1, t));
+        return 1 - Math.pow(1 - c, 3);
+      }
+
+      function cyrb128(str) {
+        var h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+        for (var i = 0, k; i < str.length; i++) {
+          k = str.charCodeAt(i);
+          h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+          h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+          h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+          h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+        }
+        h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+        h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+        h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+        h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+        return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+      }
+
+      function mulberry32(a) {
+        return function () {
+          var t = (a += 0x6D2B79F5);
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function hslToHex(h, s, l) {
+        h = ((h % 360) + 360) % 360;
+        s /= 100;
+        l /= 100;
+        var k = function (n) { return (n + h / 30) % 12; };
+        var a = s * Math.min(l, 1 - l);
+        var f = function (n) { return l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); };
+        var toHex = function (x) { return Math.round(255 * x).toString(16).padStart(2, '0'); };
+        return '#' + toHex(f(0)) + toHex(f(8)) + toHex(f(4));
+      }
+
+      function rgbToHex(r, g, b) {
+        var toHex = function (v) {
+          return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+        };
+        return '#' + toHex(r) + toHex(g) + toHex(b);
+      }
+
+      function rgbToHsl(r, g, b) {
+        r /= 255;
+        g /= 255;
+        b /= 255;
+        var max = Math.max(r, g, b);
+        var min = Math.min(r, g, b);
+        var l = (max + min) * 0.5;
+        var h = 0;
+        var s = 0;
+        if (max !== min) {
+          var d = max - min;
+          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+          else if (max === g) h = ((b - r) / d + 2) * 60;
+          else h = ((r - g) / d + 4) * 60;
+        }
+        return [h, s * 100, l * 100];
+      }
+
+      function normalizeWashiAccent(r, g, b) {
+        var hsl = rgbToHsl(r, g, b);
+        var h = hsl[0];
+        var s = hsl[1];
+        var l = hsl[2];
+        if (s < 16) return hslToHex(204, 30, 36);
+        return hslToHex(h, Math.max(28, s), clamp(l, 22, 42));
+      }
+
+      function computeIsMobile() {
+        try {
+          return !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches) ||
+            Math.min(window.innerWidth, window.innerHeight) < 500;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+         Canvas & Stage State
+         ----------------------------------------------------------------------- */
+      var canvas = document.getElementById('stage');
+      var ctx = canvas.getContext('2d');
+      var width = 0;
+      var height = 0;
+      var dpr = 1;
+      var isMobile = computeIsMobile();
+
+      var state = {
+        song: null,
+        lastAccent: null,
+        seedStr: 'song:default',
+        rng: mulberry32(cyrb128('song:default')[0]),
+        lines: [],
+        durationMs: 0,
+
+        timeBase: 0,
+        basePerf: performance.now(),
+        playing: false,
+        timeSec: 0,
+        bpm: 96,
+
+        palette: {
+          bg: '#f4f2ed',
+          primary: '#232629',
+          accent: '#6d8c9e',
+          muted: '#8b8f94'
+        },
+        paletteReady: false,
+        hasCover: false,
+        coverSeq: 0,
+        coverCanvas: null,
+        coverImage: null,
+        paperPatternCanvas: null,
+        paperPattern: null,
+
+        worldShots: [],
+        camera: {
+          x: 0,
+          y: 0,
+          zoom: 1,
+          angle: 0,
+          vx: 0,
+          vy: 0,
+          vZoom: 0,
+          vAngle: 0
+        },
+        wordAnchor: { valid: false, x: 0, y: 0, shotIdx: -1 },
+        threadHead: { valid: false, x: 0, y: 0, vx: 0, vy: 0 },
+        brushTrail: [],
+        brushArc: 0,
+        lastSampleTime: 0,
+        lastBrushW: 3.2,
+        threadSnapNext: false,
+        externalBeatEnergy: 0
+      };
+
+      function resize() {
+        isMobile = computeIsMobile();
+        dpr = Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1);
+        width = Math.max(1, window.innerWidth);
+        height = Math.max(1, window.innerHeight);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      /* -----------------------------------------------------------------------
+         Lyric Normalization & Tokenization
+         ----------------------------------------------------------------------- */
+      function isSpaceChar(c) { return /\s/.test(c); }
+      function isWordChar(c) { return /[A-Za-z0-9'’\-]/.test(c); }
+      function isCjkOrKanaChar(c) { return /[\u3040-\u309f\u30a0-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(c); }
+
+      function isLatinText(text) {
+        var la = 0, cjk = 0;
+        for (var i = 0; i < text.length; i++) {
+          var c = text[i];
+          if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) la++;
+          else if (isCjkOrKanaChar(c)) cjk++;
+        }
+        return la > cjk;
+      }
+
+      function applyEmphasis(tokens) {
+        if (!tokens.length) return;
+        tokens[0].emphasis = true;
+        if (tokens.length > 1) tokens[tokens.length - 1].emphasis = true;
+        var extra = 0;
+        for (var i = 1; i < tokens.length - 1; i++) {
+          if (extra >= 2) break;
+          var clean = tokens[i].text.replace(/[\s，。！？、；：,.!?;:…—~·「」『』（）()《》【】"']/g, '');
+          if (clean.length >= 3) {
+            tokens[i].emphasis = true;
+            extra++;
+          }
+        }
+      }
+
+      function tokensFromChars(chars, lineStartMs, lineEndMs) {
+        var seq = [];
+        for (var i = 0; i < chars.length; i++) {
+          var entry = chars[i] || {};
+          var str = String(entry.c == null ? '' : entry.c);
+          var tSec = num(entry.t, lineStartMs / 1000);
+          for (var ci = 0; ci < str.length; ci++) {
+            seq.push({ c: str.charAt(ci), t: tSec });
+          }
+        }
+        if (!seq.length) return [];
+
+        var groups = [];
+        var cur = null;
+        function flush() {
+          if (cur) {
+            groups.push(cur);
+            cur = null;
+          }
+        }
+        function append(ch, idx) {
+          cur.text += ch;
+          cur.endIdx = idx;
+          cur.count++;
+        }
+
+        for (var k = 0; k < seq.length; k++) {
+          var ch = seq[k].c;
+          if (isSpaceChar(ch)) {
+            flush();
+            continue;
+          }
+          if (isWordChar(ch)) {
+            if (!cur || cur.kind !== 'word') {
+              flush();
+              cur = { kind: 'word', text: '', startIdx: k, endIdx: k, count: 0 };
+            }
+            append(ch, k);
+            continue;
+          }
+          if (isCjkOrKanaChar(ch)) {
+            if (!cur || cur.kind !== 'cjk' || cur.count >= 2) {
+              flush();
+              cur = { kind: 'cjk', text: '', startIdx: k, endIdx: k, count: 0 };
+            }
+            append(ch, k);
+            continue;
+          }
+          if (cur) {
+            append(ch, k);
+            flush();
+          } else if (groups.length) {
+            groups[groups.length - 1].text += ch;
+            groups[groups.length - 1].endIdx = k;
+          } else {
+            cur = { kind: 'mark', text: '', startIdx: k, endIdx: k, count: 0 };
+            append(ch, k);
+            flush();
+          }
+        }
+        flush();
+
+        var tokens = [];
+        for (var gi = 0; gi < groups.length; gi++) {
+          var g = groups[gi];
+          if (!g.text) continue;
+          var startMs = num(seq[g.startIdx].t, lineStartMs / 1000) * 1000;
+          var endMs = (g.endIdx + 1 < seq.length)
+            ? num(seq[g.endIdx + 1].t, lineEndMs / 1000) * 1000
+            : lineEndMs;
+          if (endMs <= startMs) endMs = startMs + 80;
+          tokens.push({
+            text: g.text,
+            startMs: startMs,
+            endMs: endMs,
+            emphasis: false
+          });
+        }
+        applyEmphasis(tokens);
+        return tokens;
+      }
+
+      function tokensFromText(text, startMs, endMs) {
+        var segments;
+        if (isLatinText(text)) {
+          segments = text.split(/\s+/).filter(Boolean);
+        } else {
+          segments = text.match(/[\u3040-\u309f\u30a0-\u30ff\u3400-\u4dbf\u4e00-\u9fff]{1,2}|[A-Za-z0-9'’-]+|[^\s]/g) || [text];
+        }
+        if (!segments.length) segments = [text];
+        var span = Math.max(200, endMs - startMs - 80);
+        var step = span / Math.max(1, segments.length);
+        var tokens = segments.map(function (seg, idx) {
+          return {
+            text: seg,
+            startMs: Math.round(startMs + 40 + idx * step),
+            endMs: Math.round(startMs + 40 + (idx + 1) * step),
+            emphasis: false
+          };
+        });
+        applyEmphasis(tokens);
+        return tokens;
+      }
+
+      function normalizeLines(rawLines) {
+        var src = Array.isArray(rawLines) ? rawLines.slice() : [];
+        src.sort(function (a, b) {
+          return num(a && a.t, 0) - num(b && b.t, 0);
+        });
+
+        var lines = [];
+        for (var i = 0; i < src.length; i++) {
+          var raw = src[i] || {};
+          var tSec = num(raw.t, 0);
+          var durSec = num(raw.dur, 0);
+          var text = String(raw.text == null ? '' : raw.text).trim();
+          if (!text) continue;
+
+          var startMs = tSec * 1000;
+          var endMs;
+          if (durSec > 0) {
+            endMs = (tSec + durSec) * 1000;
+          } else if (i + 1 < src.length) {
+            endMs = num(src[i + 1] && src[i + 1].t, tSec) * 1000;
+          } else {
+            endMs = (tSec + 3.5) * 1000;
+          }
+          if (!(endMs > startMs)) endMs = startMs + 400;
+
+          var tokens = (Array.isArray(raw.chars) && raw.chars.length)
+            ? tokensFromChars(raw.chars, startMs, endMs)
+            : [];
+          if (!tokens.length) {
+            tokens = tokensFromText(text, startMs, endMs);
+          }
+
+          lines.push({
+            startMs: startMs,
+            endMs: endMs,
+            text: text,
+            tokens: tokens
+          });
+        }
+        return lines;
+      }
+
+      /* -----------------------------------------------------------------------
+         Washi Paper Grain, Palette & Watercolor Cover Engine
+         ----------------------------------------------------------------------- */
+      function rebuildPaperGrain() {
+        var size = 180;
+        var c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        var pctx = c.getContext('2d');
+        pctx.fillStyle = state.palette.bg;
+        pctx.fillRect(0, 0, size, size);
+
+        var rng = mulberry32(42077);
+        for (var i = 0; i < 1600; i++) {
+          var x = rng() * size;
+          var y = rng() * size;
+          var alpha = 0.015 + rng() * 0.025;
+          pctx.fillStyle = rng() > 0.5
+            ? 'rgba(255,255,255,' + (alpha * 1.4).toFixed(4) + ')'
+            : 'rgba(30,32,36,' + alpha.toFixed(4) + ')';
+          pctx.fillRect(x, y, 1.3, 1.3);
+        }
+        for (var j = 0; j < 45; j++) {
+          var fx = rng() * size;
+          var fy = rng() * size;
+          var len = 5 + rng() * 14;
+          var ang = rng() * Math.PI * 2;
+          pctx.strokeStyle = 'rgba(120,115,105,0.035)';
+          pctx.lineWidth = 0.6;
+          pctx.beginPath();
+          pctx.moveTo(fx, fy);
+          pctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+          pctx.stroke();
+        }
+        state.paperPatternCanvas = c;
+        state.paperPattern = ctx.createPattern(c, 'repeat');
+      }
+
+      function applyPalette(pal) {
+        state.palette = {
+          bg: pal.bg || state.palette.bg,
+          primary: pal.primary || state.palette.primary,
+          accent: pal.accent || state.palette.accent,
+          muted: pal.muted || state.palette.muted
+        };
+        state.paletteReady = true;
+        var rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--bg', state.palette.bg);
+        rootStyle.setProperty('--primary', state.palette.primary);
+        rootStyle.setProperty('--accent', state.palette.accent);
+        rootStyle.setProperty('--muted', state.palette.muted);
+        rebuildPaperGrain();
+      }
+
+      function applyAccentWashiFallback(accent) {
+        var r = 109, g = 140, b = 158;
+        if (Array.isArray(accent) && accent.length >= 3) {
+          r = clamp(num(accent[0], 109), 0, 255);
+          g = clamp(num(accent[1], 140), 0, 255);
+          b = clamp(num(accent[2], 158), 0, 255);
+        }
+        // Keep washi surface light & airy while subtly tinted toward track accent
+        var paperR = Math.round(241 + (r - 128) * 0.055);
+        var paperG = Math.round(239 + (g - 128) * 0.055);
+        var paperB = Math.round(234 + (b - 128) * 0.055);
+        applyPalette({
+          bg: rgbToHex(paperR, paperG, paperB),
+          primary: '#22252a',
+          accent: normalizeWashiAccent(r, g, b),
+          muted: '#878b90'
+        });
+      }
+
+      function generateProceduralWatercolorCover() {
+        var r = state.rng || Math.random;
+        var size = 320;
+        var c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        var cctx = c.getContext('2d');
+
+        var baseHue = Math.floor(r() * 360);
+        var bgHex = hslToHex(baseHue, 16 + Math.floor(r() * 12), 94);
+        var accentHue = (baseHue + 165 + Math.floor((r() - 0.5) * 70) + 360) % 360;
+        var accentHex = hslToHex(accentHue, 28 + Math.floor(r() * 18), 40);
+        var inkHex = hslToHex((accentHue + 20) % 360, 12, 16);
+        var mutedHex = hslToHex(baseHue, 10, 56);
+
+        cctx.fillStyle = bgHex;
+        cctx.fillRect(0, 0, size, size);
+
+        for (var i = 0; i < 7; i++) {
+          var wx = size * (0.2 + r() * 0.6);
+          var wy = size * (0.2 + r() * 0.6);
+          var wr = size * (0.18 + r() * 0.25);
+          var grad = cctx.createRadialGradient(wx, wy, wr * 0.08, wx, wy, wr);
+          grad.addColorStop(0, accentHex + '2e');
+          grad.addColorStop(0.65, accentHex + '14');
+          grad.addColorStop(1, accentHex + '00');
+          cctx.fillStyle = grad;
+          cctx.beginPath();
+          cctx.arc(wx, wy, wr, 0, Math.PI * 2);
+          cctx.fill();
+        }
+
+        cctx.strokeStyle = inkHex + '55';
+        cctx.lineWidth = 1.2;
+        cctx.beginPath();
+        cctx.moveTo(size * 0.28, size * 0.72);
+        cctx.quadraticCurveTo(size * 0.48, size * 0.35, size * 0.72, size * 0.28);
+        cctx.stroke();
+
+        state.coverCanvas = c;
+        state.coverImage = c;
+        applyPalette({
+          bg: bgHex,
+          primary: inkHex,
+          accent: accentHex,
+          muted: mutedHex
+        });
+      }
+
+      function extractPaletteFromImage(img) {
+        try {
+          var c = document.createElement('canvas');
+          var w = 64, h = 64;
+          c.width = w;
+          c.height = h;
+          var sctx = c.getContext('2d', { willReadFrequently: true });
+          sctx.drawImage(img, 0, 0, w, h);
+          var data = sctx.getImageData(0, 0, w, h).data;
+
+          var rSum = 0, gSum = 0, bSum = 0, count = 0;
+          var bestSat = -1, accR = 109, accG = 140, accB = 158;
+
+          for (var i = 0; i < data.length; i += 16) {
+            var r = data[i], g = data[i + 1], b = data[i + 2];
+            rSum += r; gSum += g; bSum += b; count++;
+            var max = Math.max(r, g, b), min = Math.min(r, g, b);
+            var sat = max === 0 ? 0 : (max - min) / max;
+            var lum = (max + min) / 510;
+            if (sat > bestSat && lum > 0.2 && lum < 0.82) {
+              bestSat = sat;
+              accR = r; accG = g; accB = b;
+            }
+          }
+
+          if (!count) return false;
+          var avgR = rSum / count, avgG = gSum / count, avgB = bSum / count;
+          var paperR = Math.round(238 + (avgR - 128) * 0.08);
+          var paperG = Math.round(236 + (avgG - 128) * 0.08);
+          var paperB = Math.round(231 + (avgB - 128) * 0.08);
+
+          applyPalette({
+            bg: rgbToHex(paperR, paperG, paperB),
+            primary: '#22252a',
+            accent: normalizeWashiAccent(accR, accG, accB),
+            muted: '#878b90'
+          });
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function loadCoverImage(url, seq, accent) {
+        var img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          if (seq !== state.coverSeq) return;
+          state.coverImage = img;
+          if (!extractPaletteFromImage(img)) {
+            applyAccentWashiFallback(accent);
+          }
+        };
+        img.onerror = function () {
+          if (seq !== state.coverSeq) return;
+          // Retry without crossOrigin so "show" mode can still draw non-CORS covers
+          var imgFallback = new Image();
+          imgFallback.onload = function () {
+            if (seq !== state.coverSeq) return;
+            state.coverImage = imgFallback;
+            if (!extractPaletteFromImage(imgFallback)) {
+              applyAccentWashiFallback(accent);
+            }
+          };
+          imgFallback.onerror = function () {
+            if (seq !== state.coverSeq) return;
+            state.coverImage = null;
+            applyAccentWashiFallback(accent);
+          };
+          imgFallback.src = url;
+        };
+        img.src = url;
+      }
+
+      /* -----------------------------------------------------------------------
+         World Space Layout Engine (16 Poetic Shot Compositions)
+         ----------------------------------------------------------------------- */
+      function computeSeedString() {
+        return CFG.seed === 0
+          ? 'song:' + (state.song && state.song.id != null ? String(state.song.id) : 'default')
+          : 'seed:' + CFG.seed;
+      }
+
+      function buildWorldShots() {
+        state.seedStr = computeSeedString();
+        var s0 = cyrb128(state.seedStr)[0];
+        var r = mulberry32(s0);
+        state.rng = r;
+
+        var pool = CFG.layoutPreset === 'expanded' ? COMPOSITION_TYPES : CLASSIC_TYPES;
+        var ordered = pool.slice();
+        if (CFG.shotOrder === 'shuffle') {
+          for (var i = ordered.length - 1; i > 0; i--) {
+            var j = Math.floor(r() * (i + 1));
+            var tmp = ordered[i];
+            ordered[i] = ordered[j];
+            ordered[j] = tmp;
+          }
+        }
+
+        var cursorX = 0;
+        var cursorY = 0;
+
+        state.worldShots = state.lines.map(function (line, index) {
+          var comp = ordered[index % ordered.length];
+          if (index > 0) {
+            var stepDist = 540 + r() * 240;
+            var dirAngle = (index * 1.15) + (r() - 0.5) * 0.6;
+            cursorX += Math.cos(dirAngle) * stepDist;
+            cursorY += Math.sin(dirAngle) * stepDist;
+          }
+
+          var camAngle = (r() - 0.5) * 0.14;
+          var camZoom = 1.0;
+
+          if (comp === 'asym_stroke') {
+            camAngle = -0.17 + (r() - 0.5) * 0.05;
+            camZoom = 1.04;
+          } else if (comp === 'micro_vertical') {
+            camAngle = 0;
+            camZoom = 1.0;
+          } else if (comp === 'cross_axis_90') {
+            camAngle = (index % 2 === 0 ? 1 : -1) * (Math.PI / 2) * 0.18;
+            camZoom = 0.96;
+          } else if (comp === 'diagonal_cascade') {
+            camAngle = -0.07;
+            camZoom = 1.02;
+          } else if (comp === 'tracking_dolly') {
+            camAngle = 0.03;
+            camZoom = 1.12;
+          } else if (comp === 'poem_stanza') {
+            camAngle = 0;
+            camZoom = 0.95;
+          } else if (comp === 'marginalia_note') {
+            camAngle = -0.04;
+            camZoom = 1.0;
+          } else if (comp === 'arch_arc') {
+            camAngle = (index % 2 === 0 ? -0.05 : 0.05);
+            camZoom = 1.02;
+          } else if (comp === 'split_echo') {
+            camAngle = 0.06;
+            camZoom = 0.98;
+          } else if (comp === 'ladder_stagger') {
+            camAngle = 0;
+            camZoom = 0.97;
+          } else if (comp === 'book_spread') {
+            camAngle = -0.02;
+            camZoom = 0.96;
+          } else if (comp === 'monumental_crop') {
+            camAngle = -0.08;
+            camZoom = 1.05;
+          } else if (comp === 'triptych_rail') {
+            camAngle = 0.02;
+            camZoom = 0.98;
+          } else if (comp === 'horizon_rule') {
+            camAngle = 0;
+            camZoom = 1.03;
+          } else if (comp === 'haiku_seal') {
+            camAngle = -0.03;
+            camZoom = 1.0;
+          } else if (comp === 'tidal_wave') {
+            camAngle = 0.04;
+            camZoom = 1.04;
+          }
+
+          var blotches = [0, 1].map(function () {
+            return {
+              ox: (r() - 0.5) * 220,
+              oy: (r() - 0.5) * 180,
+              rad: 75 + r() * 85,
+              alpha: 0.05 + r() * 0.05
+            };
+          });
+
+          return {
+            index: index,
+            line: line,
+            comp: comp,
+            x: cursorX,
+            y: cursorY,
+            camAngle: camAngle,
+            camZoom: camZoom,
+            blotches: blotches,
+            seedOffset: r() * 100
+          };
+        });
+      }
+
+      function getActiveShotIndex(timeMs) {
+        if (!state.worldShots.length) return -1;
+        for (var i = state.worldShots.length - 1; i >= 0; i--) {
+          if (timeMs >= state.worldShots[i].line.startMs) return i;
+        }
+        return 0;
+      }
+
+      function snapCameraTo(shot) {
+        if (!shot) {
+          state.camera.x = 0;
+          state.camera.y = 0;
+          state.camera.zoom = 1;
+          state.camera.angle = 0;
+        } else {
+          state.camera.x = shot.x;
+          state.camera.y = shot.y;
+          state.camera.zoom = shot.camZoom;
+          state.camera.angle = shot.camAngle;
+        }
+        state.camera.vx = 0;
+        state.camera.vy = 0;
+        state.camera.vZoom = 0;
+        state.camera.vAngle = 0;
+      }
+
+      function rebuildWorld(preserve) {
+        buildWorldShots();
+        state.wordAnchor.valid = false;
+        state.threadHead.valid = false;
+        state.brushTrail = [];
+        state.brushArc = 0;
+        state.lastSampleTime = 0;
+        state.lastBrushW = 3.2 * CFG.brushWidth;
+        var idx = getActiveShotIndex(state.timeSec * 1000);
+        if (idx < 0) {
+          snapCameraTo(null);
+        } else if (preserve) {
+          snapCameraTo(state.worldShots[idx]);
+        } else {
+          snapCameraTo(state.worldShots[0]);
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+         Composition Renderers
+         ----------------------------------------------------------------------- */
+
+      function fitFontSize(c, weight, targetSize, fontFamily, text, maxW, minSize) {
+        var size = targetSize;
+        c.font = weight + ' ' + size + 'px ' + fontFamily;
+        var w = c.measureText(text).width;
+        if (w > maxW && w > 0) {
+          size = Math.max(minSize, Math.floor(size * (maxW / w)));
+          c.font = weight + ' ' + size + 'px ' + fontFamily;
+          w = c.measureText(text).width;
+        }
+        return { size: size, width: w };
+      }
+
+      function renderShot(shot, timeMs, opacityWeight, isCurrent) {
+        var line = shot.line;
+        var comp = shot.comp;
+        var lineElapsed = Math.max(0, timeMs - line.startMs);
+        var lineDuration = Math.max(1, line.endMs - line.startMs);
+        var lineProgress = Math.min(1, lineElapsed / lineDuration);
+        var baseUnit = Math.min(width, height);
+        var camZ = Math.max(0.85, shot.camZoom);
+        var safeW = (width / camZ) * 0.84;
+        var safeH = (height / camZ) * 0.78;
+
+        ctx.save();
+        ctx.translate(shot.x, shot.y);
+        ctx.globalAlpha = opacityWeight;
+
+        for (var bi = 0; bi < shot.blotches.length; bi++) {
+          var b = shot.blotches[bi];
+          var grad = ctx.createRadialGradient(b.ox, b.oy, 4, b.ox, b.oy, b.rad);
+          grad.addColorStop(0, state.palette.accent + '1c');
+          grad.addColorStop(1, state.palette.accent + '00');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(b.ox, b.oy, b.rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        var tokens = (line.tokens && line.tokens.length) ? line.tokens : tokensFromText(line.text, line.startMs, line.endMs);
+        var ink = state.palette.primary;
+        var accent = state.palette.accent;
+        var muted = state.palette.muted;
+
+        function tokenReveal(tok) {
+          if (!isCurrent) return 1;
+          var dur = Math.max(220, tok.endMs - tok.startMs);
+          return easeOutCubic((timeMs - tok.startMs + 90) / dur);
+        }
+
+        function findActiveTokenIndex(toks, tMs) {
+          if (!toks || !toks.length) return -1;
+          var lastStarted = -1;
+          for (var ai = 0; ai < toks.length; ai++) {
+            var aTok = toks[ai];
+            if (tMs >= aTok.startMs && tMs <= aTok.endMs) return ai;
+            if (tMs >= aTok.startMs) lastStarted = ai;
+          }
+          return lastStarted >= 0 ? lastStarted : 0;
+        }
+
+        function setWordAnchor(wx, wy) {
+          state.wordAnchor.valid = true;
+          state.wordAnchor.x = wx;
+          state.wordAnchor.y = wy;
+          state.wordAnchor.shotIdx = shot.index;
+        }
+
+        var activeTokIdx = isCurrent ? findActiveTokenIndex(tokens, timeMs) : -1;
+
+        /* ---------------------------------------------------------------------
+           1. Asymmetric Monumental Keywords + Tucked Particles + Stroke Tail
+           --------------------------------------------------------------------- */
+        if (comp === 'asym_stroke') {
+          var rawHero = Math.round(baseUnit * 0.165);
+          var fitScale = Math.min(1, safeW / Math.max(1, rawHero * 3.2), safeH / Math.max(1, rawHero * 2.75));
+          var heroSize = Math.max(28, Math.round(rawHero * fitScale));
+          var subSize = Math.max(18, Math.round(baseUnit * 0.088 * fitScale));
+          var tailSize = Math.max(14, Math.round(baseUnit * 0.062 * fitScale));
+
+          ctx.font = '400 10px ' + MONO_FONT;
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+
+          if (tokens.length === 1) {
+            var rev0 = tokenReveal(tokens[0]);
+            var fitSingle = fitFontSize(ctx, 600, heroSize, SERIF_FONT, tokens[0].text, Math.max(48, safeW * 0.84), 22);
+            var singleCenterX = Math.max(
+              -safeW * 0.46 + fitSingle.width * 0.5,
+              Math.min(safeW * 0.46 - fitSingle.width * 0.5, -heroSize * 0.18)
+            );
+            ctx.font = '400 10px ' + MONO_FONT;
+            ctx.fillStyle = muted;
+            ctx.fillText(pad2(shot.index + 1) + ' / POEM', Math.max(-safeW * 0.46, singleCenterX - fitSingle.width * 0.5), -heroSize * 0.95);
+
+            if (isCurrent) {
+              setWordAnchor(shot.x + singleCenterX, shot.y + heroSize * 0.25 + 20);
+            }
+
+            if (rev0 > 0.01) {
+              ctx.save();
+              ctx.globalAlpha *= rev0;
+              ctx.font = '600 ' + fitSingle.size + 'px ' + SERIF_FONT;
+              ctx.fillStyle = ink;
+              ctx.textAlign = 'center';
+              ctx.fillText(tokens[0].text, singleCenterX, heroSize * 0.25 + (1 - rev0) * 10);
+              ctx.restore();
+            }
+          } else {
+            var asymJoiner = isLatinText(line.text) ? ' ' : '';
+
+            function measureAsymLayout(fgCount, hSize, sSize, rSize) {
+              var gap = Math.max(8, sSize * 0.18);
+              var hasRow2 = fgCount > 2;
+              var sub3Size = Math.round(sSize * 0.92);
+
+              ctx.font = '600 ' + hSize + 'px ' + SERIF_FONT;
+              var w0 = ctx.measureText(tokens[0].text).width;
+              ctx.font = '400 ' + sSize + 'px ' + SERIF_FONT;
+              var w1 = ctx.measureText(tokens[1].text).width;
+              var row1W = w0 + gap + w1;
+
+              var w2 = 0, w3 = 0, w4 = 0, row2W = 0;
+              if (hasRow2) {
+                ctx.font = '600 ' + hSize + 'px ' + SERIF_FONT;
+                w2 = ctx.measureText(tokens[2].text).width;
+                row2W = w2;
+                if (fgCount >= 4) {
+                  ctx.font = '400 ' + sub3Size + 'px ' + SERIF_FONT;
+                  w3 = ctx.measureText(tokens[3].text).width;
+                  row2W += gap + w3;
+                }
+                if (fgCount >= 5) {
+                  ctx.font = '500 ' + sSize + 'px ' + SERIF_FONT;
+                  w4 = ctx.measureText(tokens[4].text).width;
+                  row2W += gap + w4;
+                }
+              }
+
+              var rest = tokens.slice(fgCount);
+              var relY2 = hSize * 1.08;
+              var relY3 = hasRow2 ? Math.max(relY2 + hSize * 0.56, relY2 + hSize * 0.24 + rSize * 1.05) : Math.max(hSize * 0.62, rSize * 1.25);
+              var restLineCount = 0;
+              if (rest.length) {
+                ctx.font = '400 ' + rSize + 'px ' + SERIF_FONT;
+                var spW = asymJoiner ? ctx.measureText(' ').width : 0;
+                var rMaxW = safeW * 0.90;
+                var curRX = 0;
+                restLineCount = 1;
+                for (var ri0 = 0; ri0 < rest.length; ri0++) {
+                  var rw0 = ctx.measureText(rest[ri0].text).width;
+                  if (curRX + rw0 > rMaxW && curRX > 0) {
+                    curRX = 0;
+                    restLineCount++;
+                  }
+                  curRX += rw0 + spW;
+                }
+              }
+
+              var topRel = -hSize * 0.92 - 10;
+              var botRel = restLineCount > 0
+                ? relY3 + (restLineCount - 1) * (rSize * 1.32) + rSize * 0.25
+                : (hasRow2 ? relY2 + hSize * 0.25 : hSize * 0.25);
+              var totalH = botRel - topRel;
+              var scaleW = (safeW * 0.92) / Math.max(1, row1W, row2W);
+              var scaleH = (safeH * 0.88) / Math.max(1, totalH);
+              var rowScale = Math.min(1, scaleW, scaleH);
+
+              return {
+                fgCount: fgCount,
+                hasRow2: hasRow2,
+                gap: gap,
+                w0: w0, w1: w1, w2: w2, w3: w3, w4: w4,
+                row1W: row1W, row2W: row2W,
+                relY2: relY2, relY3: relY3,
+                topRel: topRel, botRel: botRel, totalH: totalH,
+                rowScale: rowScale
+              };
+            }
+
+            var fgCount = Math.min(5, tokens.length);
+            var layout = measureAsymLayout(fgCount, heroSize, subSize, tailSize);
+            if (tokens.length >= 4 && layout.rowScale < 0.52) {
+              if (fgCount === 5) {
+                var layout4 = measureAsymLayout(4, heroSize, subSize, tailSize);
+                if (layout4.rowScale > layout.rowScale) {
+                  fgCount = 4;
+                  layout = layout4;
+                }
+              }
+              if (fgCount >= 4 && layout.rowScale < 0.52) {
+                var layout3 = measureAsymLayout(3, heroSize, subSize, tailSize);
+                if (layout3.rowScale > layout.rowScale) {
+                  fgCount = 3;
+                  layout = layout3;
+                }
+              }
+            }
+
+            var sHero = Math.max(18, Math.round(heroSize * layout.rowScale));
+            var sSub = Math.max(12, Math.round(subSize * layout.rowScale));
+            var sTail = Math.max(12, Math.round(tailSize * layout.rowScale));
+            layout = measureAsymLayout(fgCount, sHero, sSub, sTail);
+            if (layout.rowScale < 0.99) {
+              sHero = Math.max(14, Math.floor(sHero * layout.rowScale));
+              sSub = Math.max(11, Math.floor(sSub * layout.rowScale));
+              sTail = Math.max(11, Math.floor(sTail * layout.rowScale));
+              layout = measureAsymLayout(fgCount, sHero, sSub, sTail);
+            }
+
+            var yOffset = -0.5 * (layout.topRel + layout.botRel);
+            var y1 = yOffset;
+            var y2 = yOffset + layout.relY2;
+
+            var x0 = Math.max(
+              -safeW * 0.46,
+              Math.min(safeW * 0.46 - layout.row1W, -layout.row1W * 0.5 - Math.min(sHero * 0.14, safeW * 0.04))
+            );
+            var x1 = x0 + layout.w0 + layout.gap;
+
+            ctx.font = '400 10px ' + MONO_FONT;
+            ctx.fillStyle = muted;
+            ctx.fillText(pad2(shot.index + 1) + ' / POEM', Math.max(-safeW * 0.46, x0 - sHero * 0.06), y1 - sHero * 0.90);
+
+            var x2 = 0, x3 = 0, x4 = 0;
+            if (layout.hasRow2) {
+              x2 = Math.max(
+                -safeW * 0.46,
+                Math.min(safeW * 0.46 - layout.row2W, Math.max(-safeW * 0.44, -sHero * 0.45))
+              );
+              x3 = x2 + layout.w2 + layout.gap;
+              x4 = x3 + layout.w3 + layout.gap;
+            }
+
+            var fgSpecs = [
+              { x: x0, y: y1, size: sHero, weight: 600, w: layout.w0 },
+              { x: x1, y: y1 - sHero * 0.03, size: sSub, weight: 400, w: layout.w1 }
+            ];
+            if (fgCount >= 3) {
+              fgSpecs.push({ x: x2, y: y2, size: sHero, weight: 600, w: layout.w2 });
+            }
+            if (fgCount >= 4) {
+              fgSpecs.push({ x: x3, y: y2 - sHero * 0.22, size: Math.round(sSub * 0.92), weight: 400, w: layout.w3 });
+            }
+            if (fgCount >= 5) {
+              fgSpecs.push({ x: x4, y: y2 - sHero * 0.26, size: sSub, weight: 500, w: layout.w4 });
+            }
+
+            for (var ti = 0; ti < fgSpecs.length; ti++) {
+              var tok = tokens[ti];
+              var spec = fgSpecs[ti];
+              if (isCurrent && ti === activeTokIdx) {
+                setWordAnchor(shot.x + spec.x + spec.w * 0.5, shot.y + spec.y + 18);
+              }
+              var rev = tokenReveal(tok);
+              if (rev <= 0.01) continue;
+              ctx.save();
+              ctx.globalAlpha *= rev;
+              var driftY = (1 - rev) * 10;
+              ctx.font = spec.weight + ' ' + spec.size + 'px ' + SERIF_FONT;
+              ctx.fillStyle = ink;
+              ctx.fillText(tok.text, spec.x, spec.y + driftY);
+              ctx.restore();
+            }
+
+            if (tokens.length > fgCount) {
+              var restTokens = tokens.slice(fgCount);
+              var startRestX = Math.max(-safeW * 0.46, Math.min(x0, -sHero * 0.95));
+              var maxRestW = safeW * 0.46 - startRestX;
+              ctx.font = '400 ' + sTail + 'px ' + SERIF_FONT;
+              var spaceW = asymJoiner ? ctx.measureText(' ').width : 0;
+              var curRestX = startRestX;
+              var curRestY = yOffset + layout.relY3;
+
+              for (var ri = 0; ri < restTokens.length; ri++) {
+                var rTok = restTokens[ri];
+                var rRev = tokenReveal(rTok);
+                var rw = ctx.measureText(rTok.text).width;
+                if (curRestX + rw > safeW * 0.46 && curRestX > startRestX) {
+                  curRestX = startRestX;
+                  curRestY += sTail * 1.32;
+                }
+                if (isCurrent && (fgCount + ri) === activeTokIdx) {
+                  setWordAnchor(shot.x + curRestX + rw * 0.5, shot.y + curRestY + 14);
+                }
+                if (rRev > 0.01) {
+                  ctx.save();
+                  ctx.globalAlpha *= rRev;
+                  ctx.font = '400 ' + sTail + 'px ' + SERIF_FONT;
+                  ctx.fillStyle = ink;
+                  ctx.fillText(rTok.text, curRestX, curRestY + (1 - rRev) * 6);
+                  ctx.restore();
+                }
+                curRestX += rw + spaceW;
+              }
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           2. Micro Vertical Typesetting + 90% Negative Space
+           --------------------------------------------------------------------- */
+        else if (comp === 'micro_vertical') {
+          var latin = isLatinText(line.text);
+          var chars = Array.from(line.text);
+
+          if (latin && chars.length > 10) {
+            // Vertical editorial word stack for multi-word Latin lines
+            var vWords = tokens;
+            var wSize = Math.max(14, Math.round(baseUnit * 0.036));
+            var wStep = wSize * 1.52;
+            var wTotalH = (vWords.length - 1) * wStep;
+            if (wTotalH + 108 > safeH) {
+              var wScale = Math.max(0.55, (safeH - 108) / Math.max(1, wTotalH));
+              wSize = Math.max(12, Math.round(wSize * wScale));
+              wStep = wSize * 1.35;
+              wTotalH = (vWords.length - 1) * wStep;
+            }
+            ctx.strokeStyle = muted + '55';
+            ctx.lineWidth = 0.75;
+            ctx.beginPath();
+            ctx.moveTo(0, -wTotalH * 0.5 - 42);
+            ctx.lineTo(0, -wTotalH * 0.5 - 16);
+            ctx.moveTo(0, wTotalH * 0.5 + 16);
+            ctx.lineTo(0, wTotalH * 0.5 + 42);
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            var anchorWordY = -wTotalH * 0.5;
+            for (var wi = 0; wi < vWords.length; wi++) {
+              var wTok = vWords[wi];
+              var wRev = tokenReveal(wTok);
+              if (wRev <= 0.01) continue;
+              var curWordY = -wTotalH * 0.5 + wi * wStep + (1 - wRev) * 6;
+              anchorWordY = curWordY;
+              ctx.save();
+              ctx.globalAlpha *= wRev;
+              fitFontSize(ctx, wTok.emphasis ? 600 : 400, wSize, SERIF_FONT, wTok.text, safeW * 0.76, 11);
+              ctx.fillStyle = wi === 0 ? accent : ink;
+              ctx.fillText(wTok.text, 0, curWordY);
+              ctx.restore();
+            }
+            if (isCurrent) {
+              setWordAnchor(shot.x + 48, shot.y + anchorWordY);
+            }
+          } else {
+            var charSize = Math.max(15, Math.round(baseUnit * 0.036));
+            var stepY = charSize * 1.48;
+            var useTwoCols = chars.length > 13 && (chars.length - 1) * stepY + 110 > safeH;
+
+            if (useTwoCols) {
+              var halfLen = Math.ceil(chars.length / 2);
+              var colH = (halfLen - 1) * stepY;
+              if (colH + 104 > safeH) {
+                var cScale = Math.max(0.65, (safeH - 104) / Math.max(1, colH));
+                charSize = Math.max(13, Math.round(charSize * cScale));
+                stepY = charSize * 1.34;
+                colH = (halfLen - 1) * stepY;
+              }
+              var colOffset = Math.max(24, charSize * 1.35);
+
+              ctx.strokeStyle = muted + '55';
+              ctx.lineWidth = 0.75;
+              ctx.beginPath();
+              ctx.moveTo(colOffset, -colH * 0.5 - 40);
+              ctx.lineTo(colOffset, -colH * 0.5 - 16);
+              ctx.moveTo(-colOffset, colH * 0.5 + 16);
+              ctx.lineTo(-colOffset, colH * 0.5 + 40);
+              ctx.stroke();
+
+              ctx.font = '400 ' + charSize + 'px ' + SERIF_FONT;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+
+              var anchorColCharX = colOffset;
+              var anchorColCharY = -colH * 0.5;
+              for (var ci2 = 0; ci2 < chars.length; ci2++) {
+                var cStart2 = line.startMs + ci2 * ((lineDuration * 0.65) / Math.max(1, chars.length));
+                var cRev2 = isCurrent ? easeOutCubic((timeMs - cStart2) / 380) : 1;
+                if (cRev2 <= 0.01) continue;
+                var inLeftCol = ci2 >= halfLen;
+                var rIdx = inLeftCol ? ci2 - halfLen : ci2;
+                var colCharX = inLeftCol ? -colOffset : colOffset;
+                var colCharY = -colH * 0.5 + rIdx * stepY + (1 - cRev2) * 6;
+                anchorColCharX = colCharX;
+                anchorColCharY = colCharY;
+                ctx.save();
+                ctx.globalAlpha *= cRev2;
+                ctx.fillStyle = ci2 === 0 ? accent : ink;
+                ctx.fillText(chars[ci2], colCharX, colCharY);
+                ctx.restore();
+              }
+              if (isCurrent) {
+                setWordAnchor(shot.x + anchorColCharX + charSize * 0.95, shot.y + anchorColCharY);
+              }
+            } else {
+              var totalH = (chars.length - 1) * stepY;
+              if (totalH + 110 > safeH && chars.length > 1) {
+                var sScale = Math.max(0.65, (safeH - 110) / Math.max(1, totalH));
+                charSize = Math.max(13, Math.round(charSize * sScale));
+                stepY = charSize * 1.32;
+                totalH = (chars.length - 1) * stepY;
+              }
+
+              ctx.strokeStyle = muted + '55';
+              ctx.lineWidth = 0.75;
+              ctx.beginPath();
+              ctx.moveTo(0, -totalH * 0.5 - 46);
+              ctx.lineTo(0, -totalH * 0.5 - 18);
+              ctx.moveTo(0, totalH * 0.5 + 18);
+              ctx.lineTo(0, totalH * 0.5 + 46);
+              ctx.stroke();
+
+              ctx.font = '400 ' + charSize + 'px ' + SERIF_FONT;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+
+              var anchorSingleCharY = -totalH * 0.5;
+              for (var ci = 0; ci < chars.length; ci++) {
+                var charStart = line.startMs + ci * ((lineDuration * 0.65) / Math.max(1, chars.length));
+                var rev = isCurrent ? easeOutCubic((timeMs - charStart) / 380) : 1;
+                if (rev <= 0.01) continue;
+                var singleCharY = -totalH * 0.5 + ci * stepY + (1 - rev) * 6;
+                anchorSingleCharY = singleCharY;
+                ctx.save();
+                ctx.globalAlpha *= rev;
+                ctx.fillStyle = ci === 0 ? accent : ink;
+                ctx.fillText(chars[ci], 0, singleCharY);
+                ctx.restore();
+              }
+              if (isCurrent) {
+                setWordAnchor(shot.x + charSize * 0.95, shot.y + anchorSingleCharY);
+              }
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           3. 90° Cross-Beam Intersection (Vertical + Horizontal)
+           --------------------------------------------------------------------- */
+        else if (comp === 'cross_axis_90') {
+          var bigSize = Math.round(baseUnit * 0.105);
+          var smallSize = Math.round(baseUnit * 0.044);
+          var axisHalf = Math.min(180, Math.max(120, Math.round(baseUnit * 0.23)));
+
+          ctx.strokeStyle = accent + '45';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(-axisHalf, 0);
+          ctx.lineTo(axisHalf, 0);
+          ctx.moveTo(0, -axisHalf);
+          ctx.lineTo(0, axisHalf);
+          ctx.stroke();
+
+          var pillarCount = tokens.length <= 5 ? Math.min(4, tokens.length) : Math.min(5, Math.ceil(tokens.length * 0.55));
+          var pWeights = [];
+          var pSizes = [];
+          var pWidths = [];
+          for (var pi0 = 0; pi0 < pillarCount; pi0++) {
+            var pt0 = tokens[pi0];
+            var pw0 = pt0.emphasis ? 600 : 400;
+            var pf0 = fitFontSize(ctx, pw0, pt0.emphasis ? bigSize : smallSize, SERIF_FONT, pt0.text, safeW * 0.42, 14);
+            pWeights.push(pw0);
+            pSizes.push(pf0.size);
+            pWidths.push(pf0.width);
+          }
+
+          var pRelY = [0];
+          for (var pi1 = 1; pi1 < pillarCount; pi1++) {
+            var pStep = Math.max(pSizes[pi1] * 1.12, pSizes[pi1 - 1] * 0.65 + pSizes[pi1] * 0.45);
+            pRelY.push(pRelY[pi1 - 1] + pStep);
+          }
+          var totalPillarH = pillarCount > 0
+            ? (pRelY[pillarCount - 1] + pSizes[0] * 0.85 + pSizes[pillarCount - 1] * 0.25)
+            : 0;
+
+          if (totalPillarH > safeH * 0.72 && pillarCount > 0) {
+            var pScale = (safeH * 0.72) / Math.max(1, totalPillarH);
+            bigSize = Math.max(14, Math.round(bigSize * pScale));
+            smallSize = Math.max(11, Math.round(smallSize * pScale));
+            for (var pi2 = 0; pi2 < pillarCount; pi2++) {
+              var pt2 = tokens[pi2];
+              var pf2 = fitFontSize(ctx, pWeights[pi2], pt2.emphasis ? bigSize : smallSize, SERIF_FONT, pt2.text, safeW * 0.42, 11);
+              pSizes[pi2] = pf2.size;
+              pWidths[pi2] = pf2.width;
+            }
+            pRelY = [0];
+            for (var pi3 = 1; pi3 < pillarCount; pi3++) {
+              var pStep2 = Math.max(pSizes[pi3] * 1.12, pSizes[pi3 - 1] * 0.65 + pSizes[pi3] * 0.45);
+              pRelY.push(pRelY[pi3 - 1] + pStep2);
+            }
+          }
+
+          var pillarTop = pillarCount > 0
+            ? -0.5 * (pRelY[pillarCount - 1] - pSizes[0] * 0.82 + pSizes[pillarCount - 1] * 0.20)
+            : 0;
+
+          ctx.textBaseline = 'alphabetic';
+          for (var pi = 0; pi < pillarCount; pi++) {
+            var pTok = tokens[pi];
+            var pRev = tokenReveal(pTok);
+            var pY = pillarTop + pRelY[pi] + (1 - pRev) * 8;
+            if (isCurrent && pi === activeTokIdx) {
+              setWordAnchor(shot.x - 14 - pWidths[pi] * 0.4, shot.y + pY + 14);
+            }
+            if (pRev <= 0.01) continue;
+            ctx.save();
+            ctx.globalAlpha *= pRev;
+            ctx.font = pWeights[pi] + ' ' + pSizes[pi] + 'px ' + SERIF_FONT;
+            ctx.fillStyle = pTok.emphasis ? ink : muted;
+            ctx.textAlign = 'right';
+            ctx.fillText(pTok.text, -14, pY);
+            ctx.restore();
+          }
+
+          if (tokens.length > pillarCount) {
+            var beamTokens = tokens.slice(pillarCount);
+            var beamJoin = isLatinText(line.text) ? ' ' : '';
+            var beamFull = beamTokens.map(function (t) { return t.text; }).join(beamJoin);
+            var maxBeamW = safeW * 0.44 - 16;
+            var beamFit = fitFontSize(ctx, 500, Math.round(smallSize * 1.15), SERIF_FONT, beamFull, maxBeamW, 14);
+            var beamSpace = beamJoin ? ctx.measureText(' ').width : 0;
+            var bx = 16;
+            var by = 10;
+
+            ctx.textAlign = 'left';
+            for (var bi2 = 0; bi2 < beamTokens.length; bi2++) {
+              var bTok = beamTokens[bi2];
+              var bRev = tokenReveal(bTok);
+              ctx.font = '500 ' + beamFit.size + 'px ' + SERIF_FONT;
+              var bw = ctx.measureText(bTok.text).width;
+              if (bx + bw > safeW * 0.46 && bx > 16) {
+                bx = 16;
+                by += beamFit.size * 1.32;
+              }
+              if (isCurrent && (pillarCount + bi2) === activeTokIdx) {
+                setWordAnchor(shot.x + bx + bw * 0.5, shot.y + by + 14);
+              }
+              if (bRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= bRev;
+                ctx.fillStyle = ink;
+                ctx.fillText(bTok.text, bx + (1 - bRev) * 14, by);
+                ctx.restore();
+              }
+              bx += bw + beamSpace;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           4. Stepped Diagonal Water-Drop Cascade
+           --------------------------------------------------------------------- */
+        else if (comp === 'diagonal_cascade') {
+          var n = tokens.length;
+          var stepSize = Math.round(baseUnit * 0.072);
+          if (n > 6) {
+            stepSize = Math.max(18, Math.round(stepSize * Math.sqrt(6 / n)));
+          }
+
+          var dWeights = [];
+          var dBaseSizes = [];
+          var dBaseWidths = [];
+          for (var di0 = 0; di0 < n; di0++) {
+            var dt0 = tokens[di0];
+            var dw0 = dt0.emphasis ? 600 : 400;
+            var targetDSize0 = dt0.emphasis ? Math.round(stepSize * 1.25) : Math.round(stepSize * 0.85);
+            var fitD0 = fitFontSize(ctx, dw0, targetDSize0, SERIF_FONT, dt0.text, safeW * 0.72, 14);
+            dWeights.push(dw0);
+            dBaseSizes.push(fitD0.size);
+            dBaseWidths.push(fitD0.width);
+          }
+
+          var dStepX = Math.max(36, Math.round(stepSize * 0.75));
+          var px0 = [0];
+          var py0 = [0];
+          var dyArr = [0];
+          for (var di1 = 1; di1 < n; di1++) {
+            var dy1 = Math.max(38, dBaseSizes[di1] * 1.05, dBaseSizes[di1 - 1] * 0.30 + dBaseSizes[di1] * 0.88);
+            dyArr.push(dy1);
+            px0.push(px0[di1 - 1] + dStepX);
+            py0.push(py0[di1 - 1] + dy1);
+          }
+
+          var rawMaxX = 0;
+          var rawMinY = n > 0 ? -dBaseSizes[0] * 0.85 : 0;
+          var rawMaxY = 0;
+          for (var di2 = 0; di2 < n; di2++) {
+            rawMaxX = Math.max(rawMaxX, px0[di2] + dBaseWidths[di2]);
+            rawMaxY = Math.max(rawMaxY, py0[di2] + dBaseSizes[di2] * 0.25);
+          }
+          var totalCascadeW = rawMaxX;
+          var totalCascadeH = rawMaxY - rawMinY;
+          var cScale = Math.min(1, (safeW * 0.86) / Math.max(1, totalCascadeW), (safeH * 0.78) / Math.max(1, totalCascadeH));
+
+          var dFinalSizes = [];
+          var dFinalWidths = [];
+          var sxRel = [0];
+          var syRel = [0];
+          for (var di3 = 0; di3 < n; di3++) {
+            var sTarget = Math.max(12, Math.round(dBaseSizes[di3] * cScale));
+            var fitDFinal = fitFontSize(ctx, dWeights[di3], sTarget, SERIF_FONT, tokens[di3].text, safeW * 0.86, 12);
+            dFinalSizes.push(fitDFinal.size);
+            dFinalWidths.push(fitDFinal.width);
+            if (di3 > 0) {
+              var stepYFinal = Math.max(
+                fitDFinal.size * 1.05,
+                dFinalSizes[di3 - 1] * 0.30 + fitDFinal.size * 0.88,
+                dyArr[di3] * cScale
+              );
+              sxRel.push(sxRel[di3 - 1] + dStepX * cScale);
+              syRel.push(syRel[di3 - 1] + stepYFinal);
+            }
+          }
+
+          var fMinX = 0, fMaxX = 0;
+          var fMinY = n > 0 ? -dFinalSizes[0] * 0.85 : 0;
+          var fMaxY = 0;
+          for (var di4 = 0; di4 < n; di4++) {
+            fMaxX = Math.max(fMaxX, sxRel[di4] + dFinalWidths[di4]);
+            fMaxY = Math.max(fMaxY, syRel[di4] + dFinalSizes[di4] * 0.25);
+          }
+          var cascadeOffsetX = -0.5 * (fMinX + fMaxX);
+          var cascadeOffsetY = -0.5 * (fMinY + fMaxY);
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+
+          for (var di = 0; di < n; di++) {
+            var dTok = tokens[di];
+            var dRev = tokenReveal(dTok);
+            var sx = cascadeOffsetX + sxRel[di];
+            var sy = cascadeOffsetY + syRel[di];
+            if (isCurrent && di === activeTokIdx) {
+              setWordAnchor(shot.x + sx + dFinalWidths[di] * 0.5, shot.y + sy + 18);
+            }
+            if (dRev <= 0.01) continue;
+
+            ctx.save();
+            ctx.globalAlpha *= dRev;
+            ctx.font = dWeights[di] + ' ' + dFinalSizes[di] + 'px ' + SERIF_FONT;
+            ctx.fillStyle = dTok.emphasis ? accent : ink;
+            ctx.fillText(dTok.text, sx, sy + (1 - dRev) * 12);
+            ctx.restore();
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           5. Wide Tracking Breath + Gentle Dolly Out
+           --------------------------------------------------------------------- */
+        else if (comp === 'tracking_dolly') {
+          var tChars = Array.from(line.text);
+          var fontSize = Math.round(baseUnit * 0.056);
+          var breathTracking = (1 - easeOutCubic(lineProgress)) * 18 + 6;
+          var latinTracking = isLatinText(line.text);
+
+          if (latinTracking) {
+            var fLat = fitFontSize(ctx, 500, fontSize, SERIF_FONT, line.text, safeW * 0.88, 16);
+            var latSpace = breathTracking * 0.28;
+            ctx.font = '500 ' + fLat.size + 'px ' + SERIF_FONT;
+            var widths = tChars.map(function (ch) { return ctx.measureText(ch).width; });
+            var sumW = widths.reduce(function (a, b) { return a + b; }, 0) + Math.max(0, tChars.length - 1) * latSpace;
+            if (sumW > safeW * 0.92 && tChars.length > 1) {
+              latSpace = Math.max(0, (safeW * 0.92 - widths.reduce(function (a, b) { return a + b; }, 0)) / (tChars.length - 1));
+              sumW = widths.reduce(function (a, b) { return a + b; }, 0) + (tChars.length - 1) * latSpace;
+            }
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            var curX = -sumW * 0.5;
+            var anchorLatX = curX + (widths[0] || 0) * 0.5;
+            for (var li = 0; li < tChars.length; li++) {
+              var lcStart = line.startMs + li * ((lineDuration * 0.55) / Math.max(1, tChars.length));
+              var lcRev = isCurrent ? easeOutCubic((timeMs - lcStart) / 360) : 1;
+              if (lcRev > 0.01) {
+                anchorLatX = curX + widths[li] * 0.5;
+                ctx.save();
+                ctx.globalAlpha *= lcRev;
+                ctx.fillStyle = ink;
+                ctx.fillText(tChars[li], anchorLatX, 0);
+                ctx.restore();
+              }
+              curX += widths[li] + latSpace;
+            }
+            if (isCurrent) {
+              setWordAnchor(shot.x + anchorLatX, shot.y + 22);
+            }
+          } else {
+            var perCharStep = Math.max(fontSize * 1.02, fontSize * 0.85 + breathTracking);
+            var totalW = (tChars.length - 1) * perCharStep;
+
+            // Shrink tracking / fontSize first, then wrap to 2 balanced lines if still too wide
+            if (totalW + fontSize > safeW * 0.9 && tChars.length > 1) {
+              var maxSingleStep = (safeW * 0.9 - fontSize) / (tChars.length - 1);
+              if (maxSingleStep >= fontSize * 1.02) {
+                perCharStep = maxSingleStep;
+                totalW = (tChars.length - 1) * perCharStep;
+              } else {
+                var targetScale = Math.max(0.56, (safeW * 0.88) / Math.max(1, totalW + fontSize));
+                fontSize = Math.max(16, Math.round(fontSize * targetScale));
+                breathTracking = breathTracking * targetScale;
+                perCharStep = Math.max(fontSize * 1.02, fontSize * 0.85 + breathTracking);
+                totalW = (tChars.length - 1) * perCharStep;
+              }
+            }
+
+            if (totalW + fontSize > safeW * 0.92 && tChars.length > 8) {
+              var midIdx = Math.ceil(tChars.length / 2);
+              if (midIdx > 1 && fontSize + (midIdx - 1) * fontSize * 1.02 > safeW * 0.88) {
+                fontSize = Math.max(12, Math.floor((safeW * 0.88) / (1 + (midIdx - 1) * 1.02)));
+                perCharStep = Math.max(fontSize * 1.02, perCharStep);
+              }
+              ctx.font = '500 ' + fontSize + 'px ' + SERIF_FONT;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'alphabetic';
+
+              var rowLines = [tChars.slice(0, midIdx), tChars.slice(midIdx)];
+              var lineGap = fontSize * 1.55;
+              var globalCharIdx = 0;
+              var anchorRowX = 0;
+              var anchorRowY = -lineGap * 0.45;
+              for (var rli = 0; rli < rowLines.length; rli++) {
+                var rowChars = rowLines[rli];
+                var rStep = Math.max(fontSize * 1.02, Math.min(perCharStep, (safeW * 0.88 - fontSize) / Math.max(1, rowChars.length - 1)));
+                var rW = (rowChars.length - 1) * rStep;
+                var ry = (rli === 0 ? -lineGap * 0.45 : lineGap * 0.55);
+                for (var rci = 0; rci < rowChars.length; rci++) {
+                  var rcStart = line.startMs + globalCharIdx * ((lineDuration * 0.55) / Math.max(1, tChars.length));
+                  var rcRev = isCurrent ? easeOutCubic((timeMs - rcStart) / 360) : 1;
+                  var rowCharX = -rW * 0.5 + rci * rStep;
+                  if (globalCharIdx === 0 || rcRev > 0.01) {
+                    anchorRowX = rowCharX;
+                    anchorRowY = ry;
+                  }
+                  globalCharIdx++;
+                  if (rcRev <= 0.01) continue;
+                  ctx.save();
+                  ctx.globalAlpha *= rcRev;
+                  ctx.fillStyle = ink;
+                  ctx.fillText(rowChars[rci], rowCharX, ry);
+                  ctx.restore();
+                }
+              }
+              if (isCurrent) {
+                setWordAnchor(shot.x + anchorRowX, shot.y + anchorRowY + 22);
+              }
+            } else {
+              ctx.font = '500 ' + fontSize + 'px ' + SERIF_FONT;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'alphabetic';
+
+              var anchorSingleDollyX = -totalW * 0.5;
+              for (var ti2 = 0; ti2 < tChars.length; ti2++) {
+                var charStart2 = line.startMs + ti2 * ((lineDuration * 0.55) / Math.max(1, tChars.length));
+                var rev2 = isCurrent ? easeOutCubic((timeMs - charStart2) / 360) : 1;
+                if (rev2 <= 0.01) continue;
+                var singleDollyX = -totalW * 0.5 + ti2 * perCharStep;
+                anchorSingleDollyX = singleDollyX;
+                ctx.save();
+                ctx.globalAlpha *= rev2;
+                ctx.fillStyle = ink;
+                ctx.fillText(tChars[ti2], singleDollyX, 0);
+                ctx.restore();
+              }
+              if (isCurrent) {
+                setWordAnchor(shot.x + anchorSingleDollyX, shot.y + 22);
+              }
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           7. Marginalia Note (Left Margin Hairline + Index + Asymmetric Rows)
+           --------------------------------------------------------------------- */
+        else if (comp === 'marginalia_note') {
+          var mLatin = isLatinText(line.text);
+          var mHeroFont = mLatin ? DISPLAY_FONT : SERIF_FONT;
+          var mMarginX = -safeW * 0.36;
+          var mContentLeft = mMarginX + 22;
+          var mContentRight = safeW * 0.44;
+          var mZoneW = Math.max(80, mContentRight - mContentLeft);
+          var mHeroSize = Math.round(baseUnit * 0.086);
+          var mBodySize = Math.round(baseUnit * 0.044);
+          var mJoiner = mLatin ? ' ' : '';
+
+          function buildMarginaliaLayout(hSz, bSz, indentRatio) {
+            var hTok = tokens[0];
+            var hFit = fitFontSize(ctx, 600, hSz, mHeroFont, hTok.text, mZoneW - 8, 16);
+            var hS = hFit.size;
+            var indent = Math.min(36, mZoneW * indentRatio);
+            var flowLeft = mContentLeft + indent;
+            var flowMaxW = Math.max(60, mContentRight - flowLeft);
+            var restToks = tokens.slice(1);
+            var rows = [];
+
+            if (restToks.length) {
+              var curBSize = bSz;
+              for (var ri0 = 0; ri0 < restToks.length; ri0++) {
+                var rtFit = fitFontSize(ctx, restToks[ri0].emphasis ? 600 : 400, curBSize, SERIF_FONT, restToks[ri0].text, flowMaxW, 11);
+                curBSize = Math.min(curBSize, rtFit.size);
+              }
+              ctx.font = '400 ' + curBSize + 'px ' + SERIF_FONT;
+              var spW = mJoiner ? ctx.measureText(' ').width : 0;
+              var curRow = [];
+              var curW = 0;
+              for (var ri1 = 0; ri1 < restToks.length; ri1++) {
+                var rTok1 = restToks[ri1];
+                var rW1 = (rTok1.emphasis ? 600 : 400);
+                ctx.font = rW1 + ' ' + curBSize + 'px ' + SERIF_FONT;
+                var tw1 = ctx.measureText(rTok1.text).width;
+                var addW = curRow.length ? spW + tw1 : tw1;
+                if (curRow.length && curW + addW > flowMaxW) {
+                  rows.push(curRow);
+                  curRow = [{ tok: rTok1, idx: ri1 + 1, w: tw1, weight: rW1 }];
+                  curW = tw1;
+                } else {
+                  curRow.push({ tok: rTok1, idx: ri1 + 1, w: tw1, weight: rW1 });
+                  curW += addW;
+                }
+              }
+              if (curRow.length) rows.push(curRow);
+              bSz = curBSize;
+            }
+
+            var rowGap1 = Math.max(bSz * 1.35, hS * 0.42 + bSz * 0.95);
+            var rowStep = bSz * 1.46;
+            var minY = -hS * 0.88;
+            var maxY = rows.length ? (rowGap1 + (rows.length - 1) * rowStep + bSz * 0.30) : (hS * 0.28);
+            return {
+              heroSize: hS,
+              heroW: hFit.width,
+              bodySize: bSz,
+              flowLeft: flowLeft,
+              spW: mJoiner ? (function () { ctx.font = '400 ' + bSz + 'px ' + SERIF_FONT; return ctx.measureText(' ').width; })() : 0,
+              rows: rows,
+              rowGap1: rowGap1,
+              rowStep: rowStep,
+              minY: minY,
+              maxY: maxY,
+              totalH: maxY - minY
+            };
+          }
+
+          var mLayout = buildMarginaliaLayout(mHeroSize, mBodySize, 0.14);
+          if (mLayout.rows.length > 3 || mLayout.totalH > safeH * 0.74) {
+            var mScale = Math.min(
+              mLayout.rows.length > 3 ? Math.sqrt(3 / mLayout.rows.length) : 1,
+              (safeH * 0.74) / Math.max(1, mLayout.totalH)
+            );
+            mLayout = buildMarginaliaLayout(
+              Math.max(16, Math.round(mHeroSize * mScale)),
+              Math.max(12, Math.round(mBodySize * mScale)),
+              0.08
+            );
+          }
+
+          var mOffY = -0.5 * (mLayout.minY + mLayout.maxY);
+          var mHeroY = mOffY;
+
+          ctx.strokeStyle = muted + '60';
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(mMarginX, mOffY + mLayout.minY - 22);
+          ctx.lineTo(mMarginX, mOffY + mLayout.maxY + 14);
+          ctx.stroke();
+
+          ctx.font = '400 10px ' + MONO_FONT;
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText('FIG.' + pad2(shot.index + 1) + ' // MARGINALIA', mContentLeft, mOffY + mLayout.minY - 14);
+
+          if (tokens.length) {
+            var mhRev = tokenReveal(tokens[0]);
+            if (isCurrent && activeTokIdx === 0) {
+              setWordAnchor(shot.x + mContentLeft + mLayout.heroW * 0.5, shot.y + mHeroY + 16);
+            }
+            if (mhRev > 0.01) {
+              ctx.save();
+              ctx.globalAlpha *= mhRev;
+              ctx.font = '600 ' + mLayout.heroSize + 'px ' + mHeroFont;
+              ctx.fillStyle = tokens[0].emphasis ? accent : ink;
+              ctx.fillText(tokens[0].text, mContentLeft, mHeroY + (1 - mhRev) * 8);
+              ctx.restore();
+            }
+          }
+
+          for (var mri = 0; mri < mLayout.rows.length; mri++) {
+            var mRow = mLayout.rows[mri];
+            var mRowY = mHeroY + mLayout.rowGap1 + mri * mLayout.rowStep;
+            var mCurX = mLayout.flowLeft;
+            for (var mci = 0; mci < mRow.length; mci++) {
+              var mItem = mRow[mci];
+              var mrRev = tokenReveal(mItem.tok);
+              if (isCurrent && mItem.idx === activeTokIdx) {
+                setWordAnchor(shot.x + mCurX + mItem.w * 0.5, shot.y + mRowY + 14);
+              }
+              if (mrRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= mrRev;
+                ctx.font = mItem.weight + ' ' + mLayout.bodySize + 'px ' + SERIF_FONT;
+                ctx.fillStyle = mItem.tok.emphasis ? accent : ink;
+                ctx.fillText(mItem.tok.text, mCurX, mRowY + (1 - mrRev) * 6);
+                ctx.restore();
+              }
+              mCurX += mItem.w + mLayout.spW;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           8. Parabolic Crescent Arc (Rotated Tangent Glyphs + Whisper Guide)
+           --------------------------------------------------------------------- */
+        else if (comp === 'arch_arc') {
+          var aLatin = isLatinText(line.text);
+          var aFont = aLatin ? DISPLAY_FONT : SERIF_FONT;
+          var aIsConvex = (shot.index % 2 === 0);
+          var aDir = aIsConvex ? 1 : -1;
+          var aItems = [];
+
+          if (aLatin) {
+            for (var ai0 = 0; ai0 < tokens.length; ai0++) {
+              aItems.push({
+                text: tokens[ai0].text,
+                startMs: tokens[ai0].startMs,
+                endMs: tokens[ai0].endMs,
+                emphasis: tokens[ai0].emphasis,
+                tokIdx: ai0
+              });
+            }
+          } else {
+            var aChars = Array.from(line.text);
+            for (var aci = 0; aci < aChars.length; aci++) {
+              var acStart = line.startMs + aci * ((lineDuration * 0.65) / Math.max(1, aChars.length));
+              aItems.push({
+                text: aChars[aci],
+                startMs: acStart,
+                endMs: acStart + 380,
+                emphasis: aci === 0,
+                tokIdx: aci
+              });
+            }
+          }
+
+          if (aItems.length) {
+            var aFontSize = Math.round(baseUnit * 0.052);
+            var aMaxSpanW = safeW * 0.84;
+
+            function measureArcItems(sz) {
+              var gapBase = aLatin ? sz * 0.34 : sz * 0.22;
+              var widths = [];
+              var totalItemW = 0;
+              for (var k0 = 0; k0 < aItems.length; k0++) {
+                ctx.font = (aItems[k0].emphasis ? 600 : 400) + ' ' + sz + 'px ' + aFont;
+                var w0 = aItems[k0].text === ' ' ? sz * 0.28 : ctx.measureText(aItems[k0].text).width;
+                widths.push(w0);
+                totalItemW += w0;
+              }
+              return { widths: widths, totalItemW: totalItemW, gap: gapBase, spanW: totalItemW + Math.max(0, aItems.length - 1) * gapBase };
+            }
+
+            var aMeas = measureArcItems(aFontSize);
+            if (aMeas.spanW > aMaxSpanW && aMeas.spanW > 0) {
+              aFontSize = Math.max(12, Math.floor(aFontSize * (aMaxSpanW / aMeas.spanW)));
+              aMeas = measureArcItems(aFontSize);
+              if (aMeas.spanW > aMaxSpanW && aItems.length > 1) {
+                aMeas.gap = Math.max(2, (aMaxSpanW - aMeas.totalItemW) / (aItems.length - 1));
+                aMeas.spanW = aMeas.totalItemW + (aItems.length - 1) * aMeas.gap;
+              }
+            }
+
+            var aHalfW = Math.min(aMaxSpanW * 0.5, Math.max(70, aMeas.spanW * 0.52));
+            var aSagitta = Math.min(safeH * 0.22, Math.max(22, aHalfW * 0.26));
+
+            var aRuleOffset = aIsConvex ? (aFontSize * 0.78) : (-aFontSize * 0.78);
+            var aRuleProg = isCurrent ? easeOutCubic(lineProgress) : 1;
+            if (aRuleProg > 0.01) {
+              ctx.save();
+              ctx.globalAlpha *= 0.35 * aRuleProg;
+              ctx.strokeStyle = muted;
+              ctx.lineWidth = 0.65;
+              ctx.beginPath();
+              var ruleSteps = 32;
+              var ruleLim = (aHalfW + 14) * aRuleProg;
+              for (var rs = 0; rs <= ruleSteps; rs++) {
+                var rx = -ruleLim + (2 * ruleLim * rs) / ruleSteps;
+                var rNorm = rx / Math.max(1, aHalfW);
+                var ry = aDir * aSagitta * (rNorm * rNorm - 0.5) + aRuleOffset;
+                if (rs === 0) ctx.moveTo(rx, ry);
+                else ctx.lineTo(rx, ry);
+              }
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Place items along the curve using arc-length correction so neighbors never crowd
+            var aPlaced = [];
+            var aCurX = -aMeas.spanW * 0.5;
+            for (var api = 0; api < aItems.length; api++) {
+              var aw = aMeas.widths[api];
+              var xCenter = aCurX + aw * 0.5;
+              var slopeHere = aDir * (2 * aSagitta * xCenter) / Math.max(1, aHalfW * aHalfW);
+              var dsFactor = Math.sqrt(1 + slopeHere * slopeHere);
+              aPlaced.push({ x: xCenter, slope: slopeHere, w: aw });
+              var nextAdv = (api + 1 < aItems.length) ? (aw * 0.5 + aMeas.gap + aMeas.widths[api + 1] * 0.5) : 0;
+              aCurX += nextAdv / Math.max(1, dsFactor * 0.92);
+            }
+            if (aPlaced.length > 0) {
+              var aMidShift = -0.5 * (aPlaced[0].x + aPlaced[aPlaced.length - 1].x);
+              for (var asi = 0; asi < aPlaced.length; asi++) {
+                aPlaced[asi].x += aMidShift;
+              }
+            }
+
+            var aActiveItemIdx = 0;
+            if (isCurrent) {
+              if (aLatin) {
+                aActiveItemIdx = Math.max(0, activeTokIdx);
+              } else {
+                var aLastChar = 0;
+                for (var aki = 0; aki < aItems.length; aki++) {
+                  if (timeMs >= aItems[aki].startMs) aLastChar = aki;
+                }
+                aActiveItemIdx = aLastChar;
+              }
+            }
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (var ai2 = 0; ai2 < aItems.length; ai2++) {
+              var aIt = aItems[ai2];
+              var aP = aPlaced[ai2];
+              var aX = aP.x;
+              var aNormX = aX / Math.max(1, aHalfW);
+              var aY = aDir * aSagitta * (aNormX * aNormX - 0.5);
+              var aSlope = aDir * (2 * aSagitta * aX) / Math.max(1, aHalfW * aHalfW);
+              var aTheta = Math.atan(aSlope);
+              var aRev = isCurrent
+                ? (aLatin ? tokenReveal(aIt) : easeOutCubic((timeMs - aIt.startMs + 60) / 360))
+                : 1;
+              var floatSign = aIsConvex ? -1 : 1;
+              var aFloat = (1 - aRev) * 10;
+              var drawX = aX - Math.sin(aTheta) * aFloat * floatSign;
+              var drawY = aY + Math.cos(aTheta) * aFloat * floatSign;
+
+              if (isCurrent && ai2 === aActiveItemIdx) {
+                setWordAnchor(shot.x + drawX, shot.y + drawY + 18);
+              }
+              if (aRev <= 0.01 || aIt.text === ' ') continue;
+
+              ctx.save();
+              ctx.globalAlpha *= aRev;
+              ctx.translate(drawX, drawY);
+              ctx.rotate(aTheta);
+              ctx.font = (aIt.emphasis ? 600 : 400) + ' ' + aFontSize + 'px ' + aFont;
+              ctx.fillStyle = aIt.emphasis ? accent : ink;
+              ctx.fillText(aIt.text, 0, 0);
+              ctx.restore();
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           9. Split Echo (Monumental Faint Ink Shadow + Crisp Lower-Third Phrase)
+           --------------------------------------------------------------------- */
+        else if (comp === 'split_echo') {
+          var seEchoTok = tokens[0];
+          for (var sei = 0; sei < tokens.length; sei++) {
+            if (tokens[sei].emphasis) {
+              seEchoTok = tokens[sei];
+              break;
+            }
+          }
+          var seEchoText = seEchoTok ? seEchoTok.text : line.text;
+          var seEchoFont = isLatinText(seEchoText) ? DISPLAY_FONT : SERIF_FONT;
+          var seEchoTarget = Math.min(Math.round(baseUnit * 0.34), Math.round(safeH * 0.66));
+          var seEchoFit = fitFontSize(ctx, 700, seEchoTarget, seEchoFont, seEchoText, safeW * 0.88, 28);
+          var seEchoRev = isCurrent ? easeOutCubic(lineProgress) : 1;
+
+          if (seEchoRev > 0.01 && seEchoText) {
+            ctx.save();
+            ctx.globalAlpha *= 0.09 * seEchoRev;
+            ctx.font = '700 ' + seEchoFit.size + 'px ' + seEchoFont;
+            ctx.fillStyle = (shot.index % 2 === 0) ? accent : ink;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(seEchoText, -safeW * 0.06, -safeH * 0.05 + (1 - seEchoRev) * 14);
+            ctx.restore();
+          }
+
+          var seJoiner = isLatinText(line.text) ? ' ' : '';
+          var seMaxW = safeW * 0.72;
+          var seFgSize = Math.round(baseUnit * 0.052);
+          var seRows = [];
+
+          function buildSplitEchoRows(sz) {
+            var resRows = [];
+            ctx.font = '400 ' + sz + 'px ' + SERIF_FONT;
+            var spW = seJoiner ? ctx.measureText(' ').width : 0;
+            var cur = [];
+            var curW = 0;
+            var maxLineW = 0;
+            for (var k1 = 0; k1 < tokens.length; k1++) {
+              var tk = tokens[k1];
+              var wt = tk.emphasis ? 600 : 400;
+              var fitT = fitFontSize(ctx, wt, sz, SERIF_FONT, tk.text, seMaxW, 12);
+              if (fitT.size < sz && sz > 12) {
+                sz = Math.max(12, fitT.size);
+                return buildSplitEchoRows(sz);
+              }
+              var tw = fitT.width;
+              var addW = cur.length ? spW + tw : tw;
+              if (cur.length && curW + addW > seMaxW) {
+                resRows.push({ items: cur, width: curW });
+                maxLineW = Math.max(maxLineW, curW);
+                cur = [{ tok: tk, idx: k1, w: tw, weight: wt }];
+                curW = tw;
+              } else {
+                cur.push({ tok: tk, idx: k1, w: tw, weight: wt });
+                curW += addW;
+              }
+            }
+            if (cur.length) {
+              resRows.push({ items: cur, width: curW });
+              maxLineW = Math.max(maxLineW, curW);
+            }
+            return { size: sz, spW: spW, rows: resRows, maxLineW: maxLineW };
+          }
+
+          var seBuilt = buildSplitEchoRows(seFgSize);
+          var seRowStep = seBuilt.size * 1.48;
+          var seTotalH = Math.max(seBuilt.size, (seBuilt.rows.length - 1) * seRowStep + seBuilt.size);
+          if (seTotalH > safeH * 0.44 && seBuilt.rows.length > 0) {
+            var seScale = (safeH * 0.44) / Math.max(1, seTotalH);
+            seBuilt = buildSplitEchoRows(Math.max(12, Math.floor(seBuilt.size * seScale)));
+            seRowStep = seBuilt.size * 1.42;
+            seTotalH = Math.max(seBuilt.size, (seBuilt.rows.length - 1) * seRowStep + seBuilt.size);
+          }
+
+          var seRightEdge = safeW * 0.40;
+          var seBlockTop = Math.min(safeH * 0.34 - seTotalH, safeH * 0.14);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+
+          for (var sri = 0; sri < seBuilt.rows.length; sri++) {
+            var sRow = seBuilt.rows[sri];
+            var sRowX = Math.max(-safeW * 0.42, seRightEdge - sRow.width);
+            var sRowY = seBlockTop + sri * seRowStep + seBuilt.size * 0.85;
+            var sCurX = sRowX;
+            for (var sci = 0; sci < sRow.items.length; sci++) {
+              var sIt = sRow.items[sci];
+              var sRev = tokenReveal(sIt.tok);
+              if (isCurrent && sIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + sCurX + sIt.w * 0.5, shot.y + sRowY + 16);
+              }
+              if (sRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= sRev;
+                ctx.font = sIt.weight + ' ' + seBuilt.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = sIt.tok.emphasis ? accent : ink;
+                ctx.fillText(sIt.tok.text, sCurX, sRowY + (1 - sRev) * 8);
+                ctx.restore();
+              }
+              sCurX += sIt.w + seBuilt.spW;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           10. Ladder Stagger (Center Spine Hairline + Odd/Even Alternating Rows)
+           --------------------------------------------------------------------- */
+        else if (comp === 'ladder_stagger') {
+          var lsCount = tokens.length;
+          var lsHalfW = Math.max(60, safeW * 0.44 - 18);
+          var lsEmphTarget = Math.round(baseUnit * 0.062);
+          var lsNormTarget = Math.round(baseUnit * 0.044);
+          var lsWeights = [];
+          var lsSizes = [];
+          var lsWidths = [];
+
+          for (var lsi0 = 0; lsi0 < lsCount; lsi0++) {
+            var lsTok0 = tokens[lsi0];
+            var lsW0 = lsTok0.emphasis ? 600 : 400;
+            var lsF0 = fitFontSize(ctx, lsW0, lsTok0.emphasis ? lsEmphTarget : lsNormTarget, SERIF_FONT, lsTok0.text, lsHalfW, 12);
+            lsWeights.push(lsW0);
+            lsSizes.push(lsF0.size);
+            lsWidths.push(lsF0.width);
+          }
+
+          var lsRelY = [0];
+          for (var lsi1 = 1; lsi1 < lsCount; lsi1++) {
+            var lsStep = Math.max(lsSizes[lsi1] * 1.18, lsSizes[lsi1 - 1] * 0.35 + lsSizes[lsi1] * 0.92);
+            lsRelY.push(lsRelY[lsi1 - 1] + lsStep);
+          }
+
+          var lsRawH = lsCount > 0 ? (lsRelY[lsCount - 1] + lsSizes[0] * 0.85 + lsSizes[lsCount - 1] * 0.25) : 0;
+          if (lsRawH > safeH * 0.78 && lsCount > 0) {
+            var lsScale = (safeH * 0.78) / Math.max(1, lsRawH);
+            lsSizes = [];
+            lsWidths = [];
+            for (var lsi2 = 0; lsi2 < lsCount; lsi2++) {
+              var lsTok2 = tokens[lsi2];
+              var lsTarget2 = Math.max(11, Math.round((lsTok2.emphasis ? lsEmphTarget : lsNormTarget) * lsScale));
+              var lsF2 = fitFontSize(ctx, lsWeights[lsi2], lsTarget2, SERIF_FONT, lsTok2.text, lsHalfW, 11);
+              lsSizes.push(lsF2.size);
+              lsWidths.push(lsF2.width);
+            }
+            lsRelY = [0];
+            for (var lsi3 = 1; lsi3 < lsCount; lsi3++) {
+              var lsStep2 = Math.max(lsSizes[lsi3] * 1.16, lsSizes[lsi3 - 1] * 0.35 + lsSizes[lsi3] * 0.90);
+              lsRelY.push(lsRelY[lsi3 - 1] + lsStep2);
+            }
+          }
+
+          var lsTopY = lsCount > 0
+            ? -0.5 * (lsRelY[lsCount - 1] - lsSizes[0] * 0.82 + lsSizes[lsCount - 1] * 0.22)
+            : 0;
+          var lsSpineTop = lsCount > 0 ? lsTopY - lsSizes[0] * 0.92 - 16 : -60;
+          var lsSpineBot = lsCount > 0 ? lsTopY + lsRelY[lsCount - 1] + lsSizes[lsCount - 1] * 0.32 + 16 : 60;
+
+          ctx.strokeStyle = muted + '40';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(0, lsSpineTop);
+          ctx.lineTo(0, lsSpineBot);
+          ctx.stroke();
+
+          ctx.textBaseline = 'alphabetic';
+          for (var lsi = 0; lsi < lsCount; lsi++) {
+            var lsTok = tokens[lsi];
+            var lsRev = tokenReveal(lsTok);
+            var lsIsLeft = (lsi % 2 === 0);
+            var lsX = lsIsLeft ? -18 : 18;
+            var lsY = lsTopY + lsRelY[lsi];
+            var lsAnchorX = lsIsLeft ? (lsX - lsWidths[lsi] * 0.5) : (lsX + lsWidths[lsi] * 0.5);
+
+            if (isCurrent && lsi === activeTokIdx) {
+              setWordAnchor(shot.x + lsAnchorX, shot.y + lsY + 14);
+            }
+            if (lsRev <= 0.01) continue;
+
+            ctx.save();
+            ctx.globalAlpha *= lsRev;
+            ctx.font = lsWeights[lsi] + ' ' + lsSizes[lsi] + 'px ' + SERIF_FONT;
+            ctx.textAlign = lsIsLeft ? 'right' : 'left';
+            ctx.fillStyle = lsTok.emphasis ? accent : ink;
+            ctx.fillText(lsTok.text, lsX + (1 - lsRev) * (lsIsLeft ? -8 : 8), lsY);
+            ctx.restore();
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           11. Book Spread (Center Fold Gutter + Left/Right Facing Pages)
+           --------------------------------------------------------------------- */
+        else if (comp === 'book_spread') {
+          var bsMid = Math.ceil(tokens.length / 2);
+          var bsLeftToks = tokens.slice(0, bsMid);
+          var bsRightToks = tokens.slice(bsMid);
+          var bsJoiner = isLatinText(line.text) ? ' ' : '';
+          var bsPageW = Math.max(60, safeW * 0.42);
+          var bsLeftSize = Math.round(baseUnit * 0.056);
+          var bsRightSize = Math.round(baseUnit * 0.044);
+
+          function wrapSpreadPage(pageToks, startIdx, weight, targetSize) {
+            var sz = targetSize;
+            for (var pti = 0; pti < pageToks.length; pti++) {
+              var pf = fitFontSize(ctx, weight, sz, SERIF_FONT, pageToks[pti].text, bsPageW, 11);
+              sz = Math.min(sz, pf.size);
+            }
+            ctx.font = weight + ' ' + sz + 'px ' + SERIF_FONT;
+            var spW = bsJoiner ? ctx.measureText(' ').width : 0;
+            var rows = [];
+            var cur = [];
+            var curW = 0;
+            for (var pti2 = 0; pti2 < pageToks.length; pti2++) {
+              var t2 = pageToks[pti2];
+              var w2 = ctx.measureText(t2.text).width;
+              var addW = cur.length ? spW + w2 : w2;
+              if (cur.length && curW + addW > bsPageW) {
+                rows.push({ items: cur, width: curW });
+                cur = [{ tok: t2, idx: startIdx + pti2, w: w2 }];
+                curW = w2;
+              } else {
+                cur.push({ tok: t2, idx: startIdx + pti2, w: w2 });
+                curW += addW;
+              }
+            }
+            if (cur.length) rows.push({ items: cur, width: curW });
+            var step = sz * 1.48;
+            var h = rows.length ? (rows.length - 1) * step + sz : 0;
+            return { size: sz, weight: weight, spW: spW, rows: rows, step: step, height: h };
+          }
+
+          var bsL = wrapSpreadPage(bsLeftToks, 0, 600, bsLeftSize);
+          var bsR = wrapSpreadPage(bsRightToks, bsMid, 400, bsRightSize);
+          var bsTotalH = Math.max(bsL.height, bsR.height + (bsRightToks.length ? 28 : 0));
+
+          if (bsTotalH > safeH * 0.74 && bsTotalH > 0) {
+            var bsScale = (safeH * 0.74) / bsTotalH;
+            bsL = wrapSpreadPage(bsLeftToks, 0, 600, Math.max(12, Math.floor(bsLeftSize * bsScale)));
+            bsR = wrapSpreadPage(bsRightToks, bsMid, 400, Math.max(11, Math.floor(bsRightSize * bsScale)));
+            bsTotalH = Math.max(bsL.height, bsR.height + (bsRightToks.length ? 28 : 0));
+          }
+
+          var bsTopY = -bsTotalH * 0.5;
+          var bsGutterTop = bsTopY - 22;
+          var bsGutterBot = bsTopY + bsTotalH + 22;
+
+          ctx.save();
+          ctx.strokeStyle = muted + '45';
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(-2.5, bsGutterTop);
+          ctx.lineTo(-2.5, bsGutterBot);
+          ctx.stroke();
+
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath();
+          ctx.moveTo(2.5, bsGutterTop);
+          ctx.lineTo(2.5, bsGutterBot);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = '400 10px ' + MONO_FONT;
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText('P.' + pad2(shot.index + 1), 0, bsGutterTop - 8);
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          for (var bli = 0; bli < bsL.rows.length; bli++) {
+            var blRow = bsL.rows[bli];
+            var blY = bsTopY + bsL.size * 0.85 + bli * bsL.step;
+            var blX = -24 - blRow.width;
+            for (var blc = 0; blc < blRow.items.length; blc++) {
+              var blIt = blRow.items[blc];
+              var blRev = tokenReveal(blIt.tok);
+              if (isCurrent && blIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + blX + blIt.w * 0.5, shot.y + blY + 14);
+              }
+              if (blRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= blRev;
+                ctx.font = bsL.weight + ' ' + bsL.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = blIt.tok.emphasis ? accent : ink;
+                ctx.fillText(blIt.tok.text, blX, blY + (1 - blRev) * 8);
+                ctx.restore();
+              }
+              blX += blIt.w + bsL.spW;
+            }
+          }
+
+          for (var bri = 0; bri < bsR.rows.length; bri++) {
+            var brRow = bsR.rows[bri];
+            var brY = bsTopY + 28 + bsR.size * 0.85 + bri * bsR.step;
+            var brX = 24;
+            for (var brc = 0; brc < brRow.items.length; brc++) {
+              var brIt = brRow.items[brc];
+              var brRev = tokenReveal(brIt.tok);
+              if (isCurrent && brIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + brX + brIt.w * 0.5, shot.y + brY + 14);
+              }
+              if (brRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= brRev;
+                ctx.font = bsR.weight + ' ' + bsR.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = brIt.tok.emphasis ? accent : ink;
+                ctx.fillText(brIt.tok.text, brX, brY + (1 - brRev) * 8);
+                ctx.restore();
+              }
+              brX += brIt.w + bsR.spW;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           12. Monumental Crop (Oversized Left Hero + Horizontal Rule + Whisper Block)
+           --------------------------------------------------------------------- */
+        else if (comp === 'monumental_crop') {
+          var mcHeroTok = tokens[0];
+          for (var mci0 = 0; mci0 < tokens.length; mci0++) {
+            if (tokens[mci0].emphasis) {
+              mcHeroTok = tokens[mci0];
+              break;
+            }
+          }
+          var mcHeroStr = mcHeroTok ? mcHeroTok.text : line.text;
+          var mcHeroIsLatin = isLatinText(mcHeroStr);
+          if (!mcHeroIsLatin && Array.from(mcHeroStr).length > 4) {
+            mcHeroStr = Array.from(mcHeroStr).slice(0, 2).join('');
+          }
+          var mcHeroFont = mcHeroIsLatin ? DISPLAY_FONT : SERIF_FONT;
+          var mcHeroTarget = Math.min(Math.round(baseUnit * 0.24), Math.round(safeH * 0.44));
+          var mcHeroFit = fitFontSize(ctx, 700, mcHeroTarget, mcHeroFont, mcHeroStr, safeW * 0.54, 24);
+          var mcHeroX = -safeW * 0.42;
+          var mcHeroRight = mcHeroX + mcHeroFit.width;
+          var mcRightSpace = safeW * 0.44 - mcHeroRight;
+          var mcSideBySide = mcRightSpace >= Math.max(150, safeW * 0.30);
+
+          var mcJoiner = isLatinText(line.text) ? ' ' : '';
+          var mcWLeft = mcSideBySide ? (mcHeroRight + 26) : mcHeroX;
+          var mcWMaxW = Math.max(100, safeW * 0.44 - mcWLeft);
+          var mcWSize = Math.round(baseUnit * 0.042);
+
+          function wrapWhisperBlock(sz) {
+            var curSz = sz;
+            for (var wi0 = 0; wi0 < tokens.length; wi0++) {
+              var wf = fitFontSize(ctx, 400, curSz, SERIF_FONT, tokens[wi0].text, mcWMaxW, 11);
+              curSz = Math.min(curSz, wf.size);
+            }
+            ctx.font = '400 ' + curSz + 'px ' + SERIF_FONT;
+            var spW = mcJoiner ? ctx.measureText(' ').width : 0;
+            var rows = [];
+            var cur = [];
+            var curW = 0;
+            for (var wi1 = 0; wi1 < tokens.length; wi1++) {
+              var wt = tokens[wi1];
+              var tw = ctx.measureText(wt.text).width;
+              var addW = cur.length ? spW + tw : tw;
+              if (cur.length && curW + addW > mcWMaxW) {
+                rows.push(cur);
+                cur = [{ tok: wt, idx: wi1, w: tw }];
+                curW = tw;
+              } else {
+                cur.push({ tok: wt, idx: wi1, w: tw });
+                curW += addW;
+              }
+            }
+            if (cur.length) rows.push(cur);
+            var step = curSz * 1.48;
+            var h = rows.length ? (rows.length - 1) * step + curSz : 0;
+            return { size: curSz, spW: spW, rows: rows, step: step, height: h };
+          }
+
+          var mcW = wrapWhisperBlock(mcWSize);
+          var mcHeroAbove = mcHeroFit.size * 0.85;
+          var mcHeroBelow = mcHeroFit.size * 0.22 + 12;
+          var mcBlockGap = mcSideBySide ? 0 : 24;
+          var mcTotalH = mcSideBySide
+            ? Math.max(mcHeroAbove + mcHeroBelow, mcW.height + 16)
+            : (mcHeroAbove + mcHeroBelow + mcBlockGap + mcW.height);
+
+          if (mcTotalH > safeH * 0.80 && !mcSideBySide) {
+            var mcAvailW = Math.max(40, safeH * 0.80 - (mcHeroAbove + mcHeroBelow + mcBlockGap));
+            var mcWScale = Math.max(0.55, mcAvailW / Math.max(1, mcW.height));
+            mcW = wrapWhisperBlock(Math.max(11, Math.floor(mcWSize * mcWScale)));
+            mcTotalH = mcHeroAbove + mcHeroBelow + mcBlockGap + mcW.height;
+          }
+
+          var mcHeroY = -mcTotalH * 0.5 + mcHeroAbove;
+          var mcRuleY = mcHeroY + mcHeroFit.size * 0.22 + 12;
+          var mcRuleEnd = Math.min(safeW * 0.44, mcHeroX + Math.max(mcHeroFit.width, safeW * 0.30));
+
+          var mcHeroRev = isCurrent ? easeOutCubic(lineProgress) : 1;
+          if (mcHeroRev > 0.01) {
+            ctx.save();
+            ctx.globalAlpha *= mcHeroRev;
+            ctx.font = '700 ' + mcHeroFit.size + 'px ' + mcHeroFont;
+            ctx.fillStyle = ink;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillText(mcHeroStr, mcHeroX, mcHeroY + (1 - mcHeroRev) * 10);
+            ctx.restore();
+          }
+
+          ctx.strokeStyle = accent + '65';
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(mcHeroX, mcRuleY);
+          ctx.lineTo(mcHeroX + (mcRuleEnd - mcHeroX) * mcHeroRev, mcRuleY);
+          ctx.stroke();
+
+          var mcBlockStartY = mcSideBySide
+            ? (mcHeroY - mcHeroFit.size * 0.15)
+            : (mcRuleY + mcBlockGap + mcW.size * 0.85);
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          for (var mri2 = 0; mri2 < mcW.rows.length; mri2++) {
+            var mRow2 = mcW.rows[mri2];
+            var mCurX2 = mcWLeft;
+            var mCurY2 = mcBlockStartY + mri2 * mcW.step;
+            for (var mci2 = 0; mci2 < mRow2.length; mci2++) {
+              var mIt2 = mRow2[mci2];
+              var mRev2 = tokenReveal(mIt2.tok);
+              if (isCurrent && mIt2.idx === activeTokIdx) {
+                setWordAnchor(shot.x + mCurX2 + mIt2.w * 0.5, shot.y + mCurY2 + 14);
+              }
+              if (mRev2 > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= mRev2;
+                ctx.font = '400 ' + mcW.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = mIt2.tok.emphasis ? accent : ink;
+                ctx.fillText(mIt2.tok.text, mCurX2, mCurY2 + (1 - mRev2) * 6);
+                ctx.restore();
+              }
+              mCurX2 += mIt2.w + mcW.spW;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           13. Triptych Rail (Three Staggered Screens + Top-Cap Ticks)
+           --------------------------------------------------------------------- */
+        else if (comp === 'triptych_rail') {
+          var trLatin = isLatinText(line.text);
+          if (!trLatin) {
+            var trChars = Array.from(line.text);
+            var trK = Math.min(3, Math.max(1, trChars.length));
+            var trCols = [];
+            var trPerCol = Math.ceil(trChars.length / trK);
+            for (var tci0 = 0; tci0 < trK; tci0++) {
+              trCols.push(trChars.slice(tci0 * trPerCol, (tci0 + 1) * trPerCol));
+            }
+            var trMaxLen = trPerCol;
+            var trSize = Math.round(baseUnit * 0.044);
+            var trStepY = trSize * 1.42;
+            var trStagger = trK === 3 ? [-28, 18, -10] : (trK === 2 ? [-18, 18] : [0]);
+            var trMaxSpanY = (trMaxLen - 1) * trStepY + trSize + 72;
+            if (trMaxSpanY > safeH * 0.78 && trMaxLen > 0) {
+              var trScale = Math.max(0.5, (safeH * 0.78 - 72) / Math.max(1, (trMaxLen - 1) * trStepY + trSize));
+              trSize = Math.max(12, Math.round(trSize * trScale));
+              trStepY = trSize * 1.32;
+              trStagger = trStagger.map(function (v) { return Math.round(v * trScale); });
+            }
+            var trGap = Math.min(safeW * 0.28, Math.max(trSize * 2.3, 62));
+            var trColXs = trK === 3 ? [-trGap, 0, trGap] : (trK === 2 ? [-trGap * 0.55, trGap * 0.55] : [0]);
+
+            var trActiveChar = 0;
+            if (isCurrent) {
+              for (var tai = 0; tai < trChars.length; tai++) {
+                var taStart = line.startMs + tai * ((lineDuration * 0.68) / Math.max(1, trChars.length));
+                if (timeMs >= taStart) trActiveChar = tai;
+              }
+            }
+
+            ctx.font = '400 ' + trSize + 'px ' + SERIF_FONT;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            var trGlobalIdx = 0;
+            for (var tci = 0; tci < trK; tci++) {
+              var trColChars = trCols[tci];
+              if (!trColChars.length) continue;
+              var trColH = (trColChars.length - 1) * trStepY;
+              var trTopY = -trColH * 0.5 + trStagger[tci];
+              var trX = trColXs[tci];
+
+              ctx.strokeStyle = muted + '75';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(trX - 7, trTopY - trSize * 0.92);
+              ctx.lineTo(trX + 7, trTopY - trSize * 0.92);
+              ctx.stroke();
+
+              for (var trj = 0; trj < trColChars.length; trj++) {
+                var tcStart = line.startMs + trGlobalIdx * ((lineDuration * 0.68) / Math.max(1, trChars.length));
+                var tcRev = isCurrent ? easeOutCubic((timeMs - tcStart) / 360) : 1;
+                var tcY = trTopY + trj * trStepY + (1 - tcRev) * 6;
+                if (isCurrent && trGlobalIdx === trActiveChar) {
+                  setWordAnchor(shot.x + trX + trSize * 0.72, shot.y + tcY);
+                }
+                trGlobalIdx++;
+                if (tcRev <= 0.01) continue;
+                ctx.save();
+                ctx.globalAlpha *= tcRev;
+                ctx.fillStyle = trj === 0 ? accent : ink;
+                ctx.fillText(trColChars[trj], trX, tcY);
+                ctx.restore();
+              }
+            }
+          } else {
+            var trLK = Math.min(3, Math.max(1, tokens.length));
+            var trGapL = safeW * 0.29;
+            var trColMaxW = Math.max(72, trLK === 1 ? safeW * 0.72 : trGapL * 0.84);
+            var trLColXs = trLK === 3 ? [-trGapL, 0, trGapL] : (trLK === 2 ? [-trGapL * 0.55, trGapL * 0.55] : [0]);
+            var trLStagger = trLK === 3 ? [-32, 6, 44] : (trLK === 2 ? [-18, 18] : [0]);
+            var trPerL = Math.ceil(tokens.length / trLK);
+            var trLSize = Math.round(baseUnit * 0.042);
+
+            function buildTriptychLatin(sz) {
+              var colsOut = [];
+              var maxBot = -Infinity;
+              var minTop = Infinity;
+              for (var ci0 = 0; ci0 < trLK; ci0++) {
+                var slice = tokens.slice(ci0 * trPerL, (ci0 + 1) * trPerL);
+                for (var si0 = 0; si0 < slice.length; si0++) {
+                  var sf = fitFontSize(ctx, slice[si0].emphasis ? 600 : 400, sz, SERIF_FONT, slice[si0].text, trColMaxW, 11);
+                  if (sf.size < sz && sz > 11) return buildTriptychLatin(Math.max(11, sf.size));
+                }
+                ctx.font = '400 ' + sz + 'px ' + SERIF_FONT;
+                var spW = ctx.measureText(' ').width;
+                var rows = [];
+                var cur = [];
+                var curW = 0;
+                for (var si1 = 0; si1 < slice.length; si1++) {
+                  var tk = slice[si1];
+                  var wt = tk.emphasis ? 600 : 400;
+                  ctx.font = wt + ' ' + sz + 'px ' + SERIF_FONT;
+                  var tw = ctx.measureText(tk.text).width;
+                  var addW = cur.length ? spW + tw : tw;
+                  if (cur.length && curW + addW > trColMaxW) {
+                    rows.push({ items: cur, width: curW });
+                    cur = [{ tok: tk, idx: ci0 * trPerL + si1, w: tw, weight: wt }];
+                    curW = tw;
+                  } else {
+                    cur.push({ tok: tk, idx: ci0 * trPerL + si1, w: tw, weight: wt });
+                    curW += addW;
+                  }
+                }
+                if (cur.length) rows.push({ items: cur, width: curW });
+                var step = sz * 1.44;
+                var h = rows.length ? (rows.length - 1) * step + sz : sz;
+                colsOut.push({ rows: rows, step: step, spW: spW, height: h });
+              }
+              for (var ci1 = 0; ci1 < colsOut.length; ci1++) {
+                var cTop = trLStagger[ci1] - colsOut[ci1].height * 0.5;
+                minTop = Math.min(minTop, cTop - 16);
+                maxBot = Math.max(maxBot, cTop + colsOut[ci1].height);
+              }
+              return { size: sz, cols: colsOut, totalH: maxBot - minTop, midShift: -0.5 * (minTop + maxBot) };
+            }
+
+            var trBuilt = buildTriptychLatin(trLSize);
+            if (trBuilt.totalH > safeH * 0.78) {
+              var trLScale = Math.max(0.55, (safeH * 0.78) / Math.max(1, trBuilt.totalH));
+              trLStagger = trLStagger.map(function (v) { return Math.round(v * trLScale); });
+              trBuilt = buildTriptychLatin(Math.max(11, Math.floor(trBuilt.size * trLScale)));
+            }
+
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            for (var tli = 0; tli < trBuilt.cols.length; tli++) {
+              var tCol = trBuilt.cols[tli];
+              if (!tCol.rows.length) continue;
+              var tCX = trLColXs[tli];
+              var tTopY = trLStagger[tli] - tCol.height * 0.5 + trBuilt.midShift;
+
+              ctx.strokeStyle = muted + '75';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(tCX - 7, tTopY - 12);
+              ctx.lineTo(tCX + 7, tTopY - 12);
+              ctx.stroke();
+
+              for (var tlr = 0; tlr < tCol.rows.length; tlr++) {
+                var tlRow = tCol.rows[tlr];
+                var tlX = tCX - tlRow.width * 0.5;
+                var tlY = tTopY + trBuilt.size * 0.85 + tlr * tCol.step;
+                for (var tlc = 0; tlc < tlRow.items.length; tlc++) {
+                  var tlIt = tlRow.items[tlc];
+                  var tlRev = tokenReveal(tlIt.tok);
+                  if (isCurrent && tlIt.idx === activeTokIdx) {
+                    setWordAnchor(shot.x + tlX + tlIt.w * 0.5, shot.y + tlY + 14);
+                  }
+                  if (tlRev > 0.01) {
+                    ctx.save();
+                    ctx.globalAlpha *= tlRev;
+                    ctx.font = tlIt.weight + ' ' + trBuilt.size + 'px ' + SERIF_FONT;
+                    ctx.fillStyle = tlIt.tok.emphasis ? accent : ink;
+                    ctx.fillText(tlIt.tok.text, tlX, tlY + (1 - tlRev) * 6);
+                    ctx.restore();
+                  }
+                  tlX += tlIt.w + tCol.spW;
+                }
+              }
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           14. Horizon Rule (Center Expanding Washi Line + Floating/Sinking Halves)
+           --------------------------------------------------------------------- */
+        else if (comp === 'horizon_rule') {
+          var hrSplit = tokens.length > 1 ? Math.ceil(tokens.length / 2) : 1;
+          var hrTopToks = tokens.slice(0, hrSplit);
+          var hrBotToks = tokens.slice(hrSplit);
+          var hrJoiner = isLatinText(line.text) ? ' ' : '';
+          var hrMaxW = safeW * 0.86;
+          var hrSize = Math.round(baseUnit * 0.054);
+
+          function wrapHorizonHalf(hToks, startIdx, baseWeight, sz) {
+            for (var hi0 = 0; hi0 < hToks.length; hi0++) {
+              var hf = fitFontSize(ctx, hToks[hi0].emphasis ? 600 : baseWeight, sz, SERIF_FONT, hToks[hi0].text, hrMaxW, 12);
+              if (hf.size < sz) sz = hf.size;
+            }
+            ctx.font = baseWeight + ' ' + sz + 'px ' + SERIF_FONT;
+            var spW = hrJoiner ? ctx.measureText(' ').width : 0;
+            var rows = [];
+            var cur = [];
+            var curW = 0;
+            for (var hi1 = 0; hi1 < hToks.length; hi1++) {
+              var hk = hToks[hi1];
+              var wt = hk.emphasis ? 600 : baseWeight;
+              ctx.font = wt + ' ' + sz + 'px ' + SERIF_FONT;
+              var tw = ctx.measureText(hk.text).width;
+              var addW = cur.length ? spW + tw : tw;
+              if (cur.length && curW + addW > hrMaxW) {
+                rows.push({ items: cur, width: curW });
+                cur = [{ tok: hk, idx: startIdx + hi1, w: tw, weight: wt }];
+                curW = tw;
+              } else {
+                cur.push({ tok: hk, idx: startIdx + hi1, w: tw, weight: wt });
+                curW += addW;
+              }
+            }
+            if (cur.length) rows.push({ items: cur, width: curW });
+            return { size: sz, spW: spW, rows: rows, step: sz * 1.42 };
+          }
+
+          var hrTop = wrapHorizonHalf(hrTopToks, 0, 500, hrSize);
+          var hrBot = wrapHorizonHalf(hrBotToks, hrSplit, 400, Math.round(hrSize * 0.94));
+          var hrUnifiedSize = Math.min(hrTop.size, hrBot.size);
+          if (hrUnifiedSize < hrSize) {
+            hrTop = wrapHorizonHalf(hrTopToks, 0, 500, hrUnifiedSize);
+            hrBot = wrapHorizonHalf(hrBotToks, hrSplit, 400, hrUnifiedSize);
+          }
+
+          var hrNeedH = (hrTop.rows.length ? (18 + (hrTop.rows.length - 1) * hrTop.step + hrTop.size) : 0) +
+                        (hrBot.rows.length ? (18 + (hrBot.rows.length - 1) * hrBot.step + hrBot.size) : 0);
+          if (hrNeedH > safeH * 0.78 && hrNeedH > 0) {
+            var hrScale = Math.max(0.5, (safeH * 0.78) / hrNeedH);
+            var hrScaledSz = Math.max(12, Math.floor(hrTop.size * hrScale));
+            hrTop = wrapHorizonHalf(hrTopToks, 0, 500, hrScaledSz);
+            hrBot = wrapHorizonHalf(hrBotToks, hrSplit, 400, hrScaledSz);
+          }
+
+          var hrProg = isCurrent ? easeOutCubic(lineProgress) : 1;
+          var hrHalfLen = safeW * 0.40 * hrProg;
+          if (hrHalfLen > 1) {
+            ctx.strokeStyle = muted + '65';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(-hrHalfLen, 0);
+            ctx.lineTo(hrHalfLen, 0);
+            ctx.stroke();
+          }
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          for (var hti = 0; hti < hrTop.rows.length; hti++) {
+            var htRow = hrTop.rows[hti];
+            var htX = -htRow.width * 0.5;
+            var htY = -18 - (hrTop.rows.length - 1 - hti) * hrTop.step;
+            for (var htc = 0; htc < htRow.items.length; htc++) {
+              var htIt = htRow.items[htc];
+              var htRev = tokenReveal(htIt.tok);
+              if (isCurrent && htIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + htX + htIt.w * 0.5, shot.y + htY + 10);
+              }
+              if (htRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= htRev;
+                ctx.font = htIt.weight + ' ' + hrTop.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = ink;
+                ctx.fillText(htIt.tok.text, htX, htY + (1 - htRev) * 8);
+                ctx.restore();
+              }
+              htX += htIt.w + hrTop.spW;
+            }
+          }
+
+          for (var hbi = 0; hbi < hrBot.rows.length; hbi++) {
+            var hbRow = hrBot.rows[hbi];
+            var hbX = -hbRow.width * 0.5;
+            var hbY = 18 + hrBot.size * 0.85 + hbi * hrBot.step;
+            for (var hbc = 0; hbc < hbRow.items.length; hbc++) {
+              var hbIt = hbRow.items[hbc];
+              var hbRev = tokenReveal(hbIt.tok);
+              if (isCurrent && hbIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + hbX + hbIt.w * 0.5, shot.y + hbY + 14);
+              }
+              if (hbRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= hbRev;
+                ctx.font = hbIt.weight + ' ' + hrBot.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = hbIt.tok.emphasis ? accent : ink;
+                ctx.fillText(hbIt.tok.text, hbX, hbY - (1 - hbRev) * 8);
+                ctx.restore();
+              }
+              hbX += hbIt.w + hrBot.spW;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           15. Haiku Seal (Left-Balanced Short Stanza + Editorial Vermilion Stamp)
+           --------------------------------------------------------------------- */
+        else if (comp === 'haiku_seal') {
+          var hqLatin = isLatinText(line.text);
+          var hqJoiner = hqLatin ? ' ' : '';
+          var hqSize = Math.round(baseUnit * 0.052);
+          var hqTargetRows = tokens.length >= 6 ? 3 : (tokens.length >= 2 ? 2 : 1);
+
+          function buildHaikuRows(sz) {
+            for (var qi0 = 0; qi0 < tokens.length; qi0++) {
+              var qf = fitFontSize(ctx, tokens[qi0].emphasis ? 500 : 400, sz, SERIF_FONT, tokens[qi0].text, safeW * 0.68, 12);
+              if (qf.size < sz) sz = qf.size;
+            }
+            ctx.font = '400 ' + sz + 'px ' + SERIF_FONT;
+            var spW = hqJoiner ? ctx.measureText(' ').width : 0;
+            var fullW = 0;
+            var tWs = [];
+            for (var qi1 = 0; qi1 < tokens.length; qi1++) {
+              var wt1 = tokens[qi1].emphasis ? 500 : 400;
+              ctx.font = wt1 + ' ' + sz + 'px ' + SERIF_FONT;
+              var w1 = ctx.measureText(tokens[qi1].text).width;
+              tWs.push({ tok: tokens[qi1], idx: qi1, w: w1, weight: wt1 });
+              fullW += w1 + (qi1 > 0 ? spW : 0);
+            }
+            var targetLineW = Math.min(safeW * 0.68, Math.max(80, fullW / hqTargetRows + sz * 1.4));
+            var rows = [];
+            var cur = [];
+            var curW = 0;
+            var maxW = 0;
+            for (var qi2 = 0; qi2 < tWs.length; qi2++) {
+              var item = tWs[qi2];
+              var addW = cur.length ? spW + item.w : item.w;
+              if (cur.length && curW + addW > targetLineW) {
+                rows.push({ items: cur, width: curW });
+                maxW = Math.max(maxW, curW);
+                cur = [item];
+                curW = item.w;
+              } else {
+                cur.push(item);
+                curW += addW;
+              }
+            }
+            if (cur.length) {
+              rows.push({ items: cur, width: curW });
+              maxW = Math.max(maxW, curW);
+            }
+            var step = sz * 1.55;
+            var h = rows.length ? (rows.length - 1) * step + sz : sz;
+            return { size: sz, spW: spW, rows: rows, maxW: maxW, step: step, height: h };
+          }
+
+          var hqLayout = buildHaikuRows(hqSize);
+          if ((hqLayout.maxW > safeW * 0.70 || hqLayout.height > safeH * 0.74) && hqLayout.rows.length) {
+            var hqScale = Math.min((safeW * 0.70) / Math.max(1, hqLayout.maxW), (safeH * 0.74) / Math.max(1, hqLayout.height));
+            hqLayout = buildHaikuRows(Math.max(12, Math.floor(hqLayout.size * hqScale)));
+          }
+
+          var hqBlockX = Math.max(-safeW * 0.44, -hqLayout.maxW * 0.5 - 16);
+          var hqStartY = -hqLayout.height * 0.5 + hqLayout.size * 0.85;
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          for (var qri = 0; qri < hqLayout.rows.length; qri++) {
+            var qRow = hqLayout.rows[qri];
+            var qX = hqBlockX;
+            var qY = hqStartY + qri * hqLayout.step;
+            for (var qci = 0; qci < qRow.items.length; qci++) {
+              var qIt = qRow.items[qci];
+              var qRev = tokenReveal(qIt.tok);
+              if (isCurrent && qIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + qX + qIt.w * 0.5, shot.y + qY + 14);
+              }
+              if (qRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= qRev;
+                ctx.font = qIt.weight + ' ' + hqLayout.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = qIt.tok.emphasis ? accent : ink;
+                ctx.fillText(qIt.tok.text, qX, qY + (1 - qRev) * 6);
+                ctx.restore();
+              }
+              qX += qIt.w + hqLayout.spW;
+            }
+          }
+
+          var sealSize = 22;
+          var sealRev = isCurrent ? easeOutCubic(lineProgress) : 1;
+          var sealX = Math.min(safeW * 0.44 - sealSize, hqBlockX + hqLayout.maxW + 14);
+          var sealLastY = hqStartY + Math.max(0, hqLayout.rows.length - 1) * hqLayout.step;
+          var sealY = sealLastY - sealSize * 0.72;
+          if (sealX < hqBlockX + hqLayout.maxW + 6) {
+            sealX = hqBlockX + Math.max(0, hqLayout.maxW - sealSize);
+            sealY = sealLastY + 14;
+          }
+          var sealGlyph = pad2(shot.index + 1);
+          var sealIsChar = false;
+          if (!hqLatin) {
+            var cleanCjk = line.text.replace(/[\s，。！？、；：,.!?;:…—~·「」『』（）()《》【】"']/g, '');
+            if (cleanCjk.length > 0) {
+              sealGlyph = Array.from(cleanCjk)[0];
+              sealIsChar = true;
+            }
+          }
+
+          if (sealRev > 0.01) {
+            ctx.save();
+            ctx.globalAlpha *= sealRev;
+            ctx.strokeStyle = accent + '99';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sealX, sealY, sealSize, sealSize);
+            ctx.font = (sealIsChar ? '500 11px ' + SERIF_FONT : '400 10px ' + MONO_FONT);
+            ctx.fillStyle = accent;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(sealGlyph, sealX + sealSize * 0.5, sealY + sealSize * 0.5 + 0.5);
+            ctx.restore();
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           16. Tidal Wave (Alternating Scale Contrast + Sine Baseline Flow)
+           --------------------------------------------------------------------- */
+        else if (comp === 'tidal_wave') {
+          var twLatin = isLatinText(line.text);
+          var twBaseSize = Math.round(baseUnit * 0.056);
+          var twMaxRowW = safeW * 0.88;
+
+          function buildTidalRows(sz) {
+            var specs = [];
+            var totalSingleW = 0;
+            var gap = Math.max(8, sz * 0.22);
+            for (var ti0 = 0; ti0 < tokens.length; ti0++) {
+              var tk0 = tokens[ti0];
+              var isBig0 = (ti0 % 2 === 0);
+              var wt0 = isBig0 ? 600 : 400;
+              var tSz0 = Math.max(11, Math.round(sz * (isBig0 ? 1.22 : 0.80)));
+              var fit0 = fitFontSize(ctx, wt0, tSz0, SERIF_FONT, tk0.text, twMaxRowW, 11);
+              if (fit0.size < tSz0 && isBig0 && sz > 11) {
+                var shrinkR = fit0.size / Math.max(1, tSz0);
+                var nextTwSz = Math.max(11, Math.floor(sz * shrinkR));
+                if (nextTwSz < sz) return buildTidalRows(nextTwSz);
+              }
+              specs.push({ tok: tk0, idx: ti0, isBig: isBig0, weight: wt0, size: fit0.size, w: fit0.width });
+              totalSingleW += fit0.width + (ti0 > 0 ? gap : 0);
+            }
+
+            var rows = [];
+            if (totalSingleW <= twMaxRowW || tokens.length < 2) {
+              rows.push({ items: specs, width: totalSingleW });
+            } else {
+              var targetW = Math.min(twMaxRowW, Math.max(twMaxRowW * 0.55, totalSingleW * 0.54));
+              var cur = [];
+              var curW = 0;
+              for (var ti1 = 0; ti1 < specs.length; ti1++) {
+                var sp = specs[ti1];
+                var addW = cur.length ? gap + sp.w : sp.w;
+                if (cur.length && curW + addW > twMaxRowW) {
+                  rows.push({ items: cur, width: curW });
+                  cur = [sp];
+                  curW = sp.w;
+                } else {
+                  cur.push(sp);
+                  curW += addW;
+                  if (rows.length === 0 && curW >= targetW && ti1 < specs.length - 1) {
+                    rows.push({ items: cur, width: curW });
+                    cur = [];
+                    curW = 0;
+                  }
+                }
+              }
+              if (cur.length) rows.push({ items: cur, width: curW });
+            }
+
+            var step = sz * 1.98;
+            var totalH = rows.length ? (rows.length - 1) * step + sz * 1.7 : sz;
+            return { size: sz, gap: gap, rows: rows, step: step, totalH: totalH };
+          }
+
+          var twBuilt = buildTidalRows(twBaseSize);
+          if (twBuilt.totalH > safeH * 0.78 && twBuilt.rows.length > 0) {
+            var twScale = Math.max(0.5, (safeH * 0.78) / twBuilt.totalH);
+            twBuilt = buildTidalRows(Math.max(11, Math.floor(twBuilt.size * twScale)));
+          }
+
+          var twStartY = -((twBuilt.rows.length - 1) * twBuilt.step) * 0.5 + twBuilt.size * 0.35;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+
+          for (var twr = 0; twr < twBuilt.rows.length; twr++) {
+            var tRow = twBuilt.rows[twr];
+            var tx = -tRow.width * 0.5;
+            var baseRowY = twStartY + twr * twBuilt.step;
+            for (var twc = 0; twc < tRow.items.length; twc++) {
+              var twIt = tRow.items[twc];
+              var twRev = tokenReveal(twIt.tok);
+              var twWaveY = Math.sin(twIt.idx * 1.35 + shot.seedOffset) * (twBuilt.size * 0.24);
+              var ty = baseRowY + twWaveY;
+              if (isCurrent && twIt.idx === activeTokIdx) {
+                setWordAnchor(shot.x + tx + twIt.w * 0.5, shot.y + ty + 16);
+              }
+              if (twRev > 0.01) {
+                ctx.save();
+                ctx.globalAlpha *= twRev;
+                ctx.font = twIt.weight + ' ' + twIt.size + 'px ' + SERIF_FONT;
+                ctx.fillStyle = twIt.tok.emphasis ? accent : ink;
+                ctx.fillText(twIt.tok.text, tx, ty + (1 - twRev) * 8);
+                ctx.restore();
+              }
+              tx += twIt.w + twBuilt.gap;
+            }
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           6. Two-Column Editorial Poem Stanza + Corner Ticks
+           --------------------------------------------------------------------- */
+        else {
+          var colSize = Math.round(baseUnit * 0.058);
+          var half = Math.ceil(tokens.length / 2);
+          var maxRows = Math.max(half, tokens.length - half);
+          var rowStep = colSize * 1.65;
+
+          if (maxRows > 2 && maxRows * rowStep > safeH * 0.72) {
+            var pScale = Math.max(0.52, (safeH * 0.72) / Math.max(1, maxRows * rowStep));
+            colSize = Math.max(14, Math.round(colSize * pScale));
+            rowStep = colSize * 1.5;
+          }
+
+          var maxRightW = 0;
+          var maxLeftW = 0;
+          for (var si = 0; si < tokens.length; si++) {
+            ctx.font = (tokens[si].emphasis ? 600 : 400) + ' ' + colSize + 'px ' + SERIF_FONT;
+            var tw = ctx.measureText(tokens[si].text).width;
+            if (si < half) maxRightW = Math.max(maxRightW, tw);
+            else maxLeftW = Math.max(maxLeftW, tw);
+          }
+
+          var colHalfGap = Math.max(50, Math.min(safeW * 0.24, Math.max(maxRightW, maxLeftW) * 0.56 + 18));
+          var rightColX = colHalfGap <= 50 ? 45 : colHalfGap;
+          var leftColX = colHalfGap <= 50 ? -55 : -colHalfGap;
+          var startY2 = maxRows <= 2 ? -35 : -((maxRows - 1) * rowStep) * 0.5 + colSize * 0.3;
+
+          var frameHalfW = Math.max(125, Math.round(colHalfGap + Math.max(maxRightW, maxLeftW) * 0.5 + 24));
+          var frameHalfH = Math.max(95, Math.round((maxRows - 1) * rowStep * 0.5 + colSize + 24));
+
+          ctx.strokeStyle = muted + '70';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(-frameHalfW, -frameHalfH); ctx.lineTo(-frameHalfW + 15, -frameHalfH);
+          ctx.moveTo(-frameHalfW, -frameHalfH); ctx.lineTo(-frameHalfW, -frameHalfH + 15);
+          ctx.moveTo(frameHalfW, frameHalfH); ctx.lineTo(frameHalfW - 15, frameHalfH);
+          ctx.moveTo(frameHalfW, frameHalfH); ctx.lineTo(frameHalfW, frameHalfH - 15);
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+          for (var pi2 = 0; pi2 < tokens.length; pi2++) {
+            var sTok = tokens[pi2];
+            var sRev = tokenReveal(sTok);
+            var isSecondCol = pi2 >= half;
+            var rowIdx = isSecondCol ? pi2 - half : pi2;
+            var cx = isSecondCol ? leftColX : rightColX;
+            var cy = startY2 + rowIdx * rowStep;
+            if (isCurrent && pi2 === activeTokIdx) {
+              setWordAnchor(shot.x + cx, shot.y + cy + 16);
+            }
+            if (sRev <= 0.01) continue;
+
+            ctx.save();
+            ctx.globalAlpha *= sRev;
+            fitFontSize(ctx, sTok.emphasis ? 600 : 400, colSize, SERIF_FONT, sTok.text, safeW * 0.42, 13);
+            ctx.fillStyle = sTok.emphasis ? ink : muted;
+            ctx.fillText(sTok.text, cx, cy + (1 - sRev) * 8);
+            ctx.restore();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      /* -----------------------------------------------------------------------
+         Breath Clock & Critically Damped Spring Camera Render Loop
+         ----------------------------------------------------------------------- */
+      function getBreathEnvelope(timeMs, dt) {
+        var env = 0;
+        if (CFG.breathClock) {
+          var periodMs = 60000 / clamp(state.bpm || 96, 40, 240);
+          var phase = (timeMs / periodMs) * Math.PI * 2;
+          env = (Math.sin(phase) * 0.5 + 0.5) * 0.6;
+        }
+        env = Math.max(env, state.externalBeatEnergy);
+        state.externalBeatEnergy *= Math.pow(0.92, dt * 60);
+        if (state.externalBeatEnergy < 0.001) state.externalBeatEnergy = 0;
+        return env * CFG.beatImpulse;
+      }
+
+      function canDrawCover(img) {
+        if (!img) return false;
+        if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+          return img.complete && img.naturalWidth > 0;
+        }
+        return img.width > 0 && img.height > 0;
+      }
+
+      var BRUSH_TIP_TAPERS = [0.04, 0.18, 0.38, 0.62, 0.82, 0.94];
+
+      function traceBrushContour(pts, widthMul, now, maxAgeMs, opts) {
+        var M = pts.length;
+        if (M < 3) return null;
+
+        var layer = opts && opts.layer ? opts.layer : 'back';
+        var isHeadRun = !!(opts && opts.isHeadRun);
+
+        var leftPts = [];
+        var rightPts = [];
+        var normals = [];
+        var tipTapers = [];
+        var tailTapers = [];
+        var nx = 0;
+        var ny = -1;
+        var lastTx = 1;
+        var lastTy = 0;
+
+        for (var i = 0; i < M; i++) {
+          var pPrev = pts[i > 0 ? i - 1 : 0];
+          var pNext = pts[i < M - 1 ? i + 1 : M - 1];
+          var dx = pNext.x - pPrev.x;
+          var dy = pNext.y - pPrev.y;
+          var len = Math.hypot(dx, dy);
+          if (len > 1e-4) {
+            lastTx = dx / len;
+            lastTy = dy / len;
+            nx = -lastTy;
+            ny = lastTx;
+          }
+
+          var life = clamp(1 - (now - pts[i].bornMs) / maxAgeMs, 0, 1);
+          var tailTaper = 1;
+          if (life < 0.32) {
+            var lt = life / 0.32;
+            tailTaper = lt * lt * (3 - 2 * lt);
+          }
+
+          var tipTaper = 1;
+          if (isHeadRun) {
+            var fromTip = M - 1 - i;
+            if (fromTip < BRUSH_TIP_TAPERS.length) {
+              tipTaper = BRUSH_TIP_TAPERS[fromTip];
+            }
+          }
+
+          var zVal = pts[i].z || 0;
+          var depthScale = layer === 'front'
+            ? (1 + Math.max(0, zVal) * 0.30)
+            : (1 + clamp(zVal, -1, 0) * 0.22);
+
+          var hw = pts[i].w * 0.5 * widthMul * depthScale * tailTaper * tipTaper;
+          leftPts.push({ x: pts[i].x + nx * hw, y: pts[i].y + ny * hw });
+          rightPts.push({ x: pts[i].x - nx * hw, y: pts[i].y - ny * hw });
+          normals.push({ x: nx, y: ny });
+          tipTapers.push(tipTaper);
+          tailTapers.push(tailTaper);
+        }
+
+        var lastPt = pts[M - 1];
+
+        ctx.beginPath();
+        ctx.moveTo(leftPts[0].x, leftPts[0].y);
+        for (var li = 1; li < M - 1; li++) {
+          var lmx = (leftPts[li].x + leftPts[li + 1].x) * 0.5;
+          var lmy = (leftPts[li].y + leftPts[li + 1].y) * 0.5;
+          ctx.quadraticCurveTo(leftPts[li].x, leftPts[li].y, lmx, lmy);
+        }
+
+        var rLast = M - 1;
+        var rFirstMidX = (rightPts[rLast].x + rightPts[rLast - 1].x) * 0.5;
+        var rFirstMidY = (rightPts[rLast].y + rightPts[rLast - 1].y) * 0.5;
+
+        if (isHeadRun) {
+          var apexDist = clamp((lastPt.speed || 0) * 0.028, 7, 22);
+          var apexX = lastPt.x + lastTx * apexDist;
+          var apexY = lastPt.y + lastTy * apexDist;
+          ctx.quadraticCurveTo(leftPts[M - 1].x, leftPts[M - 1].y, apexX, apexY);
+          ctx.quadraticCurveTo(rightPts[rLast].x, rightPts[rLast].y, rFirstMidX, rFirstMidY);
+        } else {
+          ctx.lineTo(leftPts[M - 1].x, leftPts[M - 1].y);
+          ctx.lineTo(rightPts[rLast].x, rightPts[rLast].y);
+          ctx.lineTo(rFirstMidX, rFirstMidY);
+        }
+
+        for (var ri = rLast - 1; ri >= 1; ri--) {
+          var rmx = (rightPts[ri].x + rightPts[ri - 1].x) * 0.5;
+          var rmy = (rightPts[ri].y + rightPts[ri - 1].y) * 0.5;
+          ctx.quadraticCurveTo(rightPts[ri].x, rightPts[ri].y, rmx, rmy);
+        }
+        ctx.lineTo(rightPts[0].x, rightPts[0].y);
+        ctx.closePath();
+
+        return { normals: normals, tipTapers: tipTapers, tailTapers: tailTapers };
+      }
+
+      function smoothLastBrushKnee(trail) {
+        var m = trail.length;
+        if (m < 3) return;
+        var pPrev = trail[m - 3];
+        var pMid = trail[m - 2];
+        var pNext = trail[m - 1];
+        pMid.x += ((pPrev.x + pNext.x) * 0.5 - pMid.x) * 0.22;
+        pMid.y += ((pPrev.y + pNext.y) * 0.5 - pMid.y) * 0.22;
+      }
+
+      function lerpBrushPoint(a, b, t, zOverride) {
+        return {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          bornMs: a.bornMs + (b.bornMs - a.bornMs) * t,
+          w: a.w + (b.w - a.w) * t,
+          speed: (a.speed || 0) + ((b.speed || 0) - (a.speed || 0)) * t,
+          z: typeof zOverride === 'number' ? zOverride : (a.z + (b.z - a.z) * t)
+        };
+      }
+
+      function splitBrushRuns(trail) {
+        var M = trail.length;
+        if (M < 3) return [];
+
+        var runs = [];
+        var curLayer = (trail[0].z || 0) > 0 ? 'front' : 'back';
+        var curRun = { layer: curLayer, pts: [trail[0]], isTailRun: true, isHeadRun: false };
+
+        for (var i = 1; i < M; i++) {
+          var prev = trail[i - 1];
+          var pt = trail[i];
+          var pz = prev.z || 0;
+          var nz = pt.z || 0;
+          var nextLayer = nz > 0 ? 'front' : 'back';
+
+          if (nextLayer === curRun.layer) {
+            curRun.pts.push(pt);
+          } else {
+            var dz = nz - pz;
+            var t = Math.abs(dz) > 1e-6 ? clamp(-pz / dz, 0, 1) : 0.5;
+            var seam = lerpBrushPoint(prev, pt, t, 0);
+
+            if (curRun.pts.length === 1 && t <= 1e-4) {
+              curRun.layer = nextLayer;
+              curRun.pts.push(pt);
+            } else if (i === M - 1 && t >= 1 - 1e-4) {
+              curRun.pts.push(seam);
+            } else {
+              if (t > 1e-4) {
+                curRun.pts.push(seam);
+              }
+              if (curRun.pts.length >= 2) {
+                runs.push(curRun);
+              }
+              curRun = {
+                layer: nextLayer,
+                pts: t >= 1 - 1e-4 ? [seam] : [seam, pt],
+                isTailRun: false,
+                isHeadRun: false
+              };
+            }
+          }
+        }
+
+        if (curRun.pts.length >= 2) {
+          runs.push(curRun);
+        }
+
+        if (runs.length === 0) return [];
+        runs[0].isTailRun = true;
+        runs[runs.length - 1].isHeadRun = true;
+
+        for (var ri = 0; ri < runs.length; ri++) {
+          var rPts = runs[ri].pts;
+          if (rPts.length === 2) {
+            rPts.splice(1, 0, lerpBrushPoint(rPts[0], rPts[1], 0.5));
+          }
+        }
+
+        return runs;
+      }
+
+      function drawStaticThread(activeIdx) {
+        if (state.worldShots.length <= 1) return;
+        var threadLo = Math.max(0, activeIdx - 4);
+        var threadHi = Math.min(state.worldShots.length - 1, activeIdx + 3);
+        if (threadHi <= threadLo) return;
+
+        ctx.save();
+        ctx.strokeStyle = state.palette.muted + '28';
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([3, 6]);
+        ctx.beginPath();
+        for (var ti = threadLo; ti <= threadHi; ti++) {
+          var s = state.worldShots[ti];
+          if (ti === threadLo) ctx.moveTo(s.x, s.y);
+          else ctx.lineTo(s.x, s.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function updateThreadPhysics(now, dt, activeIdx, activeShot, timeMs, breath) {
+        if (!activeShot || activeIdx < 0 || CFG.threadMode === 'static') return;
+
+        var line = activeShot.line;
+        var lineElapsed = Math.max(0, timeMs - line.startMs);
+        var lineDuration = Math.max(1, line.endMs - line.startMs);
+        var lineProgress = Math.min(1, lineElapsed / lineDuration);
+
+        var tx, ty;
+        if (CFG.threadMode === 'follow') {
+          var swayX = Math.sin(now * 0.0028) * 16;
+          var swayY = Math.cos(now * 0.0021) * 10 + breath * 8;
+          if (state.wordAnchor.valid && state.wordAnchor.shotIdx === activeIdx) {
+            tx = state.wordAnchor.x + swayX;
+            ty = state.wordAnchor.y + swayY;
+          } else {
+            tx = activeShot.x + swayX;
+            ty = activeShot.y + 24 + swayY;
+          }
+        } else {
+          var rx = Math.min(width, height) * 0.33;
+          var ry = Math.min(width, height) * 0.23;
+          var seedOff = activeShot.seedOffset;
+          var p1 = now * 0.00105 + seedOff;
+          var p2 = now * 0.000648 + seedOff * 1.3;
+          var p3 = now * 0.00168;
+          tx = activeShot.x + Math.cos(p1) * rx * 0.78 + Math.sin(p2 * 2) * rx * 0.32 + Math.sin(p3) * 26;
+          ty = activeShot.y + Math.sin(p1 * 1.5 + p2 * 0.5) * ry * 0.72 + Math.cos(p3) * ry * 0.28 + breath * 14;
+          if (lineProgress > 0.78 && activeIdx + 1 < state.worldShots.length) {
+            var nextShot = state.worldShots[activeIdx + 1];
+            var pull = ((lineProgress - 0.78) / 0.22) * 0.28;
+            tx = tx + (nextShot.x - tx) * pull;
+            ty = ty + (nextShot.y - ty) * pull;
+          }
+        }
+
+        if (
+          !state.threadHead.valid ||
+          state.threadSnapNext ||
+          Math.hypot(tx - state.threadHead.x, ty - state.threadHead.y) > 2400
+        ) {
+          state.threadSnapNext = false;
+          state.threadHead.valid = true;
+          state.threadHead.x = tx;
+          state.threadHead.y = ty;
+          state.threadHead.vx = 0;
+          state.threadHead.vy = 0;
+          state.brushTrail = [];
+          state.brushArc = 0;
+          state.lastSampleTime = now;
+          state.lastBrushW = 3.2 * CFG.brushWidth;
+        }
+
+        var dyn = 0.6 + 0.4 * CFG.cameraDynamics;
+        var k = (CFG.threadMode === 'follow' ? 24 : 12.5) * dyn;
+        var d = 2 * Math.sqrt(k) * 0.68;
+        var subDt = dt * 0.5;
+        for (var sub = 0; sub < 2; sub++) {
+          var dx = tx - state.threadHead.x;
+          var dy = ty - state.threadHead.y;
+          var dist = Math.hypot(dx, dy);
+          var swirlWave = Math.sin(state.brushArc * 0.0045 + activeIdx * 1.9);
+          var swirlFactor = swirlWave * clamp(dist / 160, 0, 1) * k * 0.55;
+          var ax = dx * k - dy * swirlFactor - state.threadHead.vx * d;
+          var ay = dy * k + dx * swirlFactor - state.threadHead.vy * d;
+          state.threadHead.vx += ax * subDt;
+          state.threadHead.vy += ay * subDt;
+          state.threadHead.x += state.threadHead.vx * subDt;
+          state.threadHead.y += state.threadHead.vy * subDt;
+        }
+
+        var speed = Math.hypot(state.threadHead.vx, state.threadHead.vy);
+        var speedFactor = Math.pow(1 / (1 + speed / 180), 1.35);
+        var rawW = (0.45 + (5.8 + breath * 2.8) * speedFactor) * CFG.brushWidth;
+        var curW = state.lastBrushW * 0.65 + rawW * 0.35;
+        state.lastBrushW = curW;
+
+        var maxAgeMs = CFG.brushLength * 1000;
+        var trail = state.brushTrail;
+        while (trail.length > 0 && (now - trail[0].bornMs) > maxAgeMs) {
+          trail.shift();
+        }
+
+        if (trail.length === 0) {
+          trail.push({
+            x: state.threadHead.x,
+            y: state.threadHead.y,
+            bornMs: now,
+            w: curW,
+            speed: speed,
+            z: CFG.brushDepth ? Math.sin(state.brushArc * 0.0095 + now * 0.00045) : -0.4
+          });
+          state.lastSampleTime = now;
+        } else {
+          var lastPt = trail[trail.length - 1];
+          var stepDist = Math.hypot(state.threadHead.x - lastPt.x, state.threadHead.y - lastPt.y);
+          if (stepDist >= 14) {
+            state.brushArc += stepDist * 0.5;
+            trail.push({
+              x: (lastPt.x + state.threadHead.x) * 0.5,
+              y: (lastPt.y + state.threadHead.y) * 0.5,
+              bornMs: (lastPt.bornMs + now) * 0.5,
+              w: (lastPt.w + curW) * 0.5,
+              speed: (lastPt.speed + speed) * 0.5,
+              z: CFG.brushDepth ? Math.sin(state.brushArc * 0.0095 + now * 0.00045) : -0.4
+            });
+            smoothLastBrushKnee(trail);
+
+            state.brushArc += stepDist * 0.5;
+            trail.push({
+              x: state.threadHead.x,
+              y: state.threadHead.y,
+              bornMs: now,
+              w: curW,
+              speed: speed,
+              z: CFG.brushDepth ? Math.sin(state.brushArc * 0.0095 + now * 0.00045) : -0.4
+            });
+            smoothLastBrushKnee(trail);
+            state.lastSampleTime = now;
+          } else if (stepDist >= 4.0) {
+            state.brushArc += stepDist;
+            trail.push({
+              x: state.threadHead.x,
+              y: state.threadHead.y,
+              bornMs: now,
+              w: curW,
+              speed: speed,
+              z: CFG.brushDepth ? Math.sin(state.brushArc * 0.0095 + now * 0.00045) : -0.4
+            });
+            smoothLastBrushKnee(trail);
+            state.lastSampleTime = now;
+          } else {
+            lastPt.bornMs = Math.max(lastPt.bornMs, now - 40);
+            var soakCap = curW * 1.15;
+            if (lastPt.w < soakCap) {
+              lastPt.w += (soakCap - lastPt.w) * Math.min(1, dt * 2.4);
+            }
+            lastPt.speed = lastPt.speed * 0.8 + speed * 0.2;
+          }
+        }
+
+        while (trail.length > 360) {
+          trail.shift();
+        }
+      }
+
+      function drawBrushLayer(layer, now, maxAgeMs, inkColor, breath, runs) {
+        var activeRuns = runs;
+        if (!activeRuns) {
+          if (state.brushTrail.length < 3) return;
+          activeRuns = CFG.brushDepth
+            ? splitBrushRuns(state.brushTrail)
+            : [{ layer: 'back', pts: state.brushTrail, isTailRun: true, isHeadRun: true }];
+        }
+        if (!activeRuns || activeRuns.length === 0) return;
+
+        var isFront = layer === 'front';
+
+        ctx.save();
+        for (var ri = 0; ri < activeRuns.length; ri++) {
+          var run = activeRuns[ri];
+          if (run.layer !== layer || !run.pts || run.pts.length < 3) continue;
+
+          var pts = run.pts;
+          var contourOpts = {
+            layer: layer,
+            isTailRun: run.isTailRun,
+            isHeadRun: run.isHeadRun
+          };
+
+          if (isFront) {
+            var zSum = 0;
+            for (var zi = 0; zi < pts.length; zi++) {
+              zSum += Math.max(0, pts[zi].z || 0);
+            }
+            var avgZ = zSum / pts.length;
+
+            // Pass 0: Pseudo-3D Elevation Shadow
+            ctx.save();
+            ctx.translate(4.5 * avgZ, 6.5 * avgZ);
+            traceBrushContour(pts, 1.35, now, maxAgeMs, contourOpts);
+            ctx.fillStyle = 'rgba(20, 22, 26, 1)';
+            ctx.globalAlpha = 0.065 * clamp(avgZ * 1.4, 0.25, 1);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          ctx.fillStyle = inkColor;
+
+          // Pass 1: Washi ink-bleed halo
+          traceBrushContour(pts, isFront ? 1.45 : 1.6, now, maxAgeMs, contourOpts);
+          ctx.globalAlpha = isFront ? 0.055 : 0.06;
+          ctx.fill();
+
+          // Pass 2: Core sumi-e / pigment stroke
+          var contourMeta = traceBrushContour(pts, 1.0, now, maxAgeMs, contourOpts);
+          ctx.globalAlpha = isFront
+            ? (CFG.brushInk === 'ink' ? 0.44 : 0.42)
+            : (CFG.brushInk === 'ink' ? 0.34 : 0.31);
+          ctx.fill();
+
+          // Pass 3: Continuous wispy hair filament (no dashed strokes)
+          var M = pts.length;
+          if (contourMeta && M >= 3) {
+            var normals = contourMeta.normals;
+            var tipTapers = contourMeta.tipTapers;
+            var tailTapers = contourMeta.tailTapers;
+
+            ctx.strokeStyle = inkColor;
+            ctx.lineWidth = isFront ? 0.48 : 0.45;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.globalAlpha = isFront ? 0.18 : 0.14;
+
+            ctx.beginPath();
+            var off0 = Math.sin(now * 0.002) * (1.0 + pts[0].w * 0.4) * CFG.brushWidth * tipTapers[0] * tailTapers[0];
+            ctx.moveTo(pts[0].x + normals[0].x * off0, pts[0].y + normals[0].y * off0);
+            for (var bi = 1; bi < M - 1; bi++) {
+              var curOff = Math.sin(bi * 0.32 + now * 0.002) * (1.0 + pts[bi].w * 0.4) * CFG.brushWidth * tipTapers[bi] * tailTapers[bi];
+              var nxtOff = Math.sin((bi + 1) * 0.32 + now * 0.002) * (1.0 + pts[bi + 1].w * 0.4) * CFG.brushWidth * tipTapers[bi + 1] * tailTapers[bi + 1];
+              var curBx = pts[bi].x + normals[bi].x * curOff;
+              var curBy = pts[bi].y + normals[bi].y * curOff;
+              var nxtBx = pts[bi + 1].x + normals[bi + 1].x * nxtOff;
+              var nxtBy = pts[bi + 1].y + normals[bi + 1].y * nxtOff;
+              ctx.quadraticCurveTo(curBx, curBy, (curBx + nxtBx) * 0.5, (curBy + nxtBy) * 0.5);
+            }
+            var lastOff = Math.sin((M - 1) * 0.32 + now * 0.002) * (1.0 + pts[M - 1].w * 0.4) * CFG.brushWidth * tipTapers[M - 1] * tailTapers[M - 1];
+            ctx.lineTo(pts[M - 1].x + normals[M - 1].x * lastOff, pts[M - 1].y + normals[M - 1].y * lastOff);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      var lastFrame = performance.now();
+
+      function renderFrame(now) {
+        var dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+        lastFrame = now;
+
+        var tSec = state.playing
+          ? state.timeBase + (now - state.basePerf) / 1000
+          : state.timeBase;
+        state.timeSec = tSec;
+        var timeMs = tSec * 1000;
+
+        var activeIdx = getActiveShotIndex(timeMs);
+        var activeShot = activeIdx >= 0 ? state.worldShots[activeIdx] : null;
+        var breath = getBreathEnvelope(timeMs, dt);
+
+        var targetX = 0;
+        var targetY = 0;
+        var targetZoom = 1;
+        var targetAngle = 0;
+
+        if (activeShot) {
+          var shotElapsed = Math.max(0, timeMs - activeShot.line.startMs);
+          var driftZoom = 1 + Math.min(0.035, (shotElapsed / 1000) * 0.008) + breath * 0.018;
+          var driftX = Math.sin(timeMs * 0.0009) * 6;
+          var driftY = Math.cos(timeMs * 0.0007) * 5;
+
+          targetX = activeShot.x + driftX;
+          targetY = activeShot.y + driftY;
+          targetZoom = activeShot.camZoom * driftZoom;
+          targetAngle = activeShot.camAngle + Math.sin(timeMs * 0.0006) * 0.012;
+        } else {
+          targetZoom = 1 + breath * 0.015;
+          targetAngle = Math.sin(now * 0.0004) * 0.008;
+        }
+
+        // Critically damped spring camera (silky smooth, zero overshoot bounce)
+        var stiffness = 18 * CFG.cameraDynamics;
+        var damping = 2 * Math.sqrt(stiffness);
+
+        var ax = (targetX - state.camera.x) * stiffness - state.camera.vx * damping;
+        var ay = (targetY - state.camera.y) * stiffness - state.camera.vy * damping;
+        var az = (targetZoom - state.camera.zoom) * stiffness - state.camera.vZoom * damping;
+        var aa = (targetAngle - state.camera.angle) * stiffness - state.camera.vAngle * damping;
+
+        state.camera.vx += ax * dt;
+        state.camera.vy += ay * dt;
+        state.camera.vZoom += az * dt;
+        state.camera.vAngle += aa * dt;
+
+        state.camera.x += state.camera.vx * dt;
+        state.camera.y += state.camera.vy * dt;
+        state.camera.zoom += state.camera.vZoom * dt;
+        state.camera.angle += state.camera.vAngle * dt;
+
+        // 1. Paint Washi Paper Surface (cached pattern)
+        ctx.fillStyle = state.palette.bg;
+        ctx.fillRect(0, 0, width, height);
+        if (state.paperPattern) {
+          ctx.fillStyle = state.paperPattern;
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        // Soft poetic vignette
+        var vig = ctx.createRadialGradient(
+          width * 0.5, height * 0.5, Math.min(width, height) * 0.28,
+          width * 0.5, height * 0.5, Math.max(width, height) * 0.78
+        );
+        vig.addColorStop(0, 'rgba(255,255,255,0)');
+        vig.addColorStop(1, 'rgba(28,30,34,0.055)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, width, height);
+
+        // 2. Camera Transform into Infinite Paper World Space
+        if (activeIdx >= 0 && state.worldShots.length > 0) {
+          ctx.save();
+          ctx.translate(width * 0.5, height * 0.5);
+          ctx.scale(state.camera.zoom, state.camera.zoom);
+          ctx.rotate(-state.camera.angle);
+          ctx.translate(-state.camera.x, -state.camera.y);
+
+          var maxAgeMs = CFG.brushLength * 1000;
+          var inkColor = CFG.brushInk === 'ink' ? state.palette.primary : state.palette.accent;
+          var brushRuns = null;
+
+          if (CFG.threadMode === 'static') {
+            drawStaticThread(activeIdx);
+          } else {
+            updateThreadPhysics(now, dt, activeIdx, activeShot, timeMs, breath);
+            if (state.brushTrail.length >= 3) {
+              brushRuns = CFG.brushDepth
+                ? splitBrushRuns(state.brushTrail)
+                : [{ layer: 'back', pts: state.brushTrail, isTailRun: true, isHeadRun: true }];
+              drawBrushLayer('back', now, maxAgeMs, inkColor, breath, brushRuns);
+            }
+          }
+
+          // Residual ink trail: only render shots within [activeIdx - trailCount, activeIdx]
+          var trailCount = clamp(Math.round(Number(CFG.trail) || 0), 0, 2);
+          var minShotIdx = Math.max(0, activeIdx - trailCount);
+          for (var si = minShotIdx; si <= activeIdx; si++) {
+            var dist = activeIdx - si;
+            if (dist === 0) {
+              renderShot(state.worldShots[si], timeMs, 1.0, true);
+            } else if (dist === 1) {
+              renderShot(state.worldShots[si], timeMs, 0.16, false);
+            } else if (dist === 2) {
+              renderShot(state.worldShots[si], timeMs, 0.06, false);
+            }
+          }
+
+          if (CFG.threadMode !== 'static' && CFG.brushDepth && brushRuns) {
+            drawBrushLayer('front', now, maxAgeMs, inkColor, breath, brushRuns);
+          }
+
+          ctx.restore();
+        }
+
+        // 3. Optional Cover Print Overlay (only when coverMode === 'show')
+        if (CFG.coverMode === 'show' && canDrawCover(state.coverImage)) {
+          var cardSize = Math.min(86, Math.round(Math.min(width, height) * 0.18));
+          var cx = 18;
+          var cy = 18;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.08)';
+          ctx.shadowBlur = 14;
+          ctx.shadowOffsetY = 4;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(cx - 4, cy - 4, cardSize + 8, cardSize + 8);
+          ctx.shadowBlur = 0;
+          ctx.drawImage(state.coverImage, cx, cy, cardSize, cardSize);
+          ctx.restore();
+        }
+
+        requestAnimationFrame(renderFrame);
+      }
+
+      /* -----------------------------------------------------------------------
+         LIZI Host Protocol
+         ----------------------------------------------------------------------- */
+      function reportError(payload) {
+        try {
+          parent.postMessage({ __c100: 1, type: 'error', payload: payload }, '*');
+        } catch (e) { /* ignore */ }
+      }
+
+      window.addEventListener('error', function (ev) {
+        reportError({
+          message: String((ev && ev.message) || 'error'),
+          stack: ev && ev.error && ev.error.stack ? String(ev.error.stack) : ''
+        });
+      });
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        var r = ev && ev.reason;
+        reportError({
+          message: r && r.message ? String(r.message) : String(r),
+          stack: r && r.stack ? String(r.stack) : ''
+        });
+      });
+
+      function onInit(p) {
+        var prevSongId = state.song && state.song.id != null ? String(state.song.id) : null;
+        var nextSongId = p.song && p.song.id != null ? String(p.song.id) : null;
+        var sameSong = prevSongId !== null && prevSongId === nextSongId;
+
+        state.song = p.song || null;
+        state.lastAccent = p.accent || null;
+        state.durationMs = Math.max(0, num(p.duration, 0) * 1000);
+        state.lines = normalizeLines(p.lines);
+        state.hasCover = !!(p.song && p.song.cover);
+        state.coverSeq++;
+
+        if (!sameSong) {
+          state.timeBase = 0;
+          state.basePerf = performance.now();
+          state.timeSec = 0;
+          state.coverImage = null;
+          state.wordAnchor.valid = false;
+          state.threadHead.valid = false;
+          state.brushTrail = [];
+          state.brushArc = 0;
+          state.lastSampleTime = 0;
+          state.lastBrushW = 3.2 * CFG.brushWidth;
+        }
+
+        if (!sameSong || !state.paletteReady) {
+          applyAccentWashiFallback(p.accent);
+        }
+
+        rebuildWorld(sameSong);
+
+        if (state.hasCover) {
+          loadCoverImage(p.song.cover, state.coverSeq, p.accent);
+        } else {
+          generateProceduralWatercolorCover();
+        }
+      }
+
+      function onTick(p) {
+        if (typeof p.time === 'number' && isFinite(p.time)) {
+          state.timeBase = p.time;
+          state.basePerf = performance.now();
+        }
+        state.playing = !!p.playing;
+      }
+
+      function onBeat(p) {
+        var lvl = clamp(num(p.level, 0), 0, 1);
+        state.externalBeatEnergy = Math.min(1, Math.max(state.externalBeatEnergy, lvl));
+      }
+
+      function onKick(p) {
+        var lvl = clamp(num(p.level, 0), 0, 1);
+        var en = typeof p.energy === 'number' ? clamp(p.energy, 0, 1) : lvl;
+        var softEnergy = Math.max(lvl, en) * 0.75;
+        state.externalBeatEnergy = Math.min(1, Math.max(state.externalBeatEnergy, softEnergy));
+      }
+
+      function onLive(p) {
+        var bpm = num(p.bpm, 0);
+        if (isFinite(bpm) && bpm > 20 && bpm < 300) {
+          state.bpm = bpm;
+        }
+
+        var lvl = clamp(num(p.level, 0), 0, 1);
+        var bass = clamp(num(p.bass, 0), 0, 1);
+        var mid = clamp(num(p.mid, 0), 0, 1);
+        var softEnergy = Math.max(lvl * 0.5, bass * 0.65, mid * 0.45);
+        if (softEnergy > 0.01) {
+          state.externalBeatEnergy = Math.min(1, Math.max(state.externalBeatEnergy, softEnergy));
+        }
+
+        if (typeof p.playing === 'boolean' && p.playing !== state.playing) {
+          if (p.playing) {
+            state.timeBase = state.timeSec;
+            state.basePerf = performance.now();
+          } else {
+            state.timeSec = state.playing
+              ? state.timeBase + (performance.now() - state.basePerf) / 1000
+              : state.timeSec;
+            state.timeBase = state.timeSec;
+            state.basePerf = performance.now();
+          }
+          state.playing = p.playing;
+        }
+      }
+
+      function applySetting(key, value) {
+        var item = ITEM_BY_KEY[key];
+        if (!item) return;
+
+        if (item.type === 'switch') {
+          var b;
+          if (typeof value === 'boolean') b = value;
+          else if (typeof value === 'number' && isFinite(value)) b = value !== 0;
+          else return;
+          CFG[key] = b;
+          return;
+        }
+
+        if (item.type === 'range') {
+          var n = value;
+          if (typeof n === 'string' && n.trim() !== '') n = Number(n);
+          if (typeof n !== 'number' || !isFinite(n)) return;
+          n = clamp(n, item.min, item.max);
+          if (item.step >= 1) n = Math.round(n);
+          if (CFG[key] === n) return;
+          CFG[key] = n;
+
+          if (key === 'seed') {
+            rebuildWorld(true);
+            if (!state.hasCover) generateProceduralWatercolorCover();
+          }
+          return;
+        }
+
+        if (item.type === 'segment') {
+          var v = String(value);
+          var ok = false;
+          for (var i = 0; i < item.options.length; i++) {
+            if (String(item.options[i].v) === v) {
+              ok = true;
+              break;
+            }
+          }
+          if (!ok || CFG[key] === v) return;
+          var prevVal = CFG[key];
+          CFG[key] = v;
+
+          if (key === 'shotOrder' || key === 'layoutPreset') {
+            rebuildWorld(true);
+          } else if (key === 'threadMode') {
+            if (v === 'static') {
+              state.threadHead.valid = false;
+              state.brushTrail = [];
+              state.brushArc = 0;
+            } else if (prevVal === 'static') {
+              state.threadSnapNext = true;
+            }
+          }
+          return;
+        }
+      }
+
+      window.addEventListener('message', function (e) {
+        var d = e.data;
+        if (!d || d.__c100 !== 1) return;
+        var p = d.payload || {};
+
+        if (d.type === 'init') onInit(p);
+        else if (d.type === 'tick') onTick(p);
+        else if (d.type === 'beat') onBeat(p);
+        else if (d.type === 'kick') onKick(p);
+        else if (d.type === 'live') onLive(p);
+        else if (d.type === 'setting') applySetting(p.key, p.value);
+      });
+
+      var lastAct = 0;
+      function postActivity() {
+        var now = performance.now();
+        if (now - lastAct < 140) return;
+        lastAct = now;
+        try {
+          parent.postMessage({ __c100: 1, type: 'activity' }, '*');
+        } catch (e) { /* ignore */ }
+      }
+
+      window.addEventListener('pointermove', postActivity, { passive: true });
+      window.addEventListener('pointerdown', postActivity, { passive: true });
+      window.addEventListener('touchmove', postActivity, { passive: true });
+      window.addEventListener('wheel', postActivity, { passive: true });
+      window.addEventListener('keydown', function (e) {
+        if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        var tag = document.activeElement ? document.activeElement.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        postActivity();
+        try {
+          parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*');
+        } catch (x) { /* ignore */ }
+      });
+
+      /* -----------------------------------------------------------------------
+         Bootstrap
+         ----------------------------------------------------------------------- */
+      state.seedStr = computeSeedString();
+      state.rng = mulberry32(cyrb128(state.seedStr)[0]);
+      generateProceduralWatercolorCover();
+      buildWorldShots();
+      state.basePerf = performance.now();
+      lastFrame = performance.now();
+
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ __c100: 1, type: 'ready' }, '*');
+        } catch (e) { /* ignore */ }
+      }
+
+      requestAnimationFrame(renderFrame);
+    })();
+  </script>
+</body>
+</html>

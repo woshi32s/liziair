@@ -17,7 +17,7 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
   let miniWin = null;
   let expanded = false;
   let openedManually = false;
-  let autoOnMinimize = true;
+  let autoOnMinimize = false;  // 默认关闭：不主动打扰用户，仅在用户手动打开或设置中开启后才出现
   let locked = true;           // 默认锁定在右下角（右键菜单可随时解锁拖动）
   let alwaysOnTop = true;      // 窗口置顶
   let pinned = false;          // 常驻桌面（还原主窗口时不自动隐藏）
@@ -32,12 +32,18 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
 
   const prefFile = () => path.join(app.getPath('userData'), 'mini-player.json');
 
+  const PREF_VERSION = 2;
+
   function loadPref() {
     try {
       const raw = fs.readFileSync(prefFile(), 'utf8');
       const obj = JSON.parse(raw);
       if (obj && typeof obj === 'object') {
-        if (typeof obj.autoOnMinimize === 'boolean') autoOnMinimize = obj.autoOnMinimize;
+        /* v2 起默认关闭「最小化自动弹出」：旧版无 prefVersion 时不继承旧默认值 true，
+           避免升级用户继续被反复弹出的迷你窗打扰；用户显式开启后会按 v2 持久化。 */
+        if (Number(obj.prefVersion) >= PREF_VERSION && typeof obj.autoOnMinimize === 'boolean') {
+          autoOnMinimize = obj.autoOnMinimize;
+        }
         if (typeof obj.locked === 'boolean') locked = obj.locked;
         if (typeof obj.alwaysOnTop === 'boolean') alwaysOnTop = obj.alwaysOnTop;
         if (typeof obj.pinned === 'boolean') pinned = obj.pinned;
@@ -56,6 +62,7 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
     saveTimer = setTimeout(() => {
       try {
         fs.writeFileSync(prefFile(), JSON.stringify({
+          prefVersion: PREF_VERSION,
           autoOnMinimize,
           locked,
           alwaysOnTop,
@@ -271,6 +278,16 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
     return getState();
   }
 
+  /* 用户主动点关闭迷你窗：不仅立刻隐藏，还关闭「最小化自动弹出」与「常驻桌面」，
+     避免下次最小化又自动弹出来打扰；用户随时可在设置/右键/播控面板重新开启。 */
+  function dismissCompletely() {
+    let changed = false;
+    if (autoOnMinimize) { autoOnMinimize = false; changed = true; }
+    if (pinned) { pinned = false; changed = true; }
+    if (changed) savePrefSoon();
+    return close();
+  }
+
   function toggle() {
     if (isOpen()) return close();
     return open({ manual: true });
@@ -300,14 +317,16 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
 
   loadPref();
 
-  ipcMain.handle('mini:getState', () => getState());
-  ipcMain.handle('mini:setAutoOnMinimize', (_e, on) => {
+  function setAutoOnMinimize(on) {
     autoOnMinimize = !!on;
     savePrefSoon();
     pushState();
     if (log) log('[mini-player] 最小化自动显示迷你窗：' + (autoOnMinimize ? '开' : '关'));
     return getState();
-  });
+  }
+
+  ipcMain.handle('mini:getState', () => getState());
+  ipcMain.handle('mini:setAutoOnMinimize', (_e, on) => setAutoOnMinimize(on));
   ipcMain.handle('mini:toggle', () => toggle());
   ipcMain.handle('mini:setOpen', (_e, on, opts) => (on ? open({ manual: !(opts && opts.manual === false) }) : close()));
 
@@ -417,8 +436,8 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
         },
       },
       {
-        label: '关闭迷你窗',
-        click: () => close(),
+        label: '关闭迷你窗（不再自动弹出）',
+        click: () => dismissCompletely(),
       },
     ]);
     try {
@@ -435,7 +454,7 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
   ipcMain.on('mini:action', (_e, cmd) => {
     if (!cmd) return;
     if (cmd === 'close') {
-      close();
+      dismissCompletely();
       return;
     }
     if (cmd === 'restoreMain') {
@@ -457,6 +476,8 @@ function registerMiniPlayer({ app, ipcMain, BrowserWindow, Menu, screen, getWin,
   return {
     open,
     close,
+    dismissCompletely,
+    setAutoOnMinimize,
     toggle,
     isOpen,
     getState,

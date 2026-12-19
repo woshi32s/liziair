@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>672 · 啵啵白纸</title>
+<style>
+@font-face {
+  font-family: 'DynaPuff700';
+  src: url('assets/fonts/672-dynapuff-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007F, U+00A0-00FF, U+0100-024F, U+2000-206F;
+}
+@font-face {
+  font-family: 'KNBobohei';
+  src: url('assets/fonts/672-knbobohei.woff2') format('woff2'),
+       url('assets/fonts/672-knbobohei.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ZCOOLKuaiLeFallback';
+  src: url('../assets/fonts/ZCOOLKuaiLe-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --paper-bg: #FAF9F6;
+  --ink-color: #232028;
+  --hud-color: rgba(35, 32, 40, 0.28);
+  --shadow-c1: rgba(35, 30, 48, 0.14);
+  --shadow-c2: rgba(35, 30, 48, 0.16);
+  --font-bobo: 'DynaPuff700', 'KNBobohei', 'ZCOOLKuaiLeFallback', 'Hiragino Maru Gothic ProN', 'Yuanti SC', 'PingFang SC', sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--paper-bg);
+  color: var(--ink-color);
+  font-family: var(--font-bobo);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  transition: background-color 0.32s ease, color 0.32s ease;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8vh 8vw;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#beatRig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.line {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  max-width: 84vw;
+  transform: translate3d(-50%, -50%, 0);
+  text-align: center;
+  line-height: 1.42;
+  letter-spacing: 0.03em;
+  font-weight: 700;
+  color: var(--ink-color);
+  word-break: normal;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.line.is-leaving {
+  opacity: 0;
+  transform: translate3d(-50%, calc(-50% - 10px), 0) scale(0.92);
+  transition: transform 240ms cubic-bezier(0.32, 0, 0.67, 0), opacity 220ms ease;
+}
+
+.word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.ch {
+  display: inline-block;
+  transform-origin: 50% 82%;
+  white-space: pre;
+  color: var(--ink-color);
+  text-shadow: 0 2px 3px var(--shadow-c1), 0 12px 24px var(--shadow-c2);
+  will-change: transform, opacity;
+}
+
+.sp {
+  display: inline-block;
+  width: 0.34em;
+  height: 0.1em;
+  pointer-events: none;
+}
+
+#hud {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom, 22px));
+  transform: translate3d(-50%, 0, 0);
+  max-width: 76vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: 'KNBobohei', 'ZCOOLKuaiLeFallback', 'PingFang SC', sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: var(--hud-color);
+  pointer-events: none;
+  transition: opacity 0.25s ease, color 0.32s ease;
+}
+
+#hud.is-hidden {
+  opacity: 0;
+}
+
+/* 2026-11-16 自定义背景（只留歌词）
+   默认 display:none，未开启时完全不参与渲染。
+   容器固定铺满视口，里面按 bgImgKind 动态放 <img> 或 <video>。
+   媒体元素尺寸/偏移全部由 Crop 公式写 inline style，所以这里不能再写
+   object-fit / width:100%（会和裁切公式互相抵消）。 */
+#photoBg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#photoBg .bg-media {
+  position: absolute;
+  display: block;
+}
+#photoShade {
+  position: fixed;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  background: rgba(var(--photo-shade-rgb, 0, 0, 0), var(--photo-shade, 0.2));
+}
+html.photo-bg #photoBg,
+html.photo-bg #photoShade { display: block; }
+html.photo-bg #hud { display: none; }
+/* 自动对比：JS 按照片中心区域的平均色在深/浅两种字色里挑对比度高的，
+   再补一层同极性遮罩和投影。类选择器比 .line/.ch 更具体，不会碰默认路径。 */
+html.photo-bg #stage .line,
+html.photo-bg #stage .line .ch {
+  color: var(--photo-ink, #F7F5F1);
+}
+html.photo-bg #stage .line .ch {
+  text-shadow: 0 2px 3px var(--photo-shadow-c1), 0 12px 24px var(--photo-shadow-c2);
+}
+
+#sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body, #hud {
+    transition: none;
+  }
+  .line.is-leaving {
+    transform: translate3d(-50%, -50%, 0);
+    transition: opacity 200ms ease;
+  }
+}
+</style>
+</head>
+<body>
+<div id="photoBg" aria-hidden="true"></div>
+<div id="photoShade" aria-hidden="true"></div>
+<div id="stage" aria-hidden="true">
+  <div id="beatRig"></div>
+</div>
+<div id="hud" aria-hidden="true"></div>
+<div id="sr" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 1) 面板声明（脚本顶层同步声明） ---------- */
+  window.__stagePanel = {
+    title: '啵啵白纸',
+    hint: '「封面」按专辑主辅双色自动配色；「自定义」可用下方调色板；「背景字体对调」可互换底色与字色。',
+    items: [
+      {
+        key: 'theme',
+        label: '画布纸色',
+        type: 'segment',
+        def: 'milk',
+        options: [
+          { v: 'milk',   t: '奶白' },
+          { v: 'pure',   t: '纯白' },
+          { v: 'blush',  t: '奶樱' },
+          { v: 'mint',   t: '薄荷' },
+          { v: 'cover',  t: '封面' },
+          { v: 'custom', t: '自定义' }
+        ]
+      },
+      /* 2026-11-16 自定义背景：独立开关 + 图片，默认关。
+         没有并进 theme 档位，是因为 theme 切到「封面」会被换歌自动重算、
+         「自定义」又被 bgColor/inkColor 绑着；做成独立开关才能保证：
+         关着 = 原形态 100% 不变，开着且传了图才进入「只留歌词」。
+         这一项不做 Android 过滤。 */
+      { key: 'customBg', label: '自定义背景（只留歌词）', type: 'switch', def: false },
+      /* 2026-11-16 type:'media'：宿主额外推送 bgImgKind / bgImgCrop 伴随键 */
+      { key: 'bgImg',    label: '背景图片', type: 'media', def: '' },
+      { key: 'swapColors', label: '背景字体对调', type: 'switch', def: false },
+      { key: 'bgColor',  label: '背景颜色', type: 'color', def: '#FAF9F6' },
+      { key: 'inkColor', label: '字体颜色', type: 'color', def: '#232028' },
+      { key: 'bounce',  label: 'Q弹力度',  type: 'range',  min: 0.2, max: 1.8, step: 0.05, def: 1.8 },
+      { key: 'stagger', label: '逐字间隔', type: 'range',  min: 15,  max: 135, step: 5,    def: 55 },
+      { key: 'shadow',  label: '浮空投影', type: 'range',  min: 0,   max: 1.5, step: 0.05, def: 0.7 },
+      { key: 'size',    label: '字号倍率', type: 'range',  min: 0.7, max: 1.5, step: 0.05, def: 1.0 },
+      { key: 'beatPop', label: '节拍轻弹', type: 'switch', def: true },
+      { key: 'hud',     label: '底部歌名', type: 'switch', def: true }
+    ]
+  };
+
+  /* ---------- 2) 主题与配置 ---------- */
+  var THEMES = {
+    milk:  { bg: '#FAF9F6', ink: '#232028', shadowRgb: '35, 30, 48',   hudRgb: '35, 32, 40' },
+    pure:  { bg: '#FFFFFF', ink: '#18181B', shadowRgb: '24, 24, 34',   hudRgb: '24, 24, 27' },
+    blush: { bg: '#FFF7FA', ink: '#3B2430', shadowRgb: '110, 48, 74',  hudRgb: '59, 36, 48' },
+    mint:  { bg: '#F4FBF8', ink: '#1E322C', shadowRgb: '28, 66, 54',   hudRgb: '30, 50, 44' }
+  };
+
+  var CFG = {
+    theme: 'milk',
+    swapColors: false,
+    bgColor: '#FAF9F6',
+    inkColor: '#232028',
+    bounce: 1.8,
+    stagger: 55,
+    shadow: 0.7,
+    size: 1.0,
+    beatPop: true,
+    hud: true,
+    shake: true,
+    /* 2026-11-16 自定义背景，默认关；关着时原形态路径不变。
+       bgImgKind 缺省 image，bgImgCrop 缺省整幅（视觉上铺满舞台） */
+    customBg: false,
+    bgImg: '',
+    bgImgKind: 'image',
+    bgImgCrop: { x: 0, y: 0, w: 1, h: 1 }
+  };
+
+  var COVER = {
+    src: '',
+    gen: 0,
+    state: 'idle',
+    bg: '#FAF9F6',
+    ink: '#232028'
+  };
+
+  /* ---------- 3) 舞台状态与自检口 ---------- */
+  var S = {
+    lines: [],
+    idx: -1,
+    t: 0,
+    playing: false,
+    frames: 0,
+    duration: 0,
+    didInit: false,
+    song: { id: '', name: '', artists: '' },
+    seek: false,
+    endFade: false,
+    beat: 0,
+    live: { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 }
+  };
+
+  var activeNode = null;
+  var leavingNodes = [];
+
+  window.__stage = function () {
+    return {
+      lines: S.lines.length,
+      idx: S.idx,
+      t: +S.t.toFixed(2),
+      playing: S.playing,
+      frames: S.frames,
+      gl: false,
+      theme: CFG.theme,
+      swapColors: CFG.swapColors,
+      coverReady: COVER.state === 'ready',
+      bgColor: CFG.bgColor,
+      inkColor: CFG.inkColor,
+      chars: activeNode ? activeNode.chars.length : 0
+    };
+  };
+
+  /* ---------- 4) DOM 与工具 ---------- */
+  var rootStyle = document.documentElement.style;
+  var beatRig = document.getElementById('beatRig');
+  var hudEl = document.getElementById('hud');
+  var srEl = document.getElementById('sr');
+  var photoBgEl = document.getElementById('photoBg');
+
+  /* 2026-11-16 自定义背景（只留歌词）：只存运行时状态，不写回 CFG.inkColor，
+     免得把用户自己的主题配色改掉。
+     media 是当前挂载的 img/video；kind 变化或 URL 变化才重建。 */
+  var PHOTO = {
+    url: '', kind: 'image', crop: { x: 0, y: 0, w: 1, h: 1 },
+    media: null, ready: false, gen: 0, rgb: [128, 128, 128]
+  };
+
+  var W = 1, H = 1;
+  var stopped = false;
+  var rafId = 0;
+  var readySent = false;
+  var readyTimer = 0;
+  var rzTimer = 0;
+  var lastFrameMs = 0;
+  var lastTickAt = 0;
+  var lastTickT = 0;
+  var lastActivityAt = 0;
+  var lastSrText = '';
+  var lastBeatTr = '';
+
+  var mqRM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var RM = !!(mqRM && mqRM.matches);
+
+  function num(v, d) {
+    v = Number(v);
+    return isFinite(v) ? v : d;
+  }
+
+  function clamp(v, a, b) {
+    return v < a ? a : (v > b ? b : v);
+  }
+
+  function nowMs() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+
+  function readSize() {
+    W = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+    H = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+  }
+
+  /* ---------- 5) 颜色、封面取双色与投影变量（仅设置/封面变更时更新） ---------- */
+  function normHex(v, fb) {
+    var s = (typeof v === 'string') ? v.trim() : '';
+    return /^#[0-9a-f]{6}$/i.test(s) ? s.toUpperCase() : fb;
+  }
+
+  function hexToRgb(hex) {
+    var h = normHex(hex, '#000000').slice(1);
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16)
+    ];
+  }
+
+  function rgbToHex(rgb) {
+    function part(n) {
+      var v = clamp(Math.round(n), 0, 255).toString(16).toUpperCase();
+      return v.length < 2 ? '0' + v : v;
+    }
+    return '#' + part(rgb[0]) + part(rgb[1]) + part(rgb[2]);
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    s = clamp(s, 0, 1);
+    l = clamp(l, 0, 1);
+    if (s === 0) {
+      var v = Math.round(l * 255);
+      return [v, v, v];
+    }
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    var p = 2 * l - q;
+    return [
+      Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+      Math.round(hue2rgb(p, q, h) * 255),
+      Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+    ];
+  }
+
+  function relLum(rgb) {
+    function ch(c) {
+      c /= 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+  }
+
+  function contrastRatio(rgbA, rgbB) {
+    var l1 = relLum(rgbA), l2 = relLum(rgbB);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  function buildCoverThemePair(primary, secondary) {
+    var h1 = rgbToHsl(primary[0], primary[1], primary[2]);
+    var h2 = rgbToHsl(secondary[0], secondary[1], secondary[2]);
+    var paperHsl = (h1[2] >= h2[2]) ? h1 : h2;
+    var inkHsl = (h1[2] >= h2[2]) ? h2 : h1;
+
+    var hp = paperHsl[0];
+    var sp = paperHsl[1] > 0.08 ? clamp(paperHsl[1] * 0.58, 0.14, 0.42) : paperHsl[1];
+    var lp = clamp(0.84 + (paperHsl[2] - 0.5) * 0.08, 0.80, 0.92);
+
+    var hi = inkHsl[0];
+    var si = inkHsl[1] > 0.08 ? clamp(inkHsl[1] * 0.85, 0.20, 0.68) : inkHsl[1];
+    var li = clamp(0.24 + (inkHsl[2] - 0.3) * 0.08, 0.18, 0.32);
+
+    var bgRgb = hslToRgb(hp, sp, lp);
+    var inkRgb = hslToRgb(hi, si, li);
+
+    for (var guard = 0; guard < 10 && contrastRatio(bgRgb, inkRgb) < 4.5; guard++) {
+      lp = Math.min(0.97, lp + 0.018);
+      li = Math.max(0.08, li - 0.025);
+      bgRgb = hslToRgb(hp, sp, lp);
+      inkRgb = hslToRgb(hi, si, li);
+    }
+
+    return { bg: rgbToHex(bgRgb), ink: rgbToHex(inkRgb) };
+  }
+
+  function coverSrc(u) {
+    if (Array.isArray(u)) u = u[0];
+    if (!u || typeof u !== 'string') return '';
+    u = u.trim();
+    if (!u) return '';
+    if (u.charAt(0) === '/' && u.charAt(1) !== '/') return u;
+    if (/^(data:|blob:)/i.test(u)) return u;
+    if (/^https?:\/\//i.test(u)) {
+      if (u.indexOf(location.origin) === 0) return u;
+      return '/api/img?url=' + encodeURIComponent(u.indexOf('?') >= 0 ? u : u + '?param=300y300');
+    }
+    return '';
+  }
+
+  function applyAccentFallback(accent, song) {
+    var p = null;
+    if (Array.isArray(accent) && accent.length >= 3 &&
+        isFinite(Number(accent[0])) && isFinite(Number(accent[1])) && isFinite(Number(accent[2]))) {
+      p = [
+        clamp(Math.round(Number(accent[0])), 0, 255),
+        clamp(Math.round(Number(accent[1])), 0, 255),
+        clamp(Math.round(Number(accent[2])), 0, 255)
+      ];
+    } else {
+      var seedStr = (song && (song.id || song.name)) ? String(song.id || song.name) : 'bobo';
+      var hash = 0;
+      for (var i = 0; i < seedStr.length; i++) {
+        hash = ((hash << 5) - hash + seedStr.charCodeAt(i)) | 0;
+      }
+      var hue = Math.abs(hash) % 360;
+      p = hslToRgb(hue, 0.52, 0.72);
+    }
+    var pHsl = rgbToHsl(p[0], p[1], p[2]);
+    var sRgb = hslToRgb((pHsl[0] + 34) % 360, clamp(pHsl[1] * 0.85, 0.25, 0.72), 0.26);
+    var lRgb = hslToRgb(pHsl[0], clamp(pHsl[1] * 0.55, 0.14, 0.42), 0.88);
+    var pair = buildCoverThemePair(lRgb, sRgb);
+    COVER.bg = pair.bg;
+    COVER.ink = pair.ink;
+  }
+
+  function extractCoverPair(img) {
+    if (!img) return null;
+    var w = 48, h = 48;
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var g = null;
+    try { g = cv.getContext('2d', { willReadFrequently: true }); } catch (_) { g = null; }
+    if (!g) return null;
+    try { g.drawImage(img, 0, 0, w, h); } catch (_) { return null; }
+    var data;
+    try { data = g.getImageData(0, 0, w, h).data; } catch (_) { return null; }
+
+    var buckets = [];
+    for (var b = 0; b < 12; b++) {
+      buckets.push({ r: 0, g: 0, b: 0, w: 0, hSum: 0 });
+    }
+    var allPx = [];
+
+    for (var i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 16) continue;
+      var r = data[i], gg = data[i + 1], bb = data[i + 2];
+      var hsl = rgbToHsl(r, gg, bb);
+      var lum = 0.2126 * r + 0.7152 * gg + 0.0722 * bb;
+      allPx.push([r, gg, bb, lum]);
+
+      if (hsl[2] < 0.08 || hsl[2] > 0.94 || hsl[1] < 0.14) continue;
+      var bi = Math.floor(hsl[0] / 30) % 12;
+      var wt = 0.4 + 0.6 * hsl[1];
+      buckets[bi].r += r * wt;
+      buckets[bi].g += gg * wt;
+      buckets[bi].b += bb * wt;
+      buckets[bi].w += wt;
+    }
+
+    if (!allPx.length) return null;
+    allPx.sort(function (a, b) { return a[3] - b[3]; });
+
+    function avgSlice(startRatio, endRatio) {
+      var sIdx = Math.floor(allPx.length * startRatio);
+      var eIdx = Math.floor(allPx.length * endRatio);
+      if (eIdx <= sIdx) eIdx = Math.min(allPx.length, sIdx + 1);
+      var sr = 0, sg = 0, sb = 0, cnt = 0;
+      for (var k = sIdx; k < eIdx; k++) {
+        sr += allPx[k][0]; sg += allPx[k][1]; sb += allPx[k][2]; cnt++;
+      }
+      return cnt ? [sr / cnt, sg / cnt, sb / cnt] : [128, 128, 128];
+    }
+
+    var darkMean = avgSlice(0, 0.20);
+    var lightMean = avgSlice(0.80, 1.0);
+
+    var activeBuckets = [];
+    for (var m = 0; m < 12; m++) {
+      if (buckets[m].w > 0) {
+        var avg = [buckets[m].r / buckets[m].w, buckets[m].g / buckets[m].w, buckets[m].b / buckets[m].w];
+        var avgH = rgbToHsl(avg[0], avg[1], avg[2])[0];
+        activeBuckets.push({ rgb: avg, w: buckets[m].w, h: avgH });
+      }
+    }
+
+    if (!activeBuckets.length) {
+      return { primary: lightMean, secondary: darkMean };
+    }
+
+    activeBuckets.sort(function (a, b) { return b.w - a.w; });
+    var primary = activeBuckets[0].rgb;
+    var pH = activeBuckets[0].h;
+    var secondary = null;
+
+    for (var n = 1; n < activeBuckets.length; n++) {
+      var dh = Math.abs(activeBuckets[n].h - pH);
+      if (dh > 180) dh = 360 - dh;
+      if (dh >= 34 && activeBuckets[n].w >= activeBuckets[0].w * 0.08) {
+        secondary = activeBuckets[n].rgb;
+        break;
+      }
+    }
+
+    if (!secondary) {
+      var pL = rgbToHsl(primary[0], primary[1], primary[2])[2];
+      secondary = (pL >= 0.5) ? darkMean : lightMean;
+      var sHsl = rgbToHsl(secondary[0], secondary[1], secondary[2]);
+      if (Math.abs(sHsl[2] - pL) < 0.18) {
+        secondary = hslToRgb((pH + 34) % 360, 0.45, pL >= 0.5 ? 0.24 : 0.88);
+      }
+    }
+
+    return { primary: primary, secondary: secondary };
+  }
+
+  function loadCover(rawCover, accent, song) {
+    var src = coverSrc(rawCover);
+    if (src && src === COVER.src && COVER.state === 'ready') return;
+
+    var gen = ++COVER.gen;
+    COVER.src = src;
+    applyAccentFallback(accent, song);
+
+    if (!src) {
+      COVER.state = 'fallback';
+      if (CFG.theme === 'cover') applyThemeAndShadow();
+      return;
+    }
+
+    COVER.state = 'loading';
+    if (CFG.theme === 'cover') applyThemeAndShadow();
+
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (gen !== COVER.gen || stopped) return;
+      var pair = null;
+      try { pair = extractCoverPair(img); } catch (_) { pair = null; }
+      if (pair) {
+        var themePair = buildCoverThemePair(pair.primary, pair.secondary);
+        COVER.bg = themePair.bg;
+        COVER.ink = themePair.ink;
+        COVER.state = 'ready';
+      } else {
+        COVER.state = 'fallback';
+      }
+      if (CFG.theme === 'cover') applyThemeAndShadow();
+    };
+    img.onerror = function () {
+      if (gen !== COVER.gen || stopped) return;
+      COVER.state = 'fallback';
+      if (CFG.theme === 'cover') applyThemeAndShadow();
+    };
+    img.src = src;
+  }
+
+  function applyThemeAndShadow() {
+    var sh = clamp(CFG.shadow, 0, 1.5);
+    var bgHex, inkHex, presetTh = null;
+
+    if (CFG.theme === 'cover') {
+      bgHex = normHex(COVER.bg, '#FAF9F6');
+      inkHex = normHex(COVER.ink, '#232028');
+    } else if (CFG.theme === 'custom') {
+      bgHex = normHex(CFG.bgColor, '#FAF9F6');
+      inkHex = normHex(CFG.inkColor, '#232028');
+      CFG.bgColor = bgHex;
+      CFG.inkColor = inkHex;
+    } else {
+      presetTh = THEMES[CFG.theme] || THEMES.milk;
+      bgHex = presetTh.bg;
+      inkHex = presetTh.ink;
+    }
+
+    if (CFG.swapColors) {
+      var tmp = bgHex;
+      bgHex = inkHex;
+      inkHex = tmp;
+    }
+
+    if (!CFG.swapColors && presetTh) {
+      rootStyle.setProperty('--paper-bg', presetTh.bg);
+      rootStyle.setProperty('--ink-color', presetTh.ink);
+      rootStyle.setProperty('--hud-color', 'rgba(' + presetTh.hudRgb + ', 0.28)');
+      rootStyle.setProperty('--shadow-c1', 'rgba(' + presetTh.shadowRgb + ', ' + (0.20 * sh).toFixed(3) + ')');
+      rootStyle.setProperty('--shadow-c2', 'rgba(' + presetTh.shadowRgb + ', ' + (0.23 * sh).toFixed(3) + ')');
+      /* 2026-11-16 photo 模式下主题/投影强度仍可能被改，重算一次自动字色 */
+      if (photoActive()) applyPhotoInk();
+      return;
+    }
+
+    var bgRgb = hexToRgb(bgHex);
+    var inkRgb = hexToRgb(inkHex);
+    var bgLum = (0.2126 * bgRgb[0] + 0.7152 * bgRgb[1] + 0.0722 * bgRgb[2]) / 255;
+
+    rootStyle.setProperty('--paper-bg', bgHex);
+    rootStyle.setProperty('--ink-color', inkHex);
+
+    var hudAlpha = bgLum < 0.45 ? 0.40 : 0.30;
+    rootStyle.setProperty('--hud-color', 'rgba(' + inkRgb[0] + ',' + inkRgb[1] + ',' + inkRgb[2] + ',' + hudAlpha + ')');
+
+    if (bgLum >= 0.45) {
+      var sr = Math.round(28 * 0.85 + bgRgb[0] * 0.15);
+      var sg = Math.round(24 * 0.85 + bgRgb[1] * 0.15);
+      var sb = Math.round(38 * 0.85 + bgRgb[2] * 0.15);
+      var shRgb = sr + ',' + sg + ',' + sb;
+      rootStyle.setProperty('--shadow-c1', 'rgba(' + shRgb + ',' + (0.20 * sh).toFixed(3) + ')');
+      rootStyle.setProperty('--shadow-c2', 'rgba(' + shRgb + ',' + (0.23 * sh).toFixed(3) + ')');
+    } else {
+      rootStyle.setProperty('--shadow-c1', 'rgba(0,0,0,' + (0.45 * sh).toFixed(3) + ')');
+      rootStyle.setProperty('--shadow-c2', 'rgba(0,0,0,' + (0.38 * sh).toFixed(3) + ')');
+    }
+    if (photoActive()) applyPhotoInk();
+  }
+
+  /* ==========================================================
+     2026-11-16 自定义背景（只留歌词）
+     开关默认 false；关着时下面所有分支都不会影响原形态。
+     字色不改写 CFG.inkColor，而是用 --photo-ink/--photo-shadow-* 做会话级覆盖，
+     退出时不残留用户设置。
+     ========================================================== */
+  function photoActive() {
+    return !!(CFG.customBg && PHOTO.ready && PHOTO.media);
+  }
+
+  /* 2026-11-16 取景框归一化：非法/缺省一律整幅，保证默认视觉与旧版一致 */
+  function normCrop(v) {
+    if (!v || typeof v !== 'object') return { x: 0, y: 0, w: 1, h: 1 };
+    var x = Number(v.x), y = Number(v.y), w = Number(v.w), h = Number(v.h);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) {
+      return { x: 0, y: 0, w: 1, h: 1 };
+    }
+    return {
+      x: clamp(x, 0, 1), y: clamp(y, 0, 1),
+      w: clamp(w, 0.001, 1), h: clamp(h, 0.001, 1)
+    };
+  }
+
+  /* 2026-11-16 裁切（cover 语义，与 629/631 的 UV 采样一致）：
+     取景区先等比缩放到刚好盖住舞台，多出来的部分居中裁掉，不拉伸变形。
+     取景框比例 == 舞台比例时与 width=W/w、left=-x*W/w 的旧公式逐像素相同；
+     Crop 默认 {0,0,1,1} 时就是原图 cover 铺满。
+     源尺寸未知时先退回铺满公式，媒体就绪后会再算一次。 */
+  function applyPhotoCrop() {
+    var m = PHOTO.media;
+    if (!m) return;
+    var c = PHOTO.crop || { x: 0, y: 0, w: 1, h: 1 };
+    var w = (c.w > 0) ? c.w : 1;
+    var h = (c.h > 0) ? c.h : 1;
+    var SW = 0, SH = 0;
+    if (m.tagName === 'VIDEO') { SW = m.videoWidth || 0; SH = m.videoHeight || 0; }
+    else { SW = m.naturalWidth || 0; SH = m.naturalHeight || 0; }
+    var cw = w * SW, ch = h * SH;
+    m.style.position = 'absolute';
+    if (SW > 0 && SH > 0 && cw > 0 && ch > 0 &&
+        Math.abs(cw / ch - W / H) > 1e-9) {
+      /* 比例不一致：cover 缩放 + 取景区中心对齐舞台中心 */
+      var s = Math.max(W / cw, H / ch);
+      m.style.width = (SW * s) + 'px';
+      m.style.height = (SH * s) + 'px';
+      m.style.left = (W / 2 - (c.x + w / 2) * SW * s) + 'px';
+      m.style.top = (H / 2 - (c.y + h / 2) * SH * s) + 'px';
+    } else {
+      /* 比例一致（宿主锁了取景框比例）：与旧公式逐像素相同 */
+      m.style.width = (W / w) + 'px';
+      m.style.height = (H / h) + 'px';
+      m.style.left = (-c.x * W / w) + 'px';
+      m.style.top = (-c.y * H / h) + 'px';
+    }
+  }
+
+  function pausePhotoVideo() {
+    var m = PHOTO.media;
+    if (m && m.tagName === 'VIDEO') { try { m.pause(); } catch (_) {} }
+  }
+  function resumePhotoVideo() {
+    var m = PHOTO.media;
+    if (!m || m.tagName !== 'VIDEO' || stopped || RM || document.hidden || !photoActive()) return;
+    if (!m.paused) return; /* 同一 URL 的重复推送不重播 */
+    try {
+      var pr = m.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (_) {}
+  }
+
+  /* 2026-11-16 销毁媒体：视频 pause + 清 src + load()，释放 blob 解码器 */
+  function disposePhotoMedia() {
+    var m = PHOTO.media;
+    if (!m) return;
+    try {
+      if (m.tagName === 'VIDEO') {
+        try { m.pause(); } catch (_) {}
+        m.removeAttribute('src');
+        try { m.load(); } catch (_) {}
+      } else {
+        m.removeAttribute('src');
+      }
+    } catch (_) {}
+    if (m.parentNode) m.parentNode.removeChild(m);
+    PHOTO.media = null;
+    PHOTO.ready = false;
+  }
+
+  /* 中心加权取样：歌词总在画面中间，只看全图平均会被四角骗。
+     透明 PNG 先铺当前纸色再画，采样结果才等于用户实际看到的合成色。 */
+  function photoAvgColor(img) {
+    try {
+      var c = document.createElement('canvas');
+      c.width = 32; c.height = 32;
+      var x = c.getContext('2d');
+      if (!x) return null;
+      try {
+        var bgc = (window.getComputedStyle ? getComputedStyle(document.body).backgroundColor : '') || '';
+        if (bgc) { x.fillStyle = bgc; x.fillRect(0, 0, 32, 32); }
+      } catch (_) {}
+      x.drawImage(img, 0, 0, 32, 32);
+      var d = x.getImageData(0, 0, 32, 32).data;
+      var sr = 0, sg = 0, sb = 0, ws = 0;
+      for (var yy = 0; yy < 32; yy++) {
+        for (var xx = 0; xx < 32; xx++) {
+          var i = (yy * 32 + xx) * 4;
+          var dx = (xx - 15.5) / 16, dy = (yy - 15.5) / 16;
+          var w = 1 / (1 + (dx * dx + dy * dy) * 1.6);
+          sr += d[i] * w; sg += d[i + 1] * w; sb += d[i + 2] * w; ws += w;
+        }
+      }
+      if (!ws) return null;
+      return [Math.round(sr / ws), Math.round(sg / ws), Math.round(sb / ws)];
+    } catch (_) { return null; }
+  }
+
+  /* 判断规则：在暖白和原来的墨色之间，按 WCAG 对比度挑高的那个；
+     对比不足时补一层反极性遮罩（白字压深、深字压浅），越差越厚；
+     投影颜色也跟着字色走，强度仍乘用户的「浮空投影」倍率。 */
+  function applyPhotoInk() {
+    var sh = clamp(CFG.shadow, 0, 1.5);
+    var avg = PHOTO.rgb || [128, 128, 128];
+    var light = [247, 245, 241];
+    var dark = [35, 32, 40];
+    var crL = contrastRatio(light, avg);
+    var crD = contrastRatio(dark, avg);
+    var useLight = crL >= crD;
+    var best = Math.max(crL, crD);
+
+    rootStyle.setProperty('--photo-ink', rgbToHex(useLight ? light : dark));
+
+    var need = clamp((6 - best) / 6, 0, 1);
+    var alpha = 0.12 + need * 0.30;
+    rootStyle.setProperty('--photo-shade-rgb', useLight ? '0,0,0' : '255,255,255');
+    rootStyle.setProperty('--photo-shade', alpha.toFixed(3));
+
+    if (useLight) {
+      rootStyle.setProperty('--photo-shadow-c1', 'rgba(0,0,0,' + (0.55 * sh).toFixed(3) + ')');
+      rootStyle.setProperty('--photo-shadow-c2', 'rgba(0,0,0,' + (0.45 * sh).toFixed(3) + ')');
+    } else {
+      rootStyle.setProperty('--photo-shadow-c1', 'rgba(0,0,0,' + (0.28 * sh).toFixed(3) + ')');
+      rootStyle.setProperty('--photo-shadow-c2', 'rgba(0,0,0,' + (0.22 * sh).toFixed(3) + ')');
+    }
+  }
+
+  function applyPhotoMode() {
+    var on = photoActive();
+    document.documentElement.classList.toggle('photo-bg', on);
+    if (on) {
+      applyPhotoInk();
+      resumePhotoVideo();
+    } else {
+      /* 自定义背景关掉 / 媒体没就绪时，视频不能继续空转解码 */
+      pausePhotoVideo();
+    }
+  }
+
+  function applyPhotoImage() {
+    var url = (typeof CFG.bgImg === 'string') ? CFG.bgImg.trim() : '';
+    var kind = (CFG.bgImgKind === 'video') ? 'video' : 'image';
+    PHOTO.crop = normCrop(CFG.bgImgCrop);
+
+    if (!url) {
+      var had = !!(PHOTO.url || PHOTO.media);
+      PHOTO.url = ''; PHOTO.gen++;
+      disposePhotoMedia();
+      /* 宿主默认也会推一遍空字符串；不在 photo 模式就什么都不做，默认路径零改动 */
+      if (had && document.documentElement.classList.contains('photo-bg')) applyPhotoMode();
+      return;
+    }
+
+    /* 2026-11-16 重复推同一个 URL：不重建、不重播，只按新裁切重排 */
+    if (url === PHOTO.url && kind === PHOTO.kind && PHOTO.media) {
+      applyPhotoCrop();
+      return;
+    }
+
+    var gen = ++PHOTO.gen;
+    var prevUrl = PHOTO.url, prevKind = PHOTO.kind;
+    PHOTO.url = url;
+    PHOTO.kind = kind;
+    /* 类型切换或换源：先拆旧节点，保证同一个容器里永远只有一路媒体 */
+    disposePhotoMedia();
+    if (!photoBgEl) return;
+
+    var m;
+    if (kind === 'video') {
+      m = document.createElement('video');
+      m.className = 'bg-media';
+      m.muted = true;
+      m.loop = true;
+      m.playsInline = true;
+      m.autoplay = true;
+      m.preload = 'auto';
+      m.setAttribute('playsinline', '');
+      m.setAttribute('webkit-playsinline', '');
+      var onVideoReady = function () {
+        if (gen !== PHOTO.gen || stopped || PHOTO.ready) return;
+        PHOTO.ready = true;
+        PHOTO.rgb = photoAvgColor(m) || [128, 128, 128];
+        /* 有了 videoWidth/Height 才能按真实比例做 cover 裁切 */
+        applyPhotoCrop();
+        applyPhotoMode();
+      };
+      m.addEventListener('loadeddata', onVideoReady);
+      m.addEventListener('canplay', onVideoReady);
+      m.addEventListener('error', function () {
+        if (gen !== PHOTO.gen) return;
+        PHOTO.ready = false;
+        applyPhotoMode();
+      });
+    } else {
+      m = document.createElement('img');
+      m.className = 'bg-media';
+      m.alt = '';
+      m.decoding = 'async';
+      m.addEventListener('load', function () {
+        if (gen !== PHOTO.gen || stopped) return;
+        PHOTO.ready = true;
+        PHOTO.rgb = photoAvgColor(m) || [128, 128, 128];
+        /* 有了 naturalWidth/Height 才能按真实比例做 cover 裁切 */
+        applyPhotoCrop();
+        applyPhotoMode();
+      });
+      m.addEventListener('error', function () {
+        if (gen !== PHOTO.gen) return;
+        PHOTO.ready = false;
+        applyPhotoMode();
+      });
+    }
+    PHOTO.media = m;
+    photoBgEl.appendChild(m);
+    applyPhotoCrop();
+    m.src = url;
+    if (kind === 'video') {
+      /* 自动播放可能被拒：吃掉 promise，不能留未捕获错误 */
+      try {
+        var pr = m.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (_) {}
+    }
+    /* 解码完成前保持原形态，避免闪一帧空背景。
+       上一路媒体如果原本处于 photo 模式，先退出，等新媒体就绪再进。 */
+    if (prevUrl || prevKind !== 'image') {
+      if (document.documentElement.classList.contains('photo-bg')) applyPhotoMode();
+    }
+  }
+
+  function applyHud() {
+    var name = S.song.name || '';
+    var text = S.song.artists ? (name ? name + ' — ' + S.song.artists : S.song.artists) : name;
+    hudEl.textContent = text;
+    hudEl.classList.toggle('is-hidden', !CFG.hud || !text);
+  }
+
+  function updateSr(force) {
+    var line = (S.idx >= 0 && S.idx < S.lines.length) ? S.lines[S.idx] : null;
+    var text = line ? line.text : '';
+    var out = text ? ('当前歌词：' + text) : (S.didInit && !S.lines.length ? '本曲无歌词' : '');
+    if (force || out !== lastSrText) {
+      lastSrText = out;
+      try { srEl.textContent = out; } catch (_) {}
+    }
+  }
+
+  /* ---------- 6) 分词与逐字拆解 ---------- */
+  var segmenter = null;
+  try {
+    if (window.Intl && Intl.Segmenter) {
+      segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    }
+  } catch (_) {
+    segmenter = null;
+  }
+
+  function graphemeSplit(text) {
+    if (segmenter) {
+      try {
+        var it = segmenter.segment(text);
+        var out = [];
+        for (var s of it) out.push(s.segment);
+        return out;
+      } catch (_) {}
+    }
+    return Array.from(text);
+  }
+
+  function isSpace(ch) {
+    return /^[\s\u3000]+$/.test(ch);
+  }
+
+  function isWordChar(ch) {
+    return /^[A-Za-z0-9''\u2019-]$/.test(ch);
+  }
+
+  function isTrailingAsciiPunct(ch) {
+    return /^[,!?;:.…)"\u201D\u2019]+$/.test(ch);
+  }
+
+  function parseLines(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var l = raw[i];
+      if (!l || typeof l !== 'object') continue;
+      var text = (l.text == null) ? '' : String(l.text);
+      if (text.trim() === '') continue;
+      var t = num(l.t, 0);
+      var dur = num(l.dur, 0);
+      if (!(dur > 0)) dur = 6;
+      out.push({
+        t: t,
+        dur: Math.max(0.4, dur),
+        text: text,
+        chars: Array.isArray(l.chars) && l.chars.length ? l.chars : null
+      });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    for (var j = 0; j < out.length - 1; j++) {
+      var gap = out[j + 1].t - out[j].t;
+      if (gap > 0 && (!isFinite(out[j].dur) || out[j].dur <= 0)) {
+        out[j].dur = gap;
+      }
+    }
+    return out;
+  }
+
+  function idxAt(t) {
+    var ls = S.lines;
+    if (!ls.length) return -1;
+    if (t < ls[0].t - 0.02) return -1;
+    var lo = 0, hi = ls.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (ls[mid].t <= t + 0.02) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function targetIdxAt(t) {
+    if (!S.lines.length) return -1;
+    var last = S.lines[S.lines.length - 1];
+    if (t > last.t + last.dur + 1.4) return -1;
+    return idxAt(t);
+  }
+
+  /* ---------- 7) 字号计算与行构建 ---------- */
+  function computeFontSize(charCount) {
+    var minDim = Math.min(W, H);
+    var base = clamp(minDim * 0.072, 26, 72);
+    if (charCount > 26) base *= 0.72;
+    else if (charCount > 18) base *= 0.82;
+    else if (charCount > 12) base *= 0.91;
+    return clamp(base * CFG.size, 18, 128);
+  }
+
+  function assignCharTimes(node) {
+    var chars = node.chars;
+    var n = chars.length;
+    if (!n) return;
+
+    var line = node.line;
+    var rawChars = line.chars;
+    var hasYrc = false;
+
+    if (rawChars && rawChars.length) {
+      for (var k = 0; k < rawChars.length; k++) {
+        if (rawChars[k] && isFinite(Number(rawChars[k].t))) {
+          hasYrc = true;
+          break;
+        }
+      }
+    }
+
+    if (hasYrc) {
+      var firstValidT = NaN;
+      for (var fk = 0; fk < rawChars.length; fk++) {
+        if (rawChars[fk] && isFinite(Number(rawChars[fk].t))) {
+          firstValidT = Number(rawChars[fk].t);
+          break;
+        }
+      }
+      var rel = isFinite(firstValidT) && firstValidT < line.t - 0.08;
+      var expanded = [];
+      for (var m = 0; m < rawChars.length; m++) {
+        var rc = rawChars[m];
+        if (!rc) continue;
+        var cStr = rc.c == null ? '' : String(rc.c);
+        var tokT = num(rc.t, NaN);
+        var tokGs = graphemeSplit(cStr);
+        for (var gIdx = 0; gIdx < tokGs.length; gIdx++) {
+          if (isSpace(tokGs[gIdx])) continue;
+          expanded.push({ t: tokT });
+        }
+      }
+
+      var srcList = expanded.length ? expanded : rawChars;
+      var exact = (expanded.length === n);
+      var prevT = line.t;
+      for (var i = 0; i < n; i++) {
+        var j = exact ? i : Math.min(srcList.length - 1, Math.floor(i * srcList.length / n));
+        var ct = num(srcList[j] && srcList[j].t, NaN);
+        var absT = isFinite(ct) ? (rel ? (line.t + ct) : ct) : prevT;
+        if (absT < line.t - 0.05) absT = line.t;
+        if (absT < prevT) absT = prevT;
+        chars[i].atT = absT;
+        prevT = absT;
+      }
+      return;
+    }
+
+    var maxSpan = Math.max(0.35, line.dur * 0.75);
+    var stepSec = n > 1 ? Math.min(CFG.stagger / 1000, maxSpan / (n - 1)) : 0;
+    for (var p = 0; p < n; p++) {
+      chars[p].atT = line.t + p * stepSec;
+    }
+  }
+
+  function makeChState(el, index) {
+    var tilt = ((index % 2 === 0) ? -1 : 1) * (4.5 + (index % 3) * 2.2);
+    return {
+      el: el,
+      idx: index,
+      state: 'pending', // 'pending' | 'active' | 'settled'
+      atT: Infinity,
+      y: RM ? 0 : 20,
+      vy: 0,
+      sc: RM ? 1 : 0.24,
+      vsc: 0,
+      sq: 0,
+      vsq: 0,
+      rot: RM ? 0 : tilt,
+      vrot: 0,
+      tilt: tilt,
+      op: 0,
+      _tr: '',
+      _op: -1
+    };
+  }
+
+  function renderCharImmediate(ch, sx, sy, y, rot, op) {
+    var tr = 'translate3d(0,' + y.toFixed(2) + 'px,0) rotate(' + rot.toFixed(2) + 'deg) scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')';
+    if (tr !== ch._tr) {
+      ch.el.style.transform = tr;
+      ch._tr = tr;
+    }
+    var opC = clamp(op, 0, 1);
+    if (Math.abs(opC - ch._op) > 0.008 || ch._op < 0) {
+      ch.el.style.opacity = opC.toFixed(3);
+      ch._op = opC;
+    }
+  }
+
+  function snapCharSettled(ch) {
+    ch.state = 'settled';
+    ch.y = 0; ch.vy = 0;
+    ch.sc = 1; ch.vsc = 0;
+    ch.sq = 0; ch.vsq = 0;
+    ch.rot = 0; ch.vrot = 0;
+    ch.op = 1;
+    renderCharImmediate(ch, 1, 1, 0, 0, 1);
+  }
+
+  function fireChar(ch) {
+    ch.state = 'active';
+    if (RM) {
+      ch.y = 0; ch.vy = 0;
+      ch.sc = 1; ch.vsc = 0;
+      ch.sq = 0; ch.vsq = 0;
+      ch.rot = 0; ch.vrot = 0;
+      return;
+    }
+    var b = clamp(CFG.bounce, 0.2, 1.8);
+    ch.y = 20;
+    ch.vy = -240 * (0.65 + 0.35 * b);
+    ch.sc = 0.24;
+    ch.vsc = 1.9 * b;
+    ch.sq = 0;
+    ch.vsq = 4.2 * b;
+    ch.rot = ch.tilt * (0.6 + 0.4 * b);
+    ch.vrot = -ch.tilt * 3.5;
+  }
+
+  function createLineNode(lineIdx, instant) {
+    var line = S.lines[lineIdx];
+    if (!line) return null;
+
+    var el = document.createElement('div');
+    el.className = 'line';
+
+    var gs = graphemeSplit(line.text);
+    var nonSpaceCount = 0;
+    for (var c = 0; c < gs.length; c++) {
+      if (!isSpace(gs[c])) nonSpaceCount++;
+    }
+
+    var fontSize = computeFontSize(nonSpaceCount);
+    el.style.fontSize = fontSize.toFixed(2) + 'px';
+
+    var chars = [];
+    var idx = 0;
+
+    while (idx < gs.length) {
+      var g = gs[idx];
+      if (isSpace(g)) {
+        var sp = document.createElement('span');
+        sp.className = 'sp';
+        sp.textContent = ' ';
+        el.appendChild(sp);
+        idx++;
+        continue;
+      }
+
+      if (isWordChar(g)) {
+        var wordEl = document.createElement('span');
+        wordEl.className = 'word';
+        while (idx < gs.length && isWordChar(gs[idx])) {
+          var chEl = document.createElement('span');
+          chEl.className = 'ch';
+          chEl.textContent = gs[idx];
+          wordEl.appendChild(chEl);
+          chars.push(makeChState(chEl, chars.length));
+          idx++;
+        }
+        while (idx < gs.length && isTrailingAsciiPunct(gs[idx])) {
+          var pEl = document.createElement('span');
+          pEl.className = 'ch';
+          pEl.textContent = gs[idx];
+          wordEl.appendChild(pEl);
+          chars.push(makeChState(pEl, chars.length));
+          idx++;
+        }
+        el.appendChild(wordEl);
+        continue;
+      }
+
+      var cEl = document.createElement('span');
+      cEl.className = 'ch';
+      cEl.textContent = g;
+      el.appendChild(cEl);
+      chars.push(makeChState(cEl, chars.length));
+      idx++;
+    }
+
+    beatRig.appendChild(el);
+
+    // 若过长超屏高，自适应略微缩小以维持充足四周留白
+    var maxH = H * 0.72;
+    if (el.offsetHeight > maxH && maxH > 0) {
+      var ratio = clamp(maxH / el.offsetHeight, 0.52, 1);
+      el.style.fontSize = Math.max(16, fontSize * ratio).toFixed(2) + 'px';
+    }
+
+    var node = {
+      lineIdx: lineIdx,
+      line: line,
+      el: el,
+      chars: chars,
+      leaveTimer: 0
+    };
+
+    assignCharTimes(node);
+
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      if (instant && S.t >= ch.atT) {
+        snapCharSettled(ch);
+      } else {
+        renderCharImmediate(ch, ch.sc, ch.sc, ch.y, ch.rot, ch.op);
+      }
+    }
+
+    return node;
+  }
+
+  function removeLeavingNode(node) {
+    if (!node) return;
+    if (node.leaveTimer) {
+      clearTimeout(node.leaveTimer);
+      node.leaveTimer = 0;
+    }
+    if (node.el && node.el.parentNode) {
+      node.el.parentNode.removeChild(node.el);
+    }
+    var pos = leavingNodes.indexOf(node);
+    if (pos >= 0) leavingNodes.splice(pos, 1);
+  }
+
+  function clearAllNodes() {
+    if (activeNode) {
+      removeLeavingNode(activeNode);
+      activeNode = null;
+    }
+    for (var i = leavingNodes.length - 1; i >= 0; i--) {
+      removeLeavingNode(leavingNodes[i]);
+    }
+    leavingNodes = [];
+  }
+
+  function dismissNode(node, immediate) {
+    if (!node) return;
+    if (immediate) {
+      removeLeavingNode(node);
+      return;
+    }
+    leavingNodes.push(node);
+    void node.el.offsetWidth;
+    node.el.classList.add('is-leaving');
+    node.leaveTimer = setTimeout(function () {
+      removeLeavingNode(node);
+    }, 260);
+  }
+
+  function switchToLine(nextIdx, instant) {
+    if (activeNode) {
+      dismissNode(activeNode, instant);
+      activeNode = null;
+    }
+    S.idx = nextIdx;
+    if (nextIdx >= 0 && nextIdx < S.lines.length) {
+      activeNode = createLineNode(nextIdx, instant);
+    }
+    updateSr(false);
+  }
+
+  function relayoutCurrentLine() {
+    if (!activeNode) return;
+    var oldIdx = activeNode.lineIdx;
+    var wasFired = [];
+    for (var i = 0; i < activeNode.chars.length; i++) {
+      wasFired.push(activeNode.chars[i].state !== 'pending');
+    }
+    removeLeavingNode(activeNode);
+    activeNode = createLineNode(oldIdx, true);
+    if (activeNode) {
+      for (var j = 0; j < activeNode.chars.length; j++) {
+        if (wasFired[j] || S.t >= activeNode.chars[j].atT) {
+          snapCharSettled(activeNode.chars[j]);
+        }
+      }
+    }
+  }
+
+  function retimePendingChars() {
+    if (!activeNode) return;
+    if (activeNode.line.chars && activeNode.line.chars.length) return;
+    assignCharTimes(activeNode);
+  }
+
+  /* ---------- 8) 动画步进 ---------- */
+  function stepChar(ch, dt) {
+    if (ch.state === 'pending') {
+      if (S.t >= ch.atT) {
+        fireChar(ch);
+      } else {
+        return;
+      }
+    }
+
+    if (ch.state === 'settled') return;
+
+    if (RM) {
+      ch.op += (1 - ch.op) * (1 - Math.exp(-dt * 18));
+      if (ch.op > 0.995) {
+        snapCharSettled(ch);
+      } else {
+        renderCharImmediate(ch, 1, 1, 0, 0, ch.op);
+      }
+      return;
+    }
+
+    var b = 0.6 + 0.4 * clamp(CFG.bounce, 0.2, 1.8);
+    var kY = 340 * b, cY = 23 / b;
+    var kS = 390 * b, cS = 27 / b;
+    var kQ = 360 * b, cQ = 14 / b;
+    var kR = 300 * b, cR = 19 / b;
+
+    var sub = 2;
+    var h = dt / sub;
+    for (var s = 0; s < sub; s++) {
+      ch.vy += (-kY * ch.y - cY * ch.vy) * h;
+      ch.y += ch.vy * h;
+
+      ch.vsc += (-kS * (ch.sc - 1) - cS * ch.vsc) * h;
+      ch.sc += ch.vsc * h;
+
+      ch.vsq += (-kQ * ch.sq - cQ * ch.vsq) * h;
+      ch.sq += ch.vsq * h;
+
+      ch.vrot += (-kR * ch.rot - cR * ch.vrot) * h;
+      ch.rot += ch.vrot * h;
+    }
+
+    ch.op += (1 - ch.op) * (1 - Math.exp(-dt * 24));
+
+    var sx = Math.max(0.1, ch.sc * (1 + ch.sq));
+    var sy = Math.max(0.1, ch.sc * (1 - 0.88 * ch.sq));
+
+    var settled = (
+      ch.op > 0.995 &&
+      Math.abs(ch.y) < 0.08 && Math.abs(ch.vy) < 0.5 &&
+      Math.abs(ch.sc - 1) < 0.002 && Math.abs(ch.vsc) < 0.01 &&
+      Math.abs(ch.sq) < 0.002 && Math.abs(ch.vsq) < 0.01 &&
+      Math.abs(ch.rot) < 0.05 && Math.abs(ch.vrot) < 0.3
+    );
+
+    if (settled) {
+      snapCharSettled(ch);
+    } else {
+      renderCharImmediate(ch, sx, sy, ch.y, ch.rot, ch.op);
+    }
+  }
+
+  function stepWorld(dt) {
+    if (S.lines.length) {
+      var last = S.lines[S.lines.length - 1];
+      if (S.t > last.t + last.dur + 1.4) {
+        if (!S.endFade) {
+          S.endFade = true;
+          switchToLine(-1, false);
+        }
+      } else if (S.endFade) {
+        S.endFade = false;
+      }
+    }
+
+    var seekNow = S.seek;
+    S.seek = false;
+
+    var ti = targetIdxAt(S.t);
+    if (seekNow) {
+      switchToLine(ti, true);
+    } else if (ti !== S.idx && !S.endFade) {
+      var instant = (S.idx < 0 && ti >= 0 && S.lines[ti] && S.t > S.lines[ti].t + 0.4);
+      switchToLine(ti, instant);
+    }
+
+    if (activeNode) {
+      var chars = activeNode.chars;
+      for (var i = 0; i < chars.length; i++) {
+        stepChar(chars[i], dt);
+      }
+    }
+
+    if (CFG.beatPop && CFG.shake && window.__liziShake !== false && !RM && S.beat > 0.001) {
+      S.beat *= Math.exp(-dt * 9.5);
+      if (S.beat < 0.002) S.beat = 0;
+      var bScale = 1 + S.beat * 0.024;
+      var bLift = -S.beat * 3.5;
+      var bTr = S.beat > 0
+        ? ('translate3d(0,' + bLift.toFixed(2) + 'px,0) scale(' + bScale.toFixed(4) + ')')
+        : 'none';
+      if (bTr !== lastBeatTr) {
+        beatRig.style.transform = bTr;
+        lastBeatTr = bTr;
+      }
+    } else if (lastBeatTr !== 'none') {
+      S.beat = 0;
+      beatRig.style.transform = 'none';
+      lastBeatTr = 'none';
+    }
+  }
+
+  /* ---------- 9) 主循环 ---------- */
+  function frame(now) {
+    if (stopped) return;
+    if (!readySent) sendReady();
+
+    if (!lastFrameMs) lastFrameMs = now;
+    var dt = (now - lastFrameMs) / 1000;
+    lastFrameMs = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+
+    if (S.playing && lastTickAt > 0 && (now - lastTickAt) < 400) {
+      S.t += dt;
+    }
+
+    stepWorld(dt);
+    S.frames++;
+
+    if (!stopped) rafId = requestAnimationFrame(frame);
+  }
+
+  /* ---------- 10) 宿主协议处理 ---------- */
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+  }
+
+  function handleInit(p) {
+    var song = p.song || {};
+    var id = song.id == null ? '' : String(song.id);
+    var nm = song.name != null ? String(song.name) : (song.title != null ? String(song.title) : '');
+    var ar = song.artists;
+    if (Array.isArray(ar)) ar = ar.join(' / ');
+    else ar = (ar == null) ? '' : String(ar);
+
+    S.song = { id: id, name: nm, artists: ar };
+    S.duration = num(p.duration, 0);
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    loadCover(song.cover, p.accent, S.song);
+
+    S.lines = parseLines(p.lines);
+    S.didInit = true;
+    var at = num(p.time, NaN);
+    if (isFinite(at)) S.t = at;
+    else if (!isFinite(S.t)) S.t = 0;
+
+    lastTickAt = nowMs();
+    lastTickT = S.t;
+    S.seek = false;
+    S.endFade = false;
+    S.beat = 0;
+
+    clearAllNodes();
+    S.idx = -1;
+    var ti = targetIdxAt(S.t);
+    switchToLine(ti, true);
+    applyHud();
+    updateSr(true);
+  }
+
+  function handleTick(p) {
+    var t = num(p.time, num(p.t, NaN));
+    if (!isFinite(t)) return;
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    var now = nowMs();
+    var jumped = lastTickAt > 0 && Math.abs(t - lastTickT) > 0.5;
+    lastTickT = t;
+    lastTickAt = now;
+
+    if (jumped) {
+      S.t = t;
+      S.seek = true;
+      lastFrameMs = now;
+    } else if (!S.playing) {
+      S.t = t;
+    } else {
+      var diff = t - S.t;
+      if (Math.abs(diff) > 0.45) S.t = t;
+      else if (Math.abs(diff) > 0.10) S.t += diff * 0.55;
+    }
+  }
+
+  function applySetting(key, value) {
+    if (!key) return;
+    switch (key) {
+      case 'theme':
+        CFG.theme = (THEMES[value] || value === 'cover' || value === 'custom') ? value : 'milk';
+        applyThemeAndShadow();
+        break;
+      case 'swapColors':
+        CFG.swapColors = !!value;
+        applyThemeAndShadow();
+        break;
+      case 'bgColor':
+        CFG.bgColor = normHex(value, '#FAF9F6');
+        if (CFG.theme === 'custom') applyThemeAndShadow();
+        break;
+      case 'inkColor':
+        CFG.inkColor = normHex(value, '#232028');
+        if (CFG.theme === 'custom') applyThemeAndShadow();
+        break;
+      case 'bounce':
+        CFG.bounce = isFinite(Number(value)) ? clamp(Number(value), 0.2, 1.8) : 1.8;
+        break;
+      case 'stagger':
+        if (isFinite(Number(value))) {
+          CFG.stagger = clamp(Number(value), 15, 135);
+          retimePendingChars();
+        }
+        break;
+      case 'shadow':
+        if (isFinite(Number(value))) {
+          CFG.shadow = clamp(Number(value), 0, 1.5);
+          applyThemeAndShadow();
+        }
+        break;
+      case 'size':
+        if (isFinite(Number(value))) {
+          CFG.size = clamp(Number(value), 0.7, 1.5);
+          relayoutCurrentLine();
+        }
+        break;
+      case 'beatPop':
+        CFG.beatPop = !!value;
+        if (!CFG.beatPop) S.beat = 0;
+        break;
+      case 'hud':
+        CFG.hud = !!value;
+        applyHud();
+        break;
+      /* 2026-11-16 自定义背景：开关和图片分开，任意顺序都能生效；
+         默认 false 的推送不会触发恢复动作，原形态不受影响。 */
+      case 'customBg':
+        CFG.customBg = !!value;
+        if (document.documentElement.classList.contains('photo-bg') || photoActive()) applyPhotoMode();
+        break;
+      case 'bgImg':
+        /* 2026-11-23：以前这里漏了落值，applyPhotoImage() 读到的还是 CFG.bgImg
+           的旧空串，所以宿主推 bgImg（本地上传和 Wallpaper Engine 图集都算）
+           画面完全不变。必须先写进 CFG。 */
+        CFG.bgImg = (typeof value === 'string') ? value : '';
+        applyPhotoImage();
+        break;
+      /* 2026-11-16 伴随键：kind 缺省 image，crop 缺省整幅；重复值不重建 */
+      case 'bgImgKind':
+        CFG.bgImgKind = (value === 'video') ? 'video' : 'image';
+        applyPhotoImage();
+        break;
+      case 'bgImgCrop':
+        CFG.bgImgCrop = normCrop(value);
+        PHOTO.crop = CFG.bgImgCrop;
+        applyPhotoCrop();
+        break;
+      case 'shake':
+        CFG.shake = !!value;
+        if (!CFG.shake) S.beat = 0;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onMessage(ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') {
+        handleInit(p);
+      } else if (d.type === 'tick') {
+        handleTick(p);
+      } else if (d.type === 'beat') {
+        if (p.playing !== undefined) S.playing = !!p.playing;
+        var lv = clamp(num(p.level, 0), 0, 1);
+        if (lv > 0 && CFG.beatPop && CFG.shake && window.__liziShake !== false && !RM) {
+          S.beat = Math.max(S.beat, lv);
+        } else if (lv === 0) {
+          S.beat = 0;
+        }
+      } else if (d.type === 'live') {
+        S.live.bpm = num(p.bpm, 0);
+        S.live.level = clamp(num(p.level, 0), 0, 1);
+        S.live.bass = clamp(num(p.bass, 0), 0, 1);
+        S.live.mid = clamp(num(p.mid, 0), 0, 1);
+        S.live.treble = clamp(num(p.treble, 0), 0, 1);
+        if (p.playing !== undefined) S.playing = !!p.playing;
+      } else if (d.type === 'setting') {
+        applySetting(p.key, p.value);
+      }
+    } catch (_) {}
+  }
+
+  /* ---------- 11) 交互转发与生命周期 ---------- */
+  function sendActivity() {
+    var n = nowMs();
+    if (n - lastActivityAt < 120) return;
+    lastActivityAt = n;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+  }
+
+  function onKeyDown(e) {
+    if (!e) return;
+    if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+      try { e.preventDefault(); } catch (_) {}
+    }
+  }
+
+  function onResize() {
+    if (stopped) return;
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(function () {
+      readSize();
+      /* 2026-11-16 舞台尺寸变化后按新 W/H 重算取景裁切 */
+      applyPhotoCrop();
+      relayoutCurrentLine();
+    }, 120);
+  }
+
+  function onRMChange() {
+    RM = !!(mqRM && mqRM.matches);
+    if (RM) {
+      S.beat = 0;
+      relayoutCurrentLine();
+    }
+  }
+
+  function onVisibility() {
+    if (!document.hidden) {
+      lastFrameMs = nowMs();
+      /* 2026-11-16 回到前台时，如果自定义视频还在 photo 模式里就续播 */
+      resumePhotoVideo();
+    } else {
+      /* 页面隐藏时不能继续解码视频 */
+      pausePhotoVideo();
+    }
+  }
+
+  function onPageHide() {
+    stopped = true;
+    /* 2026-11-16 页面切走时自定义视频必须停，不能留在后台解码 */
+    pausePhotoVideo();
+    if (rafId) {
+      try { cancelAnimationFrame(rafId); } catch (_) {}
+      rafId = 0;
+    }
+    clearTimeout(readyTimer);
+    clearTimeout(rzTimer);
+    readyTimer = 0;
+    rzTimer = 0;
+    for (var i = 0; i < leavingNodes.length; i++) {
+      if (leavingNodes[i] && leavingNodes[i].leaveTimer) {
+        clearTimeout(leavingNodes[i].leaveTimer);
+        leavingNodes[i].leaveTimer = 0;
+      }
+    }
+    unbindEvents();
+  }
+
+  function onPageShow() {
+    lastFrameMs = nowMs();
+    lastTickAt = 0;
+    if (stopped) {
+      stopped = false;
+      bindEvents(false);
+      if (!rafId) rafId = requestAnimationFrame(frame);
+    }
+    /* 2026-11-16 bfcache 回来时恢复自定义视频 */
+    resumePhotoVideo();
+  }
+
+  function bindEvents(withShow) {
+    window.addEventListener('message', onMessage);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('mousemove', sendActivity, { passive: true });
+    window.addEventListener('touchmove', sendActivity, { passive: true });
+    window.addEventListener('pointerdown', sendActivity, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    if (withShow !== false) window.addEventListener('pageshow', onPageShow);
+    if (mqRM) {
+      if (mqRM.addEventListener) mqRM.addEventListener('change', onRMChange);
+      else if (mqRM.addListener) mqRM.addListener(onRMChange);
+    }
+  }
+
+  function unbindEvents() {
+    try { window.removeEventListener('message', onMessage); } catch (_) {}
+    try { window.removeEventListener('resize', onResize); } catch (_) {}
+    try { window.removeEventListener('mousemove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('touchmove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('pointerdown', sendActivity); } catch (_) {}
+    try { window.removeEventListener('keydown', onKeyDown); } catch (_) {}
+    try { document.removeEventListener('visibilitychange', onVisibility); } catch (_) {}
+    try { window.removeEventListener('pagehide', onPageHide); } catch (_) {}
+    if (mqRM) {
+      if (mqRM.removeEventListener) { try { mqRM.removeEventListener('change', onRMChange); } catch (_) {} }
+      else if (mqRM.removeListener) { try { mqRM.removeListener(onRMChange); } catch (_) {} }
+    }
+  }
+
+  /* ---------- 12) 启动 ---------- */
+  function boot() {
+    readSize();
+    applyThemeAndShadow();
+    applyHud();
+    bindEvents(true);
+    lastFrameMs = nowMs();
+    readyTimer = setTimeout(sendReady, 600);
+    rafId = requestAnimationFrame(frame);
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () {
+        if (stopped || !activeNode || !activeNode.el) return;
+        var maxH = H * 0.72;
+        if (activeNode.el.offsetHeight > maxH && maxH > 0) {
+          var curSize = parseFloat(activeNode.el.style.fontSize) || 32;
+          var ratio = clamp(maxH / activeNode.el.offsetHeight, 0.52, 1);
+          activeNode.el.style.fontSize = Math.max(16, curSize * ratio).toFixed(2) + 'px';
+        }
+      }, function () {});
+    }
+  }
+
+  boot();
+})();
+</script>
+<script src="assets/we-bg-pick.js"></script>
+</body>
+</html>

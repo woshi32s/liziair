@@ -1,0 +1,3408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>680 · FL 音轨台</title>
+<style>
+:root {
+  --fl-bg: #16191E;
+  --fl-surface: #1E2126;
+  --fl-surface-2: #252931;
+  --fl-well: #111318;
+  --fl-border: #0E1014;
+  --fl-border-soft: rgba(255, 255, 255, 0.06);
+  --fl-text: #E6E9F0;
+  --fl-text-dim: #8D95A5;
+  --fl-text-muted: #5A6272;
+  --fl-orange: #FF8A2B;
+  --vocal-accent: #FF9D3B;
+  --vocal-bright: #FFB45E;
+  --vocal-dim: rgba(230, 233, 240, 0.30);
+  --melody-accent: #34D399;
+  --track-hdr-w: 154px;
+  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', 'Consolas', 'Menlo', monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--fl-bg);
+  color: var(--fl-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#dawShell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--fl-bg);
+}
+
+/* ---------- 1) 顶栏 Transport Bar ---------- */
+#transportBar {
+  flex: 0 0 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #252931 0%, #1E2126 100%);
+  border-bottom: 1px solid var(--fl-border);
+  box-shadow: inset 0 1px 0 var(--fl-border-soft);
+  z-index: 4;
+}
+
+.tb-left, .tb-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tb-left {
+  flex: 0 0 auto;
+}
+
+.tb-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+}
+
+.tb-right {
+  flex: 0 0 auto;
+}
+
+.fl-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #171A20;
+  border: 1px solid #2D323C;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.fl-brand-svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--fl-orange);
+}
+
+.fl-brand-txt {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #C7CEDB;
+}
+
+.play-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--fl-well);
+  border: 1px solid #2D333E;
+}
+
+.play-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #444B58;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.play-pill.is-playing .play-led {
+  background: var(--fl-orange);
+  box-shadow: 0 0 8px rgba(255, 138, 43, 0.75);
+}
+
+.play-icon {
+  width: 12px;
+  height: 12px;
+  color: #7D8596;
+}
+
+.play-pill.is-playing .play-icon {
+  color: var(--fl-orange);
+}
+
+.timecode-lcd {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: var(--fl-well);
+  border: 1px solid #2D333E;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #F2F5FA;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.bpm-pill {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--fl-well);
+  border: 1px solid #2D333E;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--fl-orange);
+}
+
+.bpm-pill .bpm-unit {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--fl-text-dim);
+  font-weight: 600;
+}
+
+.bpm-pill.is-fallback {
+  color: var(--fl-text-dim);
+  border-color: #252A34;
+}
+
+.bpm-pill.is-fallback .bpm-val::before {
+  content: '~';
+  opacity: 0.65;
+  margin-right: 1px;
+}
+
+.beat-dots {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--fl-well);
+  border: 1px solid #2D333E;
+}
+
+.beat-dot {
+  width: 6px;
+  height: 12px;
+  border-radius: 2px;
+  background: #2C323D;
+  transition: background-color 0.08s ease, transform 0.08s ease;
+}
+
+.beat-dot.is-on {
+  background: var(--melody-accent);
+  transform: scaleY(1.14);
+}
+
+.beat-dot.is-downbeat.is-on {
+  background: var(--fl-orange);
+  box-shadow: 0 0 6px rgba(255, 138, 43, 0.65);
+}
+
+.hud-badge {
+  max-width: 100%;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 4px;
+  background: #14171D;
+  border: 1px solid #2A2F3A;
+  color: #D7DCE6;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-badge.is-hidden {
+  display: none;
+}
+
+.hud-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--vocal-accent);
+  flex-shrink: 0;
+}
+
+.hud-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Master Stereo Segmented Peak Meter */
+.master-meter {
+  height: 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--fl-well);
+  border: 1px solid #2D333E;
+}
+
+.meter-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.meter-ch {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--fl-text-muted);
+  width: 8px;
+  line-height: 1;
+}
+
+.meter-segs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.m-seg {
+  width: 5px;
+  height: 6px;
+  border-radius: 1px;
+  background: #232832;
+}
+
+.m-seg.is-g.is-on { background: #34D399; }
+.m-seg.is-y.is-on { background: #FBBF24; }
+.m-seg.is-r.is-on { background: #F87171; }
+.m-seg.is-peak {
+  background: #FDE68A !important;
+  box-shadow: 0 0 4px rgba(253, 230, 138, 0.7);
+}
+
+/* ---------- 2) 中央双轨编排主区 ---------- */
+#arrangementArea {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 180px;
+  display: flex;
+  overflow: hidden;
+  background: var(--fl-bg);
+}
+
+#trackSidebar {
+  position: relative;
+  flex: 0 0 var(--track-hdr-w);
+  width: var(--track-hdr-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--fl-surface);
+  border-right: 1px solid var(--fl-border);
+  z-index: 2;
+}
+
+#rulerCorner {
+  flex: 0 0 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: #1B1E24;
+  border-bottom: 1px solid var(--fl-border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--fl-text-dim);
+}
+
+#trackHeaderList {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.track-hdr {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 9px 8px 12px;
+  background: #20242C;
+  border-bottom: 1px solid var(--fl-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.track-hdr.is-vocal {
+  flex: 0 0 var(--vocal-h, 84px);
+  height: var(--vocal-h, 84px);
+  justify-content: center;
+  background: linear-gradient(90deg, rgba(255, 157, 59, 0.10) 0%, #22262F 60%);
+}
+
+.track-hdr.is-melody {
+  flex: 0 0 var(--melody-h, 144px);
+  height: var(--melody-h, 144px);
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.08) 0%, #1C2027 60%);
+  border-bottom: 1px solid var(--fl-border);
+}
+
+#trackSidebarEmpty {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #14171D;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 14px 10px;
+  overflow: hidden;
+}
+
+.sidebar-add-hint {
+  width: 100%;
+  padding: 6px 4px;
+  border-radius: 4px;
+  border: 1px dashed rgba(255, 255, 255, 0.06);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.track-hdr.is-dimmed {
+  opacity: 0.44;
+}
+
+.track-stripe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--tr-color, #FF9D3B);
+}
+
+.track-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.track-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.track-num-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.track-idx {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tr-color, var(--fl-text-dim));
+}
+
+.track-tag {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--tr-color, var(--fl-orange));
+}
+
+.track-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: var(--fl-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-sub {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.15;
+  letter-spacing: 0.05em;
+  color: var(--fl-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tr-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #353B47;
+  background: #171A20;
+  color: #8790A2;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.tr-btn:hover {
+  border-color: #565F73;
+  color: #E2E7F0;
+}
+
+.tr-btn[data-role="m"].is-active {
+  background: #EF4444;
+  border-color: #F87171;
+  color: #FFFFFF;
+}
+
+.tr-btn[data-role="s"].is-active {
+  background: var(--fl-orange);
+  border-color: #FFB36B;
+  color: #15171C;
+}
+
+.melody-rack-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: rgba(15, 18, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--fl-text-dim);
+}
+
+.melody-rack-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.melody-rack-k {
+  color: var(--fl-text-muted);
+}
+
+.melody-rack-v {
+  color: var(--melody-accent);
+  font-weight: 700;
+}
+
+#playlistWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #15181D;
+}
+
+#playlistCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.zoom-badge {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 3px;
+  background: rgba(20, 23, 29, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #E6E9F0;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  z-index: 3;
+}
+
+.zoom-badge.is-visible {
+  opacity: 1;
+}
+
+/* ---------- 3) 底部极简监听栏 (Lyric Monitor Dock) ---------- */
+#lyricDock {
+  flex: 0 0 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 14px;
+  background: linear-gradient(180deg, #1A1D23 0%, #14171C 100%);
+  border-top: 1px solid var(--fl-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  z-index: 3;
+}
+
+#lyricDock.is-hidden {
+  display: none;
+}
+
+.dock-left {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--fl-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-bus-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vocal-accent);
+  flex-shrink: 0;
+}
+
+.dock-tag {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #232832;
+  color: #A7B0C0;
+  font-weight: 700;
+}
+
+.dock-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  text-align: center;
+}
+
+.lyric-current {
+  max-width: 100%;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vocal-dim);
+}
+
+.lyric-current .l-char {
+  display: inline;
+  background-image: linear-gradient(
+    90deg,
+    var(--vocal-bright) calc(var(--cp, 0) * 100%),
+    var(--vocal-dim) calc(var(--cp, 0) * 100%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lyric-current .l-char.is-done {
+  color: var(--vocal-bright);
+  background-image: none;
+}
+
+.lyric-current .l-char.is-todo {
+  color: var(--vocal-dim);
+  background-image: none;
+}
+
+.lyric-current.is-empty {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--fl-text-muted);
+}
+
+.dock-right {
+  flex: 0 1 24%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.dock-next-lbl {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--fl-text-muted);
+}
+
+.lyric-next {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--fl-text-dim);
+  opacity: 0.72;
+}
+
+/* ---------- 4) 移动端适配 ---------- */
+@media (max-width: 639px) {
+  :root {
+    --track-hdr-w: 80px;
+  }
+
+  #transportBar {
+    height: 44px;
+    flex-basis: 44px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .fl-brand-txt,
+  .beat-dots,
+  .track-tag,
+  .melody-rack-hint,
+  .dock-right {
+    display: none;
+  }
+
+  .fl-brand {
+    padding: 4px 6px;
+  }
+
+  .timecode-lcd {
+    padding: 0 7px;
+    font-size: 12px;
+    height: 28px;
+  }
+
+  .bpm-pill {
+    padding: 0 6px;
+    font-size: 11px;
+    height: 28px;
+  }
+
+  .play-pill {
+    padding: 0 7px;
+    height: 28px;
+  }
+
+  .hud-badge {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .master-meter {
+    display: none;
+  }
+
+  #rulerCorner {
+    padding: 0 6px;
+    font-size: 9px;
+  }
+
+  .track-hdr {
+    padding: 5px 5px 5px 8px;
+    gap: 3px;
+    justify-content: center;
+  }
+
+  .track-top-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .track-meta {
+    gap: 1px;
+  }
+
+  .track-name {
+    font-size: 11px;
+  }
+
+  .track-sub {
+    font-size: 7.5px;
+  }
+
+  .tr-btn {
+    width: 18px;
+    height: 18px;
+    font-size: 8.5px;
+  }
+
+  #trackSidebarEmpty {
+    padding: 10px 6px;
+  }
+
+  .sidebar-add-hint {
+    font-size: 7.5px;
+    letter-spacing: 0.03em;
+    padding: 4px 2px;
+  }
+
+  #lyricDock {
+    flex: 0 0 44px;
+    height: 44px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .dock-tag {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .tb-center {
+    display: none;
+  }
+}
+</style>
+</head>
+<body>
+<div id="dawShell">
+  <!-- 1) 顶部走带控制栏 Transport Bar -->
+  <header id="transportBar">
+    <div class="tb-left">
+      <div class="fl-brand" title="FL Studio Mobile Playlist">
+        <svg class="fl-brand-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="18" rx="3" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M6 15V9M10 17V7M14 14V10M18 16V8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="fl-brand-txt">FL PLAYLIST</span>
+      </div>
+
+      <div id="playPill" class="play-pill">
+        <span class="play-led"></span>
+        <svg id="playSvg" class="play-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M4 2.8L13 8L4 13.2V2.8Z"/>
+        </svg>
+      </div>
+
+      <div id="timecodeEl" class="timecode-lcd">00:00.00</div>
+
+      <div id="bpmPill" class="bpm-pill is-fallback">
+        <span id="bpmVal" class="bpm-val">120</span>
+        <span class="bpm-unit">BPM</span>
+      </div>
+
+      <div id="beatDots" class="beat-dots" aria-hidden="true">
+        <span class="beat-dot is-downbeat"></span>
+        <span class="beat-dot"></span>
+        <span class="beat-dot"></span>
+        <span class="beat-dot"></span>
+      </div>
+    </div>
+
+    <div class="tb-center">
+      <div id="hudBadge" class="hud-badge is-hidden">
+        <span class="hud-dot"></span>
+        <span id="hudText" class="hud-text"></span>
+      </div>
+    </div>
+
+    <div class="tb-right">
+      <div id="masterMeter" class="master-meter" aria-hidden="true">
+        <div class="meter-row">
+          <span class="meter-ch">L</span>
+          <div id="meterL" class="meter-segs"></div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-ch">R</span>
+          <div id="meterR" class="meter-segs"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 2) 中央双轨编排区：01 VOCAL + 02 MELODY PIANO ROLL + 暗色留空工作区 -->
+  <main id="arrangementArea">
+    <aside id="trackSidebar">
+      <div id="rulerCorner">
+        <span>TRACKS</span>
+        <span>2 CH</span>
+      </div>
+      <div id="trackHeaderList">
+        <div id="vocalTrackHdr" class="track-hdr is-vocal" data-track="0" style="--tr-color:#FF9D3B;">
+          <span class="track-stripe"></span>
+          <div class="track-top-row">
+            <div class="track-meta">
+              <div class="track-num-row">
+                <span class="track-idx">01</span>
+                <span class="track-tag">AUDIO</span>
+              </div>
+              <div class="track-name">VOCAL</div>
+              <div class="track-sub">SLICE WAVE</div>
+            </div>
+            <div class="track-btns">
+              <button type="button" class="tr-btn" data-track="0" data-role="m" title="Mute">M</button>
+              <button type="button" class="tr-btn" data-track="0" data-role="s" title="Solo">S</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="melodyTrackHdr" class="track-hdr is-melody" data-track="1" style="--tr-color:#34D399;">
+          <span class="track-stripe"></span>
+          <div class="track-top-row">
+            <div class="track-meta">
+              <div class="track-num-row">
+                <span class="track-idx">02</span>
+                <span class="track-tag">PIANO ROLL</span>
+              </div>
+              <div class="track-name">MELODY</div>
+              <div class="track-sub">NOTE ART</div>
+            </div>
+            <div class="track-btns">
+              <button type="button" class="tr-btn" data-track="1" data-role="m" title="Mute">M</button>
+              <button type="button" class="tr-btn" data-track="1" data-role="s" title="Solo">S</button>
+            </div>
+          </div>
+
+          <div class="melody-rack-hint" aria-hidden="true">
+            <div class="melody-rack-row">
+              <span class="melody-rack-k">RANGE</span>
+              <span class="melody-rack-v">A#3 - B5</span>
+            </div>
+            <div class="melody-rack-row">
+              <span class="melody-rack-k">GRID</span>
+              <span class="melody-rack-v">26 KEYS</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="trackSidebarEmpty" aria-hidden="true">
+        <div class="sidebar-add-hint">+ ADD TRACK</div>
+      </div>
+    </aside>
+
+    <section id="playlistWrap">
+      <canvas id="playlistCanvas"></canvas>
+      <div id="zoomBadge" class="zoom-badge" aria-hidden="true"></div>
+    </section>
+  </main>
+
+  <!-- 3) 底部极简监听栏 (Lyric Monitor Dock) -->
+  <footer id="lyricDock">
+    <div class="dock-left">
+      <span class="dock-bus-dot"></span>
+      <span id="dockModeTag" class="dock-tag">SYNC</span>
+      <span id="dockLineCounter">-- / --</span>
+    </div>
+
+    <div id="dockStage" class="dock-center">
+      <div id="lyricCurr" class="lyric-current is-empty">WAITING FOR TRACK DATA</div>
+    </div>
+
+    <div class="dock-right">
+      <span class="dock-next-lbl">NEXT</span>
+      <div id="lyricNext" class="lyric-next"></div>
+    </div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+     1) 画质探测 & 面板声明（脚本顶层同步声明）
+     ========================================================================= */
+  function autoQuality() {
+    /* 2026-11-19：手机也默认高画质（用户实测多数手机带得动）。
+       想省电/降负载可在形态设置里手动选低/中。 */
+    return 'high';
+  }
+
+  var DEFAULT_QUALITY = autoQuality();
+
+  window.__stagePanel = {
+    title: 'FL 音轨台',
+    hint: '2 轨极简编排台：默认封面自动取色双轨分色（选「自定义」时下方两色生效）；上轨人声切片波条，下轨 26 阶钢琴卷帘横向写字；支持 Ctrl + 滚轮横向缩放，双击标尺重置缩放。',
+    items: [
+      {
+        key: 'theme',
+        label: '配色主题',
+        type: 'segment',
+        def: 'cover',
+        options: [
+          { v: 'cover', t: '封面取色' },
+          { v: 'fl', t: '经典炭绿' },
+          { v: 'custom', t: '自定义' }
+        ]
+      },
+      { key: 'vocalColor',  label: '人声轨颜色', type: 'color', def: '#FF9D3B' },
+      { key: 'melodyColor', label: '旋律轨颜色', type: 'color', def: '#34D399' },
+      {
+        key: 'scrollMode',
+        label: '滚动模式',
+        type: 'segment',
+        def: 'follow',
+        options: [
+          { v: 'follow', t: '跟随游标' },
+          { v: 'page', t: '按屏翻页' }
+        ]
+      },
+      { key: 'timeZoom',  label: '横向缩放',   type: 'range',  min: 0.5,  max: 2.5,  step: 0.05, def: 1.0 },
+      { key: 'showDock',  label: '底部字幕条', type: 'switch', def: true },
+      { key: 'lyricSize', label: '监听字号',   type: 'range',  min: 0.75, max: 1.45, step: 0.05, def: 1.0 },
+      { key: 'waveGain',  label: '波条增益',   type: 'range',  min: 0.6,  max: 1.8,  step: 0.1,  def: 1.1 },
+      { key: 'showGrid',  label: '小节网格',   type: 'switch', def: true },
+      { key: 'hud',       label: '顶栏歌名',   type: 'switch', def: true },
+      {
+        key: 'quality',
+        label: '渲染画质',
+        type: 'segment',
+        def: DEFAULT_QUALITY,
+        options: [
+          { v: 'low', t: '低' },
+          { v: 'mid', t: '中' },
+          { v: 'high', t: '高' }
+        ]
+      }
+    ]
+  };
+
+  var QCFG = {
+    low:  { dprMax: 1.0, waveStep: 3.0 },
+    mid:  { dprMax: 1.5, waveStep: 2.5 },
+    high: { dprMax: 2.0, waveStep: 2.0 }
+  };
+
+  var CFG = {
+    theme: 'cover',
+    vocalColor: '#FF9D3B',
+    melodyColor: '#34D399',
+    scrollMode: 'follow',
+    timeZoom: 1.0,
+    showDock: true,
+    lyricSize: 1.0,
+    waveGain: 1.1,
+    showGrid: true,
+    hud: true,
+    quality: DEFAULT_QUALITY,
+    shake: true
+  };
+
+  /* =========================================================================
+     2) 舞台状态 & 双轨定义
+     ========================================================================= */
+  var S = {
+    song: { id: '', name: '', album: '', artists: '', cover: '' },
+    accent: null,
+    lines: [],
+    idx: -1,
+    t: 0,
+    duration: 180,
+    playing: false,
+    didInit: false,
+    seek: false,
+    frames: 0,
+    beat: 0,
+    beatIndex: 0,
+    live: { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0 }
+  };
+
+  var TRACK_DEFS = [
+    { id: 0, name: 'VOCAL',  weight: 0.32, color: '#FF9D3B', rgb: [255, 157, 59] },
+    { id: 1, name: 'MELODY', weight: 0.68, color: '#34D399', rgb: [52, 211, 153] }
+  ];
+
+  var tracksState = [
+    { muted: false, solo: false, level: 0, peak: 0, peakHold: 0 },
+    { muted: false, solo: false, level: 0, peak: 0, peakHold: 0 }
+  ];
+
+  var trackClips = [[], []];
+
+  var masterMeterState = {
+    l: 0, r: 0,
+    peakL: 0, peakR: 0,
+    holdL: 0, holdR: 0
+  };
+
+  var NOTE_ROWS = 26;
+  var BASE_MIDI = 58; // row 25 = A#3, row 0 = B5
+  var keyGlow = new Float32Array(NOTE_ROWS);
+
+  function getEffectiveBpm() {
+    var b = Number(S.live.bpm);
+    if (isFinite(b) && b > 0) return clamp(b, 40, 240);
+    return 120;
+  }
+
+  window.__stage = function () {
+    return {
+      lines: S.lines.length,
+      idx: S.idx,
+      t: +S.t.toFixed(2),
+      playing: S.playing,
+      frames: S.frames,
+      gl: false,
+      theme: CFG.theme,
+      vocalColor: CFG.vocalColor,
+      melodyColor: CFG.melodyColor,
+      scrollMode: CFG.scrollMode,
+      timeZoom: CFG.timeZoom,
+      wheelZoom: +wheelZoom.toFixed(2),
+      showDock: CFG.showDock,
+      lyricSize: CFG.lyricSize,
+      waveGain: CFG.waveGain,
+      showGrid: CFG.showGrid,
+      hud: CFG.hud,
+      quality: CFG.quality,
+      bpm: Math.round(getEffectiveBpm())
+    };
+  };
+
+  /* =========================================================================
+     3) DOM 引用与基础工具
+     ========================================================================= */
+  var rootStyle = document.documentElement.style;
+  var playPill = document.getElementById('playPill');
+  var playSvg = document.getElementById('playSvg');
+  var timecodeEl = document.getElementById('timecodeEl');
+  var bpmPill = document.getElementById('bpmPill');
+  var bpmVal = document.getElementById('bpmVal');
+  var beatDotsEl = document.getElementById('beatDots');
+  var beatDotEls = beatDotsEl ? beatDotsEl.querySelectorAll('.beat-dot') : [];
+  var hudBadge = document.getElementById('hudBadge');
+  var hudText = document.getElementById('hudText');
+  var meterLEl = document.getElementById('meterL');
+  var meterREl = document.getElementById('meterR');
+  var trackHeaderList = document.getElementById('trackHeaderList');
+  var arrangementArea = document.getElementById('arrangementArea');
+  var trackHdrEls = trackHeaderList ? trackHeaderList.querySelectorAll('.track-hdr') : [];
+  var vocalTrackHdr = document.getElementById('vocalTrackHdr');
+  var melodyTrackHdr = document.getElementById('melodyTrackHdr');
+  var playlistWrap = document.getElementById('playlistWrap');
+  var canvas = document.getElementById('playlistCanvas');
+  var zoomBadgeEl = document.getElementById('zoomBadge');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var lyricDock = document.getElementById('lyricDock');
+  var dockStage = document.getElementById('dockStage');
+  var lyricCurrEl = document.getElementById('lyricCurr');
+  var lyricNextEl = document.getElementById('lyricNext');
+  var dockModeTag = document.getElementById('dockModeTag');
+  var dockLineCounter = document.getElementById('dockLineCounter');
+
+  var mqRM = null;
+  var RM = false;
+  try {
+    mqRM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+    RM = !!(mqRM && mqRM.matches);
+  } catch (_) {}
+
+  var W = 1, H = 1, DPR = 1;
+  var METER_STRIP_W = 10;
+  var PIANO_KEY_W = 22;
+  var RULER_H = 28;
+  var scrollT = 0;
+  var stopped = false;
+  var rafId = 0;
+  var readySent = false;
+  var readyTimer = 0;
+  var rzTimer = 0;
+  var zoomHudTimer = 0;
+  var lastFrameMs = 0;
+  var lastTickAt = 0;
+  var lastTickT = 0;
+  var lastActivityAt = 0;
+  var songAutoPxPerSec = 190;
+  var wheelZoom = 1.0;
+
+  var lastTimecodeStr = '';
+  var lastPlayingUI = null;
+  var lastBpmStr = '';
+  var lastBpmFallback = null;
+  var lastBeatDotIdx = -1;
+  var lastBeatDotOn = false;
+
+  var COVER = {
+    src: '',
+    gen: 0,
+    state: 'fallback',
+    lastPair: null
+  };
+  var COVER_PAIR = {
+    vocal: [255, 157, 59],
+    melody: [52, 211, 153]
+  };
+
+  function clamp(v, a, b) {
+    return v < a ? a : (v > b ? b : v);
+  }
+
+  function num(v, d) {
+    var n = Number(v);
+    return isFinite(n) ? n : d;
+  }
+
+  function nowMs() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+
+  function hashStr(str) {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function makeRng(seed) {
+    var s = (seed >>> 0) || 1337;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) * 0.5;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    var m = l - c * 0.5;
+    var r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [
+      Math.round((r + m) * 255),
+      Math.round((g + m) * 255),
+      Math.round((b + m) * 255)
+    ];
+  }
+
+  function mixRgb(a, b, t) {
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * t),
+      Math.round(a[1] + (b[1] - a[1]) * t),
+      Math.round(a[2] + (b[2] - a[2]) * t)
+    ];
+  }
+
+  function rgbStr(rgb, a) {
+    if (a === undefined) return 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+    return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')';
+  }
+
+  function normalizeHexColor(v, fallback) {
+    if (typeof v !== 'string') return fallback;
+    var s = v.trim();
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-f]{3}$/i.test(s)) {
+      return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    }
+    return fallback;
+  }
+
+  function hexToRgb(hex, fallback) {
+    var norm = normalizeHexColor(hex, '');
+    if (!norm) return fallback ? fallback.slice() : [255, 157, 59];
+    return [
+      parseInt(norm.slice(1, 3), 16),
+      parseInt(norm.slice(3, 5), 16),
+      parseInt(norm.slice(5, 7), 16)
+    ];
+  }
+
+  /* =========================================================================
+     4) 主题配色（cover 封面双色 / fl 经典炭绿 / custom 用户自选双轨配色）
+     ========================================================================= */
+  function coverSrc(u) {
+    if (Array.isArray(u)) u = u[0];
+    if (!u || typeof u !== 'string') return '';
+    u = u.trim();
+    if (!u) return '';
+    if (u.charAt(0) === '/' && u.charAt(1) !== '/') return u;
+    if (/^(data:|blob:)/i.test(u)) return u;
+    if (/^https?:\/\//i.test(u)) {
+      if (typeof location !== 'undefined' && u.indexOf(location.origin) === 0) return u;
+      return '/api/img?url=' + encodeURIComponent(u.indexOf('?') >= 0 ? u : u + '?param=300y300');
+    }
+    return '';
+  }
+
+  function separateCoverPair(vocalRaw, melodyRaw) {
+    var vHsl = rgbToHsl(vocalRaw[0], vocalRaw[1], vocalRaw[2]);
+    var vSat = vHsl[1] < 0.14 ? 0.62 : clamp(vHsl[1], 0.55, 0.92);
+    var vLum = clamp(vHsl[2], 0.56, 0.72);
+    var vRgb = hslToRgb(vHsl[0], vSat, vLum);
+
+    var mHsl = rgbToHsl(melodyRaw[0], melodyRaw[1], melodyRaw[2]);
+    var mHue = mHsl[0];
+    var mSat = mHsl[1] < 0.14 ? 0.64 : clamp(mHsl[1], 0.55, 0.92);
+    var mLum = clamp(mHsl[2], 0.56, 0.72);
+
+    var dh = Math.abs(mHue - vHsl[0]);
+    if (dh > 180) dh = 360 - dh;
+    if (dh < 46) {
+      mHue = (vHsl[0] + 58) % 360;
+      mSat = clamp(Math.max(mSat, 0.64), 0.55, 0.92);
+      mLum = clamp(mLum, 0.58, 0.72);
+    }
+    return {
+      vocal: vRgb,
+      melody: hslToRgb(mHue, mSat, mLum)
+    };
+  }
+
+  function applyCoverAccentFallback(accent, song) {
+    var base;
+    if (Array.isArray(accent) && accent.length >= 3 &&
+        isFinite(Number(accent[0])) && isFinite(Number(accent[1])) && isFinite(Number(accent[2]))) {
+      base = [
+        clamp(Math.round(Number(accent[0])), 0, 255),
+        clamp(Math.round(Number(accent[1])), 0, 255),
+        clamp(Math.round(Number(accent[2])), 0, 255)
+      ];
+    } else {
+      var seed = hashStr((song && (song.id || song.name)) ? String(song.id || song.name) : 'fl-680');
+      base = hslToRgb(seed % 360, 0.78, 0.62);
+    }
+    var bHsl = rgbToHsl(base[0], base[1], base[2]);
+    var melodyRaw = hslToRgb(
+      (bHsl[0] + 58) % 360,
+      clamp(Math.max(bHsl[1], 0.58), 0.55, 0.90),
+      clamp(bHsl[2], 0.58, 0.70)
+    );
+    COVER_PAIR = separateCoverPair(base, melodyRaw);
+  }
+
+  function extractCoverPair(img) {
+    if (!img) return null;
+    var w = 48, h = 48;
+    var cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    var g = null;
+    try { g = cv.getContext('2d', { willReadFrequently: true }); } catch (_) { g = null; }
+    if (!g) return null;
+    try { g.drawImage(img, 0, 0, w, h); } catch (_) { return null; }
+    var data;
+    try { data = g.getImageData(0, 0, w, h).data; } catch (_) { return null; }
+
+    var buckets = [];
+    for (var b = 0; b < 12; b++) {
+      buckets.push({ r: 0, g: 0, b: 0, w: 0 });
+    }
+
+    for (var i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 16) continue;
+      var r = data[i], gg = data[i + 1], bb = data[i + 2];
+      var hsl = rgbToHsl(r, gg, bb);
+      if (hsl[2] < 0.08 || hsl[2] > 0.94 || hsl[1] < 0.14) continue;
+      var bi = Math.floor(hsl[0] / 30) % 12;
+      var wt = 0.4 + 0.6 * hsl[1];
+      buckets[bi].r += r * wt;
+      buckets[bi].g += gg * wt;
+      buckets[bi].b += bb * wt;
+      buckets[bi].w += wt;
+    }
+
+    var activeBuckets = [];
+    for (var m = 0; m < 12; m++) {
+      if (buckets[m].w > 0) {
+        var avg = [buckets[m].r / buckets[m].w, buckets[m].g / buckets[m].w, buckets[m].b / buckets[m].w];
+        var avgH = rgbToHsl(avg[0], avg[1], avg[2])[0];
+        activeBuckets.push({ rgb: avg, w: buckets[m].w, h: avgH });
+      }
+    }
+    if (!activeBuckets.length) return null;
+
+    activeBuckets.sort(function (a, b) { return b.w - a.w; });
+    var primary = activeBuckets[0].rgb;
+    var pH = activeBuckets[0].h;
+    var secondary = null;
+
+    for (var n = 1; n < activeBuckets.length; n++) {
+      var dh = Math.abs(activeBuckets[n].h - pH);
+      if (dh > 180) dh = 360 - dh;
+      if (dh >= 46 && activeBuckets[n].w >= activeBuckets[0].w * 0.08) {
+        secondary = activeBuckets[n].rgb;
+        break;
+      }
+    }
+    if (!secondary) {
+      for (var n2 = 1; n2 < activeBuckets.length; n2++) {
+        var dh2 = Math.abs(activeBuckets[n2].h - pH);
+        if (dh2 > 180) dh2 = 360 - dh2;
+        if (dh2 >= 30 && activeBuckets[n2].w >= activeBuckets[0].w * 0.08) {
+          secondary = activeBuckets[n2].rgb;
+          break;
+        }
+      }
+    }
+    return separateCoverPair(primary, secondary || primary);
+  }
+
+  function loadCover(rawCover, accent, song) {
+    var src = coverSrc(rawCover);
+    applyCoverAccentFallback(accent, song);
+
+    if (src && src === COVER.src && COVER.state === 'ready' && COVER.lastPair) {
+      COVER_PAIR = COVER.lastPair;
+      if (CFG.theme === 'cover') applyThemeVars();
+      return;
+    }
+
+    var gen = ++COVER.gen;
+    COVER.src = src;
+    COVER.lastPair = null;
+
+    if (!src) {
+      COVER.state = 'fallback';
+      if (CFG.theme === 'cover') applyThemeVars();
+      return;
+    }
+
+    COVER.state = 'loading';
+    if (CFG.theme === 'cover') applyThemeVars();
+
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (gen !== COVER.gen || stopped) return;
+      var pair = null;
+      try { pair = extractCoverPair(img); } catch (_) { pair = null; }
+      if (pair) {
+        COVER_PAIR = pair;
+        COVER.lastPair = pair;
+        COVER.state = 'ready';
+      } else {
+        COVER.state = 'fallback';
+      }
+      if (CFG.theme === 'cover') applyThemeVars();
+    };
+    img.onerror = function () {
+      if (gen !== COVER.gen || stopped) return;
+      COVER.state = 'fallback';
+    };
+    img.src = src;
+  }
+
+  function buildPaletteFromPair(vocalRgb, melodyRgb) {
+    var v = [
+      clamp(Math.round(vocalRgb[0]), 0, 255),
+      clamp(Math.round(vocalRgb[1]), 0, 255),
+      clamp(Math.round(vocalRgb[2]), 0, 255)
+    ];
+    var m = [
+      clamp(Math.round(melodyRgb[0]), 0, 255),
+      clamp(Math.round(melodyRgb[1]), 0, 255),
+      clamp(Math.round(melodyRgb[2]), 0, 255)
+    ];
+    var darkBase = [18, 22, 28];
+    var white = [255, 255, 255];
+    var todoBg = mixRgb(darkBase, m, 0.25);
+    var todoBr = mixRgb([24, 28, 36], m, 0.46);
+    var sungBg = mixRgb(darkBase, m, 0.72);
+    var sungBr = mixRgb(m, white, 0.16);
+    var singBg = mixRgb(m, white, 0.14);
+    var singPeak = mixRgb(m, white, 0.42);
+    return {
+      vocal: v,
+      vocalBright: mixRgb(v, white, 0.34),
+      playhead: mixRgb(v, white, 0.06),
+      melodyAccent: m,
+      noteTodoBg: rgbStr(todoBg),
+      noteTodoBorder: rgbStr(todoBr),
+      noteSungBg: rgbStr(sungBg),
+      noteSungBorder: rgbStr(sungBr),
+      noteSingingBg: rgbStr(singBg),
+      noteSingingPeak: rgbStr(singPeak),
+      noteSingingEdge: 'rgba(255, 255, 255, 0.92)',
+      keyLitRgb: singBg
+    };
+  }
+
+  function getThemePalette() {
+    if (CFG.theme === 'fl') {
+      return {
+        vocal: [255, 157, 59],
+        vocalBright: [255, 224, 168],
+        playhead: [255, 138, 43],
+        melodyAccent: [52, 211, 153],
+        noteTodoBg: '#18463B',
+        noteTodoBorder: '#256B59',
+        noteSungBg: '#229A73',
+        noteSungBorder: '#34BA8D',
+        noteSingingBg: '#34D399',
+        noteSingingPeak: '#6EE7B7',
+        noteSingingEdge: 'rgba(245, 255, 252, 0.94)',
+        keyLitRgb: [52, 211, 153]
+      };
+    }
+    if (CFG.theme === 'custom') {
+      var vRgb = hexToRgb(CFG.vocalColor, [255, 157, 59]);
+      var mRgb = hexToRgb(CFG.melodyColor, [52, 211, 153]);
+      return buildPaletteFromPair(vRgb, mRgb);
+    }
+    // 默认 'cover'：封面双色自动取色
+    return buildPaletteFromPair(COVER_PAIR.vocal, COVER_PAIR.melody);
+  }
+
+  function applyThemeVars() {
+    var pal = getThemePalette();
+    rootStyle.setProperty('--vocal-accent', rgbStr(pal.vocal));
+    rootStyle.setProperty('--vocal-bright', rgbStr(pal.vocalBright));
+    rootStyle.setProperty('--fl-orange', rgbStr(pal.playhead));
+    rootStyle.setProperty('--melody-accent', rgbStr(pal.melodyAccent));
+
+    if (vocalTrackHdr) {
+      vocalTrackHdr.style.setProperty('--tr-color', rgbStr(pal.vocal));
+      vocalTrackHdr.style.background = 'linear-gradient(90deg, ' + rgbStr(pal.vocal, 0.11) + ' 0%, #22262F 60%)';
+    }
+    if (melodyTrackHdr) {
+      melodyTrackHdr.style.setProperty('--tr-color', rgbStr(pal.melodyAccent));
+      melodyTrackHdr.style.background = 'linear-gradient(90deg, ' + rgbStr(pal.melodyAccent, 0.09) + ' 0%, #1C2027 60%)';
+    }
+    TRACK_DEFS[0].rgb = pal.vocal;
+    TRACK_DEFS[0].color = rgbStr(pal.vocal);
+    TRACK_DEFS[1].rgb = pal.melodyAccent;
+    TRACK_DEFS[1].color = rgbStr(pal.melodyAccent);
+  }
+
+  /* =========================================================================
+     5) 顶栏 UI（Master Meter、走带码、BPM、HUD）
+     ========================================================================= */
+  var METER_SEGS = 14;
+  var meterSegsL = [];
+  var meterSegsR = [];
+
+  function buildMasterMeter() {
+    function fillRow(container, outArr) {
+      if (!container) return;
+      container.innerHTML = '';
+      for (var i = 0; i < METER_SEGS; i++) {
+        var el = document.createElement('span');
+        var cls = 'm-seg ' + (i < 9 ? 'is-g' : (i < 12 ? 'is-y' : 'is-r'));
+        el.className = cls;
+        el.dataset.baseClass = cls;
+        container.appendChild(el);
+        outArr.push(el);
+      }
+    }
+    fillRow(meterLEl, meterSegsL);
+    fillRow(meterREl, meterSegsR);
+  }
+
+  function updateMasterMeterRow(segs, lv, peak) {
+    var activeCount = Math.round(clamp(lv, 0, 1) * METER_SEGS);
+    var peakIdx = peak > 0.04 ? clamp(Math.ceil(peak * METER_SEGS) - 1, 0, METER_SEGS - 1) : -1;
+    for (var i = 0; i < segs.length; i++) {
+      var el = segs[i];
+      var cls = el.dataset.baseClass;
+      if (i < activeCount) cls += ' is-on';
+      if (i === peakIdx) cls += ' is-peak';
+      if (el.className !== cls) el.className = cls;
+    }
+  }
+
+  function formatTimecode(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var mins = Math.floor(sec / 60);
+    var rem = sec - mins * 60;
+    var wholeSec = Math.floor(rem);
+    var cs = Math.floor((rem - wholeSec) * 100);
+    var mm = mins < 10 ? ('0' + mins) : String(mins);
+    var ss = wholeSec < 10 ? ('0' + wholeSec) : String(wholeSec);
+    var cc = cs < 10 ? ('0' + cs) : String(cs);
+    return mm + ':' + ss + '.' + cc;
+  }
+
+  function applyHud() {
+    var nm = S.song.name || '';
+    var ar = S.song.artists || '';
+    var text = ar ? (nm ? (nm + ' — ' + ar) : ar) : nm;
+    if (hudText) hudText.textContent = text;
+    if (hudBadge) hudBadge.classList.toggle('is-hidden', !CFG.hud || !text);
+  }
+
+  function applyDockVisibility() {
+    if (lyricDock) {
+      lyricDock.classList.toggle('is-hidden', !CFG.showDock);
+    }
+  }
+
+  function updateTransportUI() {
+    var tc = formatTimecode(S.t);
+    if (tc !== lastTimecodeStr && timecodeEl) {
+      lastTimecodeStr = tc;
+      timecodeEl.textContent = tc;
+    }
+
+    if (S.playing !== lastPlayingUI) {
+      lastPlayingUI = S.playing;
+      if (playPill) playPill.classList.toggle('is-playing', S.playing);
+      if (playSvg) {
+        playSvg.innerHTML = S.playing
+          ? '<rect x="3.5" y="3" width="3.2" height="10" rx="0.8"/><rect x="9.3" y="3" width="3.2" height="10" rx="0.8"/>'
+          : '<path d="M4 2.8L13 8L4 13.2V2.8Z"/>';
+      }
+    }
+
+    var rawBpm = Number(S.live.bpm);
+    var hasLiveBpm = isFinite(rawBpm) && rawBpm > 0;
+    var dispBpm = String(Math.round(getEffectiveBpm()));
+    if (dispBpm !== lastBpmStr && bpmVal) {
+      lastBpmStr = dispBpm;
+      bpmVal.textContent = dispBpm;
+    }
+    var isFb = !hasLiveBpm;
+    if (isFb !== lastBpmFallback && bpmPill) {
+      lastBpmFallback = isFb;
+      bpmPill.classList.toggle('is-fallback', isFb);
+    }
+
+    var beatSlot = S.playing ? (Math.floor(S.t / (60 / getEffectiveBpm())) % 4) : -1;
+    if (beatSlot < 0 && S.beat > 0.08) beatSlot = (S.beatIndex % 4 + 4) % 4;
+    var dotOn = S.playing || S.beat > 0.08;
+    if (beatSlot !== lastBeatDotIdx || dotOn !== lastBeatDotOn) {
+      lastBeatDotIdx = beatSlot;
+      lastBeatDotOn = dotOn;
+      for (var i = 0; i < beatDotEls.length; i++) {
+        beatDotEls[i].classList.toggle('is-on', dotOn && i === beatSlot);
+      }
+    }
+  }
+
+  /* =========================================================================
+     6) 双轨 Mute / Solo 状态管理
+     ========================================================================= */
+  function hasAnySolo() {
+    return !!(tracksState[0].solo || tracksState[1].solo);
+  }
+
+  function isTrackActive(idx) {
+    var anyS = hasAnySolo();
+    var tr = tracksState[idx];
+    if (!tr) return true;
+    return anyS ? tr.solo : !tr.muted;
+  }
+
+  function syncTrackHeaderDOM() {
+    var anyS = hasAnySolo();
+    for (var i = 0; i < trackHdrEls.length; i++) {
+      var hdr = trackHdrEls[i];
+      var tr = tracksState[i];
+      if (!hdr || !tr) continue;
+      var active = anyS ? tr.solo : !tr.muted;
+      hdr.classList.toggle('is-dimmed', !active);
+      var mBtn = hdr.querySelector('[data-role="m"]');
+      var sBtn = hdr.querySelector('[data-role="s"]');
+      if (mBtn) mBtn.classList.toggle('is-active', tr.muted);
+      if (sBtn) sBtn.classList.toggle('is-active', tr.solo);
+    }
+  }
+
+  if (trackHeaderList) {
+    trackHeaderList.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.tr-btn') : null;
+      if (!btn) return;
+      var idx = Number(btn.getAttribute('data-track'));
+      var role = btn.getAttribute('data-role');
+      if (!isFinite(idx) || idx < 0 || idx >= tracksState.length) return;
+      if (role === 'm') {
+        tracksState[idx].muted = !tracksState[idx].muted;
+      } else if (role === 's') {
+        tracksState[idx].solo = !tracksState[idx].solo;
+      }
+      syncTrackHeaderDOM();
+      sendActivity();
+    });
+  }
+
+  /* =========================================================================
+     7) 歌词解析、YRC 逐字时间拆分与底部监听栏渲染
+     ========================================================================= */
+  var segmenter = null;
+  try {
+    if (window.Intl && Intl.Segmenter) {
+      segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    }
+  } catch (_) {
+    segmenter = null;
+  }
+
+  function graphemeSplit(text) {
+    if (segmenter) {
+      try {
+        var it = segmenter.segment(text);
+        var arr = [];
+        for (var seg of it) arr.push(seg.segment);
+        return arr;
+      } catch (_) {}
+    }
+    return Array.from(text);
+  }
+
+  function isSpace(ch) {
+    return /^[\s\u3000]+$/.test(ch);
+  }
+
+  function parseLines(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var l = raw[i];
+      if (!l || typeof l !== 'object') continue;
+      var text = l.text == null ? '' : String(l.text);
+      if (text.trim() === '') continue;
+      var t = num(l.t, 0);
+      var dur = num(l.dur, 0);
+      out.push({
+        t: Math.max(0, t),
+        dur: dur > 0 ? dur : 0,
+        text: text,
+        chars: Array.isArray(l.chars) && l.chars.length ? l.chars : null,
+        charTimings: null
+      });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    for (var j = 0; j < out.length; j++) {
+      var nextT = (j + 1 < out.length) ? out[j + 1].t : (out[j].t + 6);
+      var gap = Math.max(0.5, nextT - out[j].t);
+      if (!(out[j].dur > 0)) {
+        out[j].dur = Math.min(gap, 8);
+      } else {
+        out[j].dur = Math.max(0.4, out[j].dur);
+      }
+      out[j].charTimings = buildLineCharTimings(out[j]);
+    }
+    return out;
+  }
+
+  function analyzeSongReadability() {
+    var durs = [];
+    for (var i = 0; i < S.lines.length; i++) {
+      var ct = S.lines[i].charTimings;
+      if (!ct || !ct.length) continue;
+      for (var j = 0; j < ct.length; j++) {
+        var c = ct[j];
+        if (!c || c.space) continue;
+        var dur = c.t1 - c.t0;
+        if (isFinite(dur) && dur >= 0.04) {
+          durs.push(dur);
+        }
+      }
+    }
+    if (!durs.length) {
+      songAutoPxPerSec = 190;
+      return;
+    }
+    durs.sort(function (a, b) { return a - b; });
+    var p22Dur = durs[Math.floor((durs.length - 1) * 0.22)];
+    var medDur = durs[Math.floor((durs.length - 1) * 0.50)];
+    var refDur = clamp(p22Dur * 0.70 + medDur * 0.30, 0.11, 0.70);
+    var targetSlotPx = (W < 640 ? 44 : 54);
+    songAutoPxPerSec = clamp(targetSlotPx / refDur, 125, 420);
+  }
+
+  function buildLineCharTimings(line) {
+    var gs = graphemeSplit(line.text);
+    var n = gs.length;
+    if (!n) return [];
+
+    var startTs = new Array(n);
+    var endTs = new Array(n);
+    var rawChars = line.chars;
+    var hasYrc = false;
+
+    if (rawChars && rawChars.length) {
+      for (var k = 0; k < rawChars.length; k++) {
+        if (rawChars[k] && isFinite(Number(rawChars[k].t))) {
+          hasYrc = true;
+          break;
+        }
+      }
+    }
+
+    if (hasYrc) {
+      var firstValidT = NaN;
+      for (var fk = 0; fk < rawChars.length; fk++) {
+        if (rawChars[fk] && isFinite(Number(rawChars[fk].t))) {
+          firstValidT = Number(rawChars[fk].t);
+          break;
+        }
+      }
+      var rel = isFinite(firstValidT) && firstValidT < line.t - 0.08;
+      var nonSpaceCount = 0;
+      for (var ns = 0; ns < n; ns++) {
+        if (!isSpace(gs[ns])) nonSpaceCount++;
+      }
+
+      var expanded = [];
+      for (var m = 0; m < rawChars.length; m++) {
+        var rc = rawChars[m];
+        if (!rc) continue;
+        var cStr = rc.c == null ? '' : String(rc.c);
+        var tokT = num(rc.t, NaN);
+        var tokGs = graphemeSplit(cStr);
+        for (var gIdx = 0; gIdx < tokGs.length; gIdx++) {
+          if (isSpace(tokGs[gIdx])) continue;
+          expanded.push({ t: tokT });
+        }
+      }
+
+      var srcList = expanded.length ? expanded : rawChars;
+      var exact = nonSpaceCount > 0 && expanded.length === nonSpaceCount;
+      var prevT = line.t;
+      var nsCursor = 0;
+
+      for (var i = 0; i < n; i++) {
+        if (isSpace(gs[i])) {
+          startTs[i] = prevT;
+          continue;
+        }
+        var j = exact
+          ? nsCursor
+          : Math.min(srcList.length - 1, Math.floor((nsCursor * srcList.length) / Math.max(1, nonSpaceCount)));
+        var ct = num(srcList[j] && srcList[j].t, NaN);
+        var absT = isFinite(ct) ? (rel ? (line.t + ct) : ct) : prevT;
+        if (absT < line.t - 0.05) absT = line.t;
+        if (absT < prevT) absT = prevT;
+        startTs[i] = absT;
+        prevT = absT;
+        nsCursor++;
+      }
+
+      var lineEnd = line.t + line.dur;
+      if (prevT > lineEnd - 0.08) lineEnd = prevT + 0.35;
+
+      for (var e = 0; e < n; e++) {
+        var nextStart = lineEnd;
+        for (var f = e + 1; f < n; f++) {
+          if (!isSpace(gs[f]) && startTs[f] > startTs[e] + 0.005) {
+            nextStart = startTs[f];
+            break;
+          }
+        }
+        endTs[e] = Math.max(startTs[e] + 0.06, nextStart);
+      }
+    } else {
+      var step = line.dur / n;
+      for (var q = 0; q < n; q++) {
+        startTs[q] = line.t + q * step;
+        endTs[q] = line.t + (q + 1) * step;
+      }
+    }
+
+    var res = new Array(n);
+    for (var r = 0; r < n; r++) {
+      res[r] = { ch: gs[r], t0: startTs[r], t1: endTs[r], space: isSpace(gs[r]) };
+    }
+    return res;
+  }
+
+  function idxAt(t) {
+    var ls = S.lines;
+    if (!ls.length) return -1;
+    if (t < ls[0].t - 0.02) return -1;
+    var lo = 0, hi = ls.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (ls[mid].t <= t + 0.02) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function computeLineProgress(line, t) {
+    if (!line) return 0;
+    if (t <= line.t) return 0;
+    var ct = line.charTimings;
+    if (!ct || !ct.length) {
+      return clamp((t - line.t) / Math.max(0.2, line.dur), 0, 1);
+    }
+    var sum = 0;
+    var count = 0;
+    for (var i = 0; i < ct.length; i++) {
+      if (ct[i].space) continue;
+      count++;
+      if (t >= ct[i].t1) sum += 1;
+      else if (t > ct[i].t0) sum += clamp((t - ct[i].t0) / Math.max(0.05, ct[i].t1 - ct[i].t0), 0, 1);
+    }
+    if (!count) return clamp((t - line.t) / Math.max(0.2, line.dur), 0, 1);
+    return clamp(sum / count, 0, 1);
+  }
+
+  var currLineSpans = [];
+  var renderedLineIdx = -2;
+
+  function fitLyricFontSize() {
+    if (!lyricCurrEl || !dockStage || !CFG.showDock) return;
+    if (!S.lines.length || S.idx < 0 || S.idx >= S.lines.length) {
+      lyricCurrEl.style.fontSize = '';
+      return;
+    }
+    var line = S.lines[S.idx];
+    var len = graphemeSplit(line.text).length;
+    var mobile = W < 640;
+    var base = mobile ? 15 : 19;
+    if (len > 30) base *= 0.76;
+    else if (len > 22) base *= 0.84;
+    else if (len > 15) base *= 0.92;
+    var targetPx = clamp(base * CFG.lyricSize, 12, 26);
+    lyricCurrEl.style.fontSize = targetPx.toFixed(1) + 'px';
+
+    var availW = Math.max(80, dockStage.clientWidth - 8);
+    if (lyricCurrEl.scrollWidth > availW && lyricCurrEl.scrollWidth > 0) {
+      var ratio = clamp(availW / lyricCurrEl.scrollWidth, 0.55, 1);
+      lyricCurrEl.style.fontSize = Math.max(11, targetPx * ratio).toFixed(1) + 'px';
+    }
+  }
+
+  function renderLyricDock(force) {
+    if (!lyricCurrEl) return;
+    var ti = idxAt(S.t);
+    if (ti !== S.idx || force || renderedLineIdx !== ti) {
+      S.idx = ti;
+      renderedLineIdx = ti;
+      currLineSpans = [];
+
+      var total = S.lines.length;
+      if (dockLineCounter) {
+        dockLineCounter.textContent = total
+          ? ((ti >= 0 ? String(ti + 1).padStart(2, '0') : '00') + '/' + String(total).padStart(2, '0'))
+          : 'INSTR';
+      }
+
+      if (!total) {
+        if (lyricNextEl) lyricNextEl.textContent = 'ARP PATTERN';
+        lyricCurrEl.className = 'lyric-current is-empty';
+        lyricCurrEl.textContent = S.didInit ? 'NO LYRICS // PIANO ROLL ARP ACTIVE' : 'WAITING FOR TRACK DATA';
+        if (dockModeTag) dockModeTag.textContent = 'INSTR';
+        fitLyricFontSize();
+        return;
+      }
+
+      var currLine = (ti >= 0 && ti < total) ? S.lines[ti] : null;
+      var nextLine = (ti + 1 < total) ? S.lines[ti + 1] : null;
+
+      if (lyricNextEl) lyricNextEl.textContent = nextLine ? nextLine.text : 'END';
+
+      if (!currLine) {
+        lyricCurrEl.className = 'lyric-current is-empty';
+        lyricCurrEl.textContent = S.t < S.lines[0].t ? 'INTRO // STANDBY' : 'OUTRO // TAIL';
+        if (dockModeTag) dockModeTag.textContent = 'STANDBY';
+        fitLyricFontSize();
+        return;
+      }
+
+      if (dockModeTag) dockModeTag.textContent = currLine.chars ? 'YRC' : 'LINE';
+      lyricCurrEl.className = 'lyric-current';
+      lyricCurrEl.textContent = '';
+      var frag = document.createDocumentFragment();
+      var ct = currLine.charTimings || [];
+      for (var i = 0; i < ct.length; i++) {
+        var span = document.createElement('span');
+        span.className = 'l-char is-todo';
+        span.textContent = ct[i].ch;
+        frag.appendChild(span);
+        currLineSpans.push({ el: span, t0: ct[i].t0, t1: ct[i].t1, state: -1, pStr: '' });
+      }
+      lyricCurrEl.appendChild(frag);
+      fitLyricFontSize();
+    }
+
+    if (!CFG.showDock) return;
+
+    if (currLineSpans.length) {
+      var t = S.t;
+      for (var k = 0; k < currLineSpans.length; k++) {
+        var item = currLineSpans[k];
+        if (t >= item.t1) {
+          if (item.state !== 2) {
+            item.state = 2;
+            item.el.className = 'l-char is-done';
+            item.el.style.removeProperty('--cp');
+          }
+        } else if (t <= item.t0) {
+          if (item.state !== 0) {
+            item.state = 0;
+            item.el.className = 'l-char is-todo';
+            item.el.style.removeProperty('--cp');
+          }
+        } else {
+          var p = clamp((t - item.t0) / Math.max(0.05, item.t1 - item.t0), 0, 1);
+          var pStr = p.toFixed(3);
+          if (item.state !== 1) {
+            item.state = 1;
+            item.el.className = 'l-char';
+          }
+          if (item.pStr !== pStr) {
+            item.pStr = pStr;
+            item.el.style.setProperty('--cp', pStr);
+          }
+        }
+      }
+    }
+  }
+
+  /* =========================================================================
+     8) 字形栅格化 -> MIDI Note Art 缓存 (LRU Map, 上限 600)
+     ========================================================================= */
+  var GLYPH_GRID_H = 18;
+  var GLYPH_ROW_OFFSET = 4; // 映射到 26 行 Piano Roll 中部 row 4..21（上方 row 0..3 与下方 row 22..25 各留 4 行呼吸留白）
+  var GLYPH_CACHE_LIMIT = 600;
+  var glyphNoteCache = new Map();
+  var glyphCanvas = document.createElement('canvas');
+  glyphCanvas.width = 26;
+  glyphCanvas.height = GLYPH_GRID_H;
+  var glyphCtx = glyphCanvas.getContext('2d');
+  var GLYPH_FONT = '700 15.8px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif';
+
+  function scanGlyphBars(imgData, gw, threshold) {
+    var bars = [];
+    var minX = gw, maxX = -1;
+    var rowHits = new Int32Array(GLYPH_GRID_H);
+
+    for (var y = 0; y < GLYPH_GRID_H; y++) {
+      var runStart = -1;
+      for (var x = 0; x < gw; x++) {
+        var a = imgData[(y * gw + x) * 4 + 3];
+        var on = a > threshold;
+        if (on) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          rowHits[y]++;
+          if (runStart < 0) runStart = x;
+        } else if (runStart >= 0) {
+          bars.push({ row: y + GLYPH_ROW_OFFSET, u0: runStart / gw, u1: x / gw });
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0) {
+        bars.push({ row: y + GLYPH_ROW_OFFSET, u0: runStart / gw, u1: 1.0 });
+      }
+    }
+    return { bars: bars, minX: minX, maxX: maxX, rowHits: rowHits };
+  }
+
+  function getGlyphNotes(ch) {
+    if (!ch || isSpace(ch)) return null;
+    var cached = glyphNoteCache.get(ch);
+    if (cached) {
+      glyphNoteCache.delete(ch);
+      glyphNoteCache.set(ch, cached);
+      return cached;
+    }
+
+    glyphCtx.font = GLYPH_FONT;
+    var measured = glyphCtx.measureText(ch).width;
+    var gw = clamp(Math.ceil(measured + 2), 8, 26);
+    if (glyphCanvas.width !== gw) glyphCanvas.width = gw;
+    if (glyphCanvas.height !== GLYPH_GRID_H) glyphCanvas.height = GLYPH_GRID_H;
+
+    glyphCtx.clearRect(0, 0, gw, GLYPH_GRID_H);
+    glyphCtx.font = GLYPH_FONT;
+    glyphCtx.fillStyle = '#FFFFFF';
+    glyphCtx.textAlign = 'center';
+    glyphCtx.textBaseline = 'middle';
+    glyphCtx.fillText(ch, gw * 0.5, GLYPH_GRID_H * 0.52);
+
+    var imgData = glyphCtx.getImageData(0, 0, gw, GLYPH_GRID_H).data;
+    var scanned = scanGlyphBars(imgData, gw, 104);
+    if (!scanned.bars.length) {
+      scanned = scanGlyphBars(imgData, gw, 42);
+    }
+
+    var bars = scanned.bars;
+    if (!bars.length) {
+      bars = [{ row: GLYPH_ROW_OFFSET + 9, u0: 0.25, u1: 0.75 }];
+    }
+
+    // 选择笔画最饱满的中偏下音高行作为延音 Sustain Bar 挂接行（严格落在 row 4..21 内）
+    var sustainRow = GLYPH_ROW_OFFSET + 9;
+    var bestScore = -1;
+    for (var y = 3; y <= 14; y++) {
+      var score = scanned.rowHits[y] * (1.0 - Math.abs(y - 10) * 0.05);
+      if (score > bestScore && scanned.rowHits[y] > 0) {
+        bestScore = score;
+        sustainRow = y + GLYPH_ROW_OFFSET;
+      }
+    }
+    if (bestScore <= 0 && bars.length) {
+      sustainRow = bars[Math.floor(bars.length * 0.5)].row;
+    }
+
+    var entry = {
+      bars: bars,
+      aspect: gw / GLYPH_GRID_H,
+      sustainRow: sustainRow
+    };
+
+    if (glyphNoteCache.size >= GLYPH_CACHE_LIMIT) {
+      var oldestKey = glyphNoteCache.keys().next().value;
+      if (oldestKey !== undefined) glyphNoteCache.delete(oldestKey);
+    }
+    glyphNoteCache.set(ch, entry);
+    return entry;
+  }
+
+  /* =========================================================================
+     9) 双轨 Clip 生成：01 VOCAL 波条 + 02 MELODY Pattern Clip / 无歌词琶音兜底
+     ========================================================================= */
+  function buildTrackClips() {
+    trackClips = [[], []];
+    var seedBase = hashStr((S.song.id || '') + '|' + (S.song.name || 'fl-680'));
+    var lastLineEnd = S.lines.length ? (S.lines[S.lines.length - 1].t + S.lines[S.lines.length - 1].dur + 6) : 0;
+    var totalDur = Math.max(180, num(S.duration, 0), lastLineEnd);
+
+    if (S.lines.length) {
+      for (var i = 0; i < S.lines.length; i++) {
+        var l = S.lines[i];
+        var nextLineT = (i + 1 < S.lines.length) ? S.lines[i + 1].t : (l.t + l.dur + 2);
+        var maxDur = Math.max(0.32, nextLineT - l.t - 0.03);
+        var clipDur = clamp(l.dur, 0.32, maxDur);
+
+        // 保证最后一个字的时间窗不超出 clipDur
+        var ct = l.charTimings;
+        if (ct && ct.length) {
+          var lastCharEnd = ct[ct.length - 1].t1;
+          if (lastCharEnd > l.t + clipDur && lastCharEnd < nextLineT) {
+            clipDur = Math.min(maxDur, lastCharEnd - l.t + 0.04);
+          }
+        }
+
+        // 显示时长：延伸到下一句开始前，固定留约 0.03s 小缝，让两条轨在视觉上连续；
+        // 最后一句没有下一句，保持自身自然时长，不延伸到曲尾。
+        var hasNextLine = (i + 1 < S.lines.length);
+        var showDur = hasNextLine ? Math.max(clipDur, nextLineT - l.t - 0.03) : clipDur;
+
+        // 01 VOCAL 切片波形（样本按显示时长生成，延伸段也有波形）
+        var rngV = makeRng(seedBase ^ hashStr(l.text + ':' + i));
+        var sc = clamp(Math.round(showDur * 32), 20, 240);
+        var vs = new Float32Array(sc);
+        var ph = rngV() * Math.PI * 2;
+        for (var j = 0; j < sc; j++) {
+          var u = j / sc;
+          var syllable = 0.42 + 0.58 * Math.abs(Math.sin(u * Math.PI * (4 + (l.text.length % 7)) + ph));
+          var edge = Math.sin(clamp(u * 6, 0, 1) * Math.PI * 0.5) * Math.sin(clamp((1 - u) * 6, 0, 1) * Math.PI * 0.5);
+          vs[j] = clamp((0.26 + 0.74 * syllable) * edge * (0.75 + 0.35 * rngV()), 0.10, 1.0);
+        }
+        var shortTxt = l.text.trim();
+        if (shortTxt.length > 16) shortTxt = shortTxt.slice(0, 15) + '…';
+        var label = '#' + String(i + 1).padStart(2, '0') + ' ' + shortTxt;
+
+        trackClips[0].push({
+          t: l.t,
+          dur: showDur,
+          lineIdx: i,
+          label: label,
+          samples: vs
+        });
+
+        // 02 MELODY Piano Roll Pattern Clip（引用该句逐字时间窗，显示时长与 01 轨一致）
+        trackClips[1].push({
+          t: l.t,
+          dur: showDur,
+          lineIdx: i,
+          label: 'PAT ' + String(i + 1).padStart(2, '0') + ' · ' + shortTxt
+        });
+      }
+    } else {
+      // 无歌词兜底：01 VOCAL 展示平滑 Lead_Synth 波条，02 MELODY 铺设阶梯琶音 MIDI 音符
+      var rng = makeRng(seedBase + 9973);
+      var labelsV = ['Lead_Synth_Solo', 'Lead_Hook', 'Lead_Bridge'];
+      var labelsM = ['Arp_Chord_A', 'Arp_Step_B', 'Melodic_Lead'];
+      var t = 0;
+      var idx = 0;
+      var beatSec = 0.5;
+      var barSec = beatSec * 4;
+      var scaleOffsets = [0, 2, 4, 7, 9, 12, 14, 16]; // 五声音阶上行
+
+      while (t < totalDur) {
+        var bars = 2 + Math.floor(rng() * 2) * 2;
+        var dur = Math.min(totalDur - t, bars * barSec);
+        if (dur < 1.2) break;
+        var gap = (rng() < 0.16) ? beatSec : 0;
+        var activeDur = dur - (gap > 0 ? 0.06 : 0.04);
+
+        var sampleCount = clamp(Math.round(activeDur * 26), 24, 220);
+        var samples = new Float32Array(sampleCount);
+        var p1 = rng() * Math.PI * 2;
+        var p2 = rng() * Math.PI * 2;
+        for (var si = 0; si < sampleCount; si++) {
+          var su = si / sampleCount;
+          var env = (0.36 + 0.44 * Math.sin(su * Math.PI * 3 + p1) * Math.cos(su * Math.PI * 7 + p2)) * 0.62 + 0.34 + 0.18 * rng();
+          samples[si] = clamp(env, 0.10, 1.0);
+        }
+        trackClips[0].push({
+          t: t,
+          dur: activeDur,
+          label: labelsV[idx % labelsV.length] + '_' + ((idx % 4) + 1),
+          samples: samples
+        });
+
+        // 阶梯琶音 MIDI 音符序列（分布在 row 4..21）
+        var notes = [];
+        var stepCount = Math.max(8, Math.round(activeDur / 0.18));
+        var rootIdx = Math.floor(rng() * 4);
+        var dir = (idx % 2 === 0) ? 1 : -1;
+        for (var ni = 0; ni < stepCount; ni++) {
+          var nu0 = ni / stepCount;
+          var nu1 = (ni + 0.78) / stepCount;
+          var deg = (rootIdx + (dir > 0 ? ni : (stepCount - ni))) % scaleOffsets.length;
+          var row = clamp(21 - scaleOffsets[deg], 4, 21);
+          notes.push({ t0: t + nu0 * activeDur, t1: t + nu1 * activeDur, row: row });
+          // 偶发和声双音
+          if (ni % 4 === 0 && row > 8) {
+            notes.push({ t0: t + nu0 * activeDur, t1: t + Math.min(1, nu0 + 0.16) * activeDur, row: clamp(row - 4, 4, 21) });
+          }
+        }
+        trackClips[1].push({
+          t: t,
+          dur: activeDur,
+          label: labelsM[idx % labelsM.length] + '_P' + ((idx % 4) + 1),
+          arpNotes: notes
+        });
+
+        t += dur + gap;
+        idx++;
+      }
+    }
+  }
+
+  /* =========================================================================
+     10) Canvas 尺寸与主绘制（双轨、26 键钢琴键盘、MIDI Note Art、Playhead）
+     ========================================================================= */
+  function getTrackGeometries() {
+    var bodyH = Math.max(60, H - RULER_H);
+    var h0 = clamp(Math.round(bodyH * 0.135), 62, 86);
+    var h1 = clamp(Math.round(bodyH * 0.24), 116, 148);
+    if (h0 + h1 > bodyH) {
+      var scale = bodyH / (h0 + h1);
+      h0 = Math.max(24, Math.round(h0 * scale));
+      h1 = Math.max(36, bodyH - h0);
+    }
+    return [
+      { y: RULER_H, h: h0 },
+      { y: RULER_H + h0, h: h1 }
+    ];
+  }
+
+  function getTimelineMetrics() {
+    var timelineX = METER_STRIP_W + PIANO_KEY_W;
+    var timelineW = Math.max(40, W - timelineX);
+    var pxPerSec = clamp(songAutoPxPerSec * CFG.timeZoom * wheelZoom, 90, 560);
+    var visDur = timelineW / pxPerSec;
+    return {
+      timelineX: timelineX,
+      timelineW: timelineW,
+      pxPerSec: pxPerSec,
+      visDur: visDur
+    };
+  }
+
+  function syncTrackHeights() {
+    if (!arrangementArea) return;
+    var geos = getTrackGeometries();
+    arrangementArea.style.setProperty('--vocal-h', geos[0].h + 'px');
+    arrangementArea.style.setProperty('--melody-h', geos[1].h + 'px');
+  }
+
+  function resizeCanvas() {
+    if (!playlistWrap || !canvas) return;
+    W = Math.max(1, playlistWrap.clientWidth);
+    H = Math.max(1, playlistWrap.clientHeight);
+    var q = QCFG[CFG.quality] || QCFG.high;
+    var rawDpr = window.devicePixelRatio || 1;
+    DPR = Math.min(rawDpr, q.dprMax);
+    METER_STRIP_W = window.innerWidth < 640 ? 8 : 10;
+    PIANO_KEY_W = window.innerWidth < 640 ? 18 : 22;
+    canvas.width = Math.max(1, Math.round(W * DPR));
+    canvas.height = Math.max(1, Math.round(H * DPR));
+    syncTrackHeights();
+  }
+
+  function isBlackSemitone(semi) {
+    return semi === 1 || semi === 3 || semi === 6 || semi === 8 || semi === 10;
+  }
+
+  function getRowSemitone(row) {
+    return (BASE_MIDI + (NOTE_ROWS - 1 - row)) % 12;
+  }
+
+  function getRowMidi(row) {
+    return BASE_MIDI + (NOTE_ROWS - 1 - row);
+  }
+
+  function drawRoundedRectPath(x, y, w, h, r) {
+    var rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
+  function drawMidiNoteBlock(x, y, w, h, fill, border, topEdge, radius) {
+    if (w <= 0.4 || h <= 0.4) return;
+    if (radius > 0 && w >= 4.0 && h >= 3.8) {
+      drawRoundedRectPath(x, y, w, h, radius);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (border) {
+        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = border;
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, w, h);
+    }
+    if (topEdge && w >= 3 && h >= 3) {
+      ctx.fillStyle = topEdge;
+      ctx.fillRect(x + 1, y + 0.6, Math.max(1, w - 2), 1);
+    }
+  }
+
+  function drawCanvas(dt) {
+    if (!ctx || W <= 1 || H <= 1) return;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    var tm = getTimelineMetrics();
+    var timelineX = tm.timelineX;
+    var timelineW = tm.timelineW;
+    var pxPerSec = tm.pxPerSec;
+    var visDur = tm.visDur;
+    var effBpm = getEffectiveBpm();
+    var beatSec = 60 / effBpm;
+
+    // 滚动模式：跟随游标 vs 按屏翻页
+    var targetScrollT;
+    if (CFG.scrollMode === 'page') {
+      var pageIdx = Math.max(0, Math.floor(S.t / visDur));
+      targetScrollT = pageIdx * visDur;
+      if (S.seek || Math.abs(targetScrollT - scrollT) > visDur * 0.9) {
+        scrollT = targetScrollT;
+      } else {
+        scrollT += (targetScrollT - scrollT) * Math.min(1, dt * 14);
+      }
+    } else {
+      targetScrollT = Math.max(0, S.t - visDur * 0.30);
+      if (S.seek) {
+        scrollT = targetScrollT;
+      } else {
+        scrollT += (targetScrollT - scrollT) * Math.min(1, dt * 11);
+      }
+    }
+    S.seek = false;
+
+    var minT = scrollT;
+    var maxT = scrollT + visDur;
+    var geos = getTrackGeometries();
+    var lane0 = geos[0];
+    var lane1 = geos[1];
+    var tracksBottomY = lane1.y + lane1.h;
+    var q = QCFG[CFG.quality] || QCFG.high;
+    var waveStep = q.waveStep;
+    var pal = getThemePalette();
+    var shakeAllowed = CFG.shake && window.__liziShake !== false && !RM;
+    var beatBoost = shakeAllowed ? S.beat : 0;
+    var phX = timelineX + (S.t - minT) * pxPerSec;
+
+    var triggeredRows = new Float32Array(NOTE_ROWS);
+
+    // 1) 清空画布：双轨区亮底 + 下方留空工作区沉稳暗底
+    ctx.fillStyle = '#111419';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#15181D';
+    ctx.fillRect(0, 0, W, tracksBottomY);
+
+    // 01 VOCAL 泳道底色
+    ctx.fillStyle = rgbStr(pal.vocal, 0.04);
+    ctx.fillRect(timelineX, lane0.y, timelineW, lane0.h);
+
+    // 02 MELODY 24 阶半音阶深浅横纹背景
+    var rowH = lane1.h / NOTE_ROWS;
+    for (var r = 0; r < NOTE_ROWS; r++) {
+      var ry = lane1.y + r * rowH;
+      var semi = getRowSemitone(r);
+      var isBlk = isBlackSemitone(semi);
+      ctx.fillStyle = isBlk ? '#14171C' : '#181C23';
+      ctx.fillRect(timelineX, ry, timelineW, rowH + 0.4);
+
+      // 每行微弱分割线 & C 八度微亮分割线
+      var lineY = Math.round(ry + rowH) - 0.5;
+      ctx.fillStyle = (semi === 0) ? 'rgba(255, 255, 255, 0.085)' : 'rgba(255, 255, 255, 0.025)';
+      ctx.fillRect(timelineX, lineY, timelineW, 1);
+    }
+
+    // 下方留空区（Empty Playlist Floor）极淡空轨水平分隔线（每 ~84px 一条）
+    if (tracksBottomY < H - 8) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+      for (var ey = tracksBottomY + 84; ey < H; ey += 84) {
+        ctx.fillRect(timelineX, Math.round(ey), timelineW, 1);
+      }
+    }
+
+    // 2) 小节与拍子网格（受 showGrid 控制：双轨区高对比，留空区柔和低对比延伸）
+    var firstBeat = Math.max(0, Math.floor(minT / beatSec));
+    var lastBeat = Math.ceil(maxT / beatSec);
+    if (CFG.showGrid) {
+      ctx.lineWidth = 1;
+      for (var b = firstBeat; b <= lastBeat; b++) {
+        var bt = b * beatSec;
+        var bx = Math.round(timelineX + (bt - minT) * pxPerSec) + 0.5;
+        if (bx < timelineX || bx > W) continue;
+        var isBar = (b % 4 === 0);
+        ctx.strokeStyle = isBar ? '#2E3543' : '#212630';
+        ctx.beginPath();
+        ctx.moveTo(bx, RULER_H);
+        ctx.lineTo(bx, tracksBottomY);
+        ctx.stroke();
+
+        if (tracksBottomY < H) {
+          ctx.strokeStyle = isBar ? '#1A1E26' : '#161A21';
+          ctx.beginPath();
+          ctx.moveTo(bx, tracksBottomY);
+          ctx.lineTo(bx, H);
+          ctx.stroke();
+        }
+
+        // 足够宽时绘制半拍细线（双轨区域）
+        if (q.waveStep <= 2.5 && beatSec * pxPerSec > 48) {
+          var halfX = Math.round(bx + (beatSec * 0.5) * pxPerSec) + 0.5;
+          if (halfX > timelineX && halfX < W) {
+            ctx.strokeStyle = '#1B1F27';
+            ctx.beginPath();
+            ctx.moveTo(halfX, RULER_H);
+            ctx.lineTo(halfX, tracksBottomY);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    // 轨道水平分割线 & 双轨底部收口线
+    ctx.fillStyle = '#0D1014';
+    ctx.fillRect(0, Math.round(lane0.y + lane0.h) - 1, W, 1.5);
+    ctx.fillRect(timelineX, Math.round(tracksBottomY) - 0.5, timelineW, 1);
+
+    // 3) 裁剪到双轨时间轴区域绘制 01 VOCAL 波条切片 & 02 MELODY MIDI Note Art
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(timelineX, RULER_H, timelineW, Math.max(1, tracksBottomY - RULER_H));
+    ctx.clip();
+
+    // --- 3A) 01 VOCAL Audio Clips ---
+    var vocalActive = isTrackActive(0);
+    var vocalAlpha = vocalActive ? 1.0 : 0.22;
+    var vClipTop = lane0.y + 4;
+    var vClipH = Math.max(22, lane0.h - 8);
+    var vHdrH = Math.min(14, Math.max(11, vClipH * 0.22));
+    var vBodyY = vClipTop + vHdrH;
+    var vBodyH = Math.max(10, vClipH - vHdrH);
+    var vocalClips = trackClips[0];
+
+    for (var vi = 0; vi < vocalClips.length; vi++) {
+      var vc = vocalClips[vi];
+      var vcEnd = vc.t + vc.dur;
+      if (vcEnd < minT || vc.t > maxT) continue;
+
+      var vcx = timelineX + (vc.t - minT) * pxPerSec;
+      var vcw = Math.max(6, vc.dur * pxPerSec);
+      var vDrawX = Math.max(timelineX - 4, vcx);
+      var vDrawR = Math.min(W + 4, vcx + vcw);
+      var vDrawW = vDrawR - vDrawX;
+      if (vDrawW <= 1) continue;
+
+      var isVocalCurrLine = (vc.lineIdx !== undefined && vc.lineIdx === S.idx);
+      var isVocalClipPlaying = S.t >= vc.t && S.t <= vcEnd;
+
+      ctx.save();
+      ctx.globalAlpha = vocalAlpha;
+
+      drawRoundedRectPath(vcx, vClipTop, vcw, vClipH, 4);
+      ctx.fillStyle = isVocalCurrLine ? rgbStr(pal.vocal, 0.19) : rgbStr(pal.vocal, 0.09);
+      ctx.fill();
+      ctx.lineWidth = isVocalCurrLine ? 1.4 : 1;
+      ctx.strokeStyle = isVocalCurrLine
+        ? rgbStr(pal.vocalBright, 0.92)
+        : rgbStr(pal.vocal, isVocalClipPlaying ? 0.68 : 0.36);
+      ctx.stroke();
+
+      ctx.save();
+      drawRoundedRectPath(vcx, vClipTop, vcw, vClipH, 4);
+      ctx.clip();
+
+      ctx.fillStyle = rgbStr(pal.vocal, isVocalCurrLine ? 0.92 : 0.65);
+      ctx.fillRect(vcx, vClipTop, vcw, vHdrH);
+
+      if (vcw > 34) {
+        ctx.fillStyle = '#111419';
+        ctx.font = '700 9px ' + (W < 640 ? 'monospace' : 'Consolas, monospace');
+        ctx.textBaseline = 'middle';
+        ctx.fillText(vc.label, vcx + 5, vClipTop + vHdrH * 0.52, Math.max(10, vcw - 8));
+      }
+
+      // 高密度双侧对称波条（固定稳态波形，不随实时音量/节拍震动，仅随 Playhead 扫过点亮）
+      var samples = vc.samples;
+      var sLen = samples.length;
+      var midY = vBodyY + vBodyH * 0.5;
+      var maxHalfH = Math.max(4, vBodyH * 0.44);
+      var gainMod = 0.88 * CFG.waveGain;
+      var startBarX = Math.max(vcx + 1, Math.floor((vDrawX - vcx) / waveStep) * waveStep + vcx);
+      var endBarX = Math.min(vcx + vcw - 1, vDrawR);
+      var barW = Math.max(1, waveStep - 0.8);
+
+      for (var bxPos = startBarX; bxPos < endBarX; bxPos += waveStep) {
+        var uPos = clamp((bxPos - vcx) / vcw, 0, 0.9999);
+        var sIdx = Math.floor(uPos * sLen);
+        var amp = samples[sIdx] * gainMod;
+        var hHalf = clamp(amp * maxHalfH, 1.2, maxHalfH);
+
+        // 所有 Clip 一律按橙色 Playhead 的实际 x 判定扫过，保证高亮边界与扫描线严格重合
+        var swept = bxPos <= phX;
+
+        if (isVocalCurrLine && swept) {
+          ctx.fillStyle = rgbStr(pal.vocalBright, 0.96);
+        } else if (swept) {
+          ctx.fillStyle = rgbStr(pal.vocal, 0.90);
+        } else {
+          ctx.fillStyle = rgbStr(pal.vocal, isVocalCurrLine ? 0.34 : 0.24);
+        }
+        ctx.fillRect(bxPos, midY - hHalf, barW, hHalf * 2);
+      }
+
+      ctx.fillStyle = rgbStr(pal.vocal, 0.18);
+      ctx.fillRect(vDrawX, Math.round(midY), vDrawW, 1);
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    // --- 3B) 02 MELODY Piano Roll Pattern Clips + MIDI Note Art ---
+    var melodyActive = isTrackActive(1);
+    var melodyAlpha = melodyActive ? 1.0 : 0.22;
+    var melodyClips = trackClips[1];
+    var noteH = Math.max(2, rowH * 0.78);
+    var notePadY = (rowH - noteH) * 0.5;
+    var maxGlyphH = Math.min(GLYPH_GRID_H * rowH, 84);
+    var midGlyphY = lane1.y + (GLYPH_ROW_OFFSET + GLYPH_GRID_H * 0.5) * rowH;
+    var pulseAmp = clamp(S.live.mid * 0.45 + beatBoost * 0.55, 0, 1);
+    var clipHdrH = Math.min(13, Math.max(8, rowH * 1.6));
+
+    ctx.save();
+    ctx.globalAlpha = melodyAlpha;
+
+    for (var mi = 0; mi < melodyClips.length; mi++) {
+      var mc = melodyClips[mi];
+      var mcEnd = mc.t + mc.dur;
+      if (mcEnd < minT || mc.t > maxT) continue;
+
+      var mcx = timelineX + (mc.t - minT) * pxPerSec;
+      var mcw = Math.max(8, mc.dur * pxPerSec);
+      var isMelodyCurrLine = (mc.lineIdx !== undefined && mc.lineIdx === S.idx);
+      var isMelodyPlaying = S.t >= mc.t && S.t <= mcEnd;
+
+      // Pattern Clip 边框与顶部呼吸条（位于 row 0..3 留白区，绝不遮挡 row 4..21 的字符音符）
+      drawRoundedRectPath(mcx, lane1.y + 1.5, mcw, lane1.h - 3, 4);
+      ctx.lineWidth = isMelodyCurrLine ? 1.25 : 0.9;
+      ctx.strokeStyle = isMelodyCurrLine
+        ? rgbStr(pal.melodyAccent, 0.78)
+        : rgbStr(pal.melodyAccent, isMelodyPlaying ? 0.42 : 0.20);
+      ctx.stroke();
+
+      ctx.fillStyle = rgbStr(pal.melodyAccent, isMelodyCurrLine ? 0.34 : 0.16);
+      ctx.fillRect(mcx + 1, lane1.y + 1.5, Math.max(2, mcw - 2), clipHdrH);
+
+      if (mcw > 46 && clipHdrH >= 8) {
+        ctx.fillStyle = isMelodyCurrLine ? '#E8FFF7' : '#9AA6B8';
+        ctx.font = '700 8px ' + (W < 640 ? 'monospace' : 'Consolas, monospace');
+        ctx.textBaseline = 'middle';
+        ctx.fillText(mc.label, mcx + 5, lane1.y + 1.5 + clipHdrH * 0.52, Math.max(10, mcw - 10));
+      }
+
+      if (mc.lineIdx !== undefined && S.lines[mc.lineIdx]) {
+        var lineObj = S.lines[mc.lineIdx];
+        var ct = lineObj.charTimings || [];
+        for (var ci = 0; ci < ct.length; ci++) {
+          var chItem = ct[ci];
+          if (chItem.space) continue;
+
+          var charX = timelineX + (chItem.t0 - minT) * pxPerSec;
+          var slotW = Math.max(3, (chItem.t1 - chItem.t0) * pxPerSec);
+          if (charX + slotW < timelineX - 6 || charX > W + 6) continue;
+
+          var glyph = getGlyphNotes(chItem.ch);
+          if (!glyph) continue;
+
+          var naturalW = maxGlyphH * glyph.aspect * 0.92;
+          var fitScale = (slotW < naturalW) ? clamp(slotW / naturalW, 0.56, 1.0) : 1.0;
+          var charW = naturalW * fitScale;
+          var charH = maxGlyphH * fitScale;
+          var charTop = midGlyphY - charH * 0.5;
+          var scaledNoteH = Math.max(1.8, noteH * fitScale);
+          var scaledNotePadY = notePadY * fitScale;
+          var charNoteRadius = scaledNoteH >= 4.0 ? 1.5 : 0;
+
+          var isCharSinging = S.t >= chItem.t0 && S.t <= chItem.t1;
+          var isCharSung = S.t > chItem.t1;
+          var anyHitForChar = false;
+
+          var bars = glyph.bars;
+          for (var bi = 0; bi < bars.length; bi++) {
+            var b = bars[bi];
+            var nx = charX + b.u0 * charW;
+            var nw = Math.max(1.8, (b.u1 - b.u0) * charW);
+            if (nx + nw < timelineX || nx > W) continue;
+            var ny = charTop + ((b.row - GLYPH_ROW_OFFSET) / GLYPH_GRID_H) * charH + scaledNotePadY;
+
+            // Playhead 扫过该音高行音符条时触发左侧琴键高亮
+            if (melodyActive && phX >= nx - 1.5 && phX <= nx + nw + 1.5) {
+              var hitStrength = isCharSinging ? 1.0 : 0.85;
+              if (hitStrength > triggeredRows[b.row]) triggeredRows[b.row] = hitStrength;
+              anyHitForChar = true;
+            }
+
+            var fillC, borderC, edgeC;
+            if (isCharSung) {
+              fillC = pal.noteSungBg;
+              borderC = pal.noteSungBorder;
+              edgeC = 'rgba(255, 255, 255, 0.25)';
+            } else if (isCharSinging) {
+              var sweptBar = (nx + nw * 0.35) <= phX;
+              fillC = (sweptBar || pulseAmp > 0.35) ? pal.noteSingingPeak : pal.noteSingingBg;
+              borderC = pal.noteSingingPeak;
+              edgeC = pal.noteSingingEdge;
+            } else {
+              fillC = pal.noteTodoBg;
+              borderC = pal.noteTodoBorder;
+              edgeC = 'rgba(255, 255, 255, 0.14)';
+            }
+
+            drawMidiNoteBlock(nx, ny, nw, scaledNoteH, fillC, borderC, edgeC, charNoteRadius);
+          }
+
+          if (isCharSinging && !anyHitForChar && melodyActive) {
+            if (0.65 > triggeredRows[glyph.sustainRow]) triggeredRows[glyph.sustainRow] = 0.65;
+          }
+
+          // 慢歌/拖长音：字末延出一条细长 Sustain 延音 MIDI 音符条
+          if (slotW > charW + 10) {
+            var sx = charX + charW + 2;
+            var sw = Math.max(3, slotW - charW - 4);
+            if (sx + sw >= timelineX && sx <= W) {
+              var sy = charTop + ((glyph.sustainRow - GLYPH_ROW_OFFSET) / GLYPH_GRID_H) * charH + scaledNotePadY;
+              if (melodyActive && phX >= sx - 1 && phX <= sx + sw + 1) {
+                if (0.92 > triggeredRows[glyph.sustainRow]) triggeredRows[glyph.sustainRow] = 0.92;
+              }
+              if (phX > sx && phX < sx + sw) {
+                var litW = clamp(phX - sx, 1, sw);
+                var remW = sw - litW;
+                drawMidiNoteBlock(
+                  sx, sy, litW, scaledNoteH,
+                  isCharSinging ? pal.noteSingingPeak : pal.noteSungBg,
+                  pal.noteSingingPeak,
+                  pal.noteSingingEdge,
+                  charNoteRadius
+                );
+                if (remW > 1.5) {
+                  drawMidiNoteBlock(
+                    sx + litW, sy, remW, scaledNoteH,
+                    pal.noteTodoBg,
+                    pal.noteTodoBorder,
+                    'rgba(255, 255, 255, 0.14)',
+                    charNoteRadius
+                  );
+                }
+              } else if (isCharSung || phX >= sx + sw) {
+                drawMidiNoteBlock(sx, sy, sw, scaledNoteH, pal.noteSungBg, pal.noteSungBorder, 'rgba(255, 255, 255, 0.25)', charNoteRadius);
+              } else if (isCharSinging) {
+                drawMidiNoteBlock(sx, sy, sw, scaledNoteH, pal.noteSingingBg, pal.noteSingingPeak, pal.noteSingingEdge, charNoteRadius);
+              } else {
+                drawMidiNoteBlock(sx, sy, sw, scaledNoteH, pal.noteTodoBg, pal.noteTodoBorder, 'rgba(255, 255, 255, 0.14)', charNoteRadius);
+              }
+            }
+          }
+        }
+      } else if (mc.arpNotes) {
+        // 无歌词琶音阶梯 MIDI 音符渲染
+        var anotes = mc.arpNotes;
+        var arpRadius = noteH >= 4.0 ? 1.5 : 0;
+        for (var ai = 0; ai < anotes.length; ai++) {
+          var an = anotes[ai];
+          var ax = timelineX + (an.t0 - minT) * pxPerSec;
+          var aw = Math.max(4, (an.t1 - an.t0) * pxPerSec);
+          if (ax + aw < timelineX || ax > W) continue;
+          var ay = lane1.y + an.row * rowH + notePadY;
+          var isASinging = S.t >= an.t0 && S.t <= an.t1;
+          var isASung = S.t > an.t1;
+
+          if (melodyActive && phX >= ax - 1 && phX <= ax + aw + 1) {
+            if (0.95 > triggeredRows[an.row]) triggeredRows[an.row] = 0.95;
+          }
+
+          if (isASung) {
+            drawMidiNoteBlock(ax, ay, aw, noteH, pal.noteSungBg, pal.noteSungBorder, 'rgba(255, 255, 255, 0.25)', arpRadius);
+          } else if (isASinging) {
+            drawMidiNoteBlock(ax, ay, aw, noteH, pal.noteSingingPeak, pal.noteSingingPeak, pal.noteSingingEdge, arpRadius);
+          } else {
+            drawMidiNoteBlock(ax, ay, aw, noteH, pal.noteTodoBg, pal.noteTodoBorder, 'rgba(255, 255, 255, 0.14)', arpRadius);
+          }
+        }
+      }
+    }
+    ctx.restore(); // end melodyAlpha
+    ctx.restore(); // end timeline clip
+
+    // 更新 24 阶琴键发光状态（快速起音、柔顺余晖）
+    var glowDecay = Math.exp(-dt * 18);
+    for (var kr = 0; kr < NOTE_ROWS; kr++) {
+      var trg = triggeredRows[kr];
+      if (trg > keyGlow[kr]) keyGlow[kr] = trg;
+      else keyGlow[kr] *= glowDecay;
+      if (keyGlow[kr] < 0.01) keyGlow[kr] = 0;
+    }
+
+    // 4) 顶部 Time Ruler 标尺
+    ctx.fillStyle = '#1B1F26';
+    ctx.fillRect(timelineX, 0, timelineW, RULER_H);
+    ctx.strokeStyle = '#0D1014';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(timelineX, RULER_H - 0.5);
+    ctx.lineTo(W, RULER_H - 0.5);
+    ctx.stroke();
+
+    ctx.font = '700 10px Consolas, monospace';
+    ctx.textBaseline = 'top';
+    for (var rb = firstBeat; rb <= lastBeat; rb++) {
+      var rbt = rb * beatSec;
+      var rbx = Math.round(timelineX + (rbt - minT) * pxPerSec) + 0.5;
+      if (rbx < timelineX || rbx > W) continue;
+      var isRBar = (rb % 4 === 0);
+      ctx.strokeStyle = isRBar ? '#5F697B' : '#353C49';
+      ctx.beginPath();
+      ctx.moveTo(rbx, isRBar ? 6 : 18);
+      ctx.lineTo(rbx, RULER_H - 1);
+      ctx.stroke();
+      if (isRBar) {
+        var barNum = Math.floor(rb / 4) + 1;
+        ctx.fillStyle = '#B7C0D0';
+        ctx.fillText(String(barNum), rbx + 4, 5);
+      }
+    }
+
+    // 5) Playhead 橙色倒梯形游标头 + 贯穿垂直扫描线 + 轻量径向辉光
+    if (phX >= timelineX - 2 && phX <= W + 2) {
+      var px = Math.round(phX) + 0.5;
+      var glowAlpha = 0.24 + beatBoost * 0.26;
+      var glowR = 14 + beatBoost * 7;
+      var grad = ctx.createRadialGradient(px, 14, 1, px, 14, glowR);
+      grad.addColorStop(0, rgbStr(pal.playhead, glowAlpha));
+      grad.addColorStop(1, rgbStr(pal.playhead, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, 14, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = rgbStr(pal.playhead, 0.96);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px, RULER_H);
+      ctx.lineTo(px, tracksBottomY);
+      ctx.stroke();
+
+      if (tracksBottomY < H) {
+        ctx.strokeStyle = rgbStr(pal.playhead, 0.26);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px, tracksBottomY);
+        ctx.lineTo(px, H);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = rgbStr(pal.playhead, 1);
+      ctx.beginPath();
+      ctx.moveTo(px - 6, 2);
+      ctx.lineTo(px + 6, 2);
+      ctx.lineTo(px + 6, 10);
+      ctx.lineTo(px, 18);
+      ctx.lineTo(px - 6, 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 6) 左侧单条 Channel 电平表柱 + 24 阶 FL Piano Roll 迷你黑白琴键侧栏（只画到 tracksBottomY）
+    ctx.fillStyle = '#15181D';
+    ctx.fillRect(0, 0, timelineX, tracksBottomY);
+    if (tracksBottomY < H) {
+      ctx.fillStyle = '#14171C';
+      ctx.fillRect(0, tracksBottomY, timelineX, H - tracksBottomY);
+    }
+    ctx.fillStyle = '#1B1E24';
+    ctx.fillRect(0, 0, timelineX, RULER_H);
+
+    // 6A) 最左侧 2 轨电平表柱
+    var segCount = 10;
+    for (var lmi = 0; lmi < 2; lmi++) {
+      var mg = geos[lmi];
+      var mState = tracksState[lmi];
+      var padY = 4;
+      var mh = Math.max(14, mg.h - padY * 2);
+      var mx = 1.5;
+      var mw = Math.max(4, METER_STRIP_W - 3.5);
+      var my = mg.y + padY;
+
+      ctx.fillStyle = '#0F1115';
+      ctx.fillRect(mx, my, mw, mh);
+
+      var litSegs = Math.round(clamp(mState.level, 0, 1) * segCount);
+      var segStep = mh / segCount;
+      var segH = Math.max(1.5, segStep - 1.5);
+      for (var si = 0; si < segCount; si++) {
+        var sy = my + mh - (si + 1) * segStep + 0.75;
+        if (si < litSegs) {
+          ctx.fillStyle = (si < 6) ? '#34D399' : ((si < 8) ? '#FBBF24' : '#F87171');
+        } else {
+          ctx.fillStyle = '#212630';
+        }
+        ctx.fillRect(mx, sy, mw, segH);
+      }
+
+      if (mState.peak > 0.04) {
+        var peakY = my + mh * (1 - clamp(mState.peak, 0, 1));
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillRect(mx, clamp(peakY, my, my + mh - 1.5), mw, 1.5);
+      }
+    }
+
+    // 6B) 紧贴时间轴左缘的 24 阶黑白钢琴键盘（与 02 MELODY 行高 1:1 完全对齐）
+    // 上轨对应区域：简洁的 Audio Bus 侧条
+    ctx.fillStyle = '#191D24';
+    ctx.fillRect(METER_STRIP_W, lane0.y, PIANO_KEY_W, lane0.h);
+    ctx.fillStyle = rgbStr(pal.vocal, 0.55);
+    ctx.fillRect(METER_STRIP_W + 2, lane0.y + 6, 2, Math.max(8, lane0.h - 12));
+    if (lane0.h > 44) {
+      ctx.save();
+      ctx.translate(METER_STRIP_W + PIANO_KEY_W * 0.56, lane0.y + lane0.h * 0.5);
+      ctx.rotate(-Math.PI * 0.5);
+      ctx.fillStyle = '#6E7787';
+      ctx.font = '700 8px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WAV', 0, 0);
+      ctx.restore();
+    }
+
+    // Ruler 左帽 KEY 标记
+    ctx.fillStyle = '#737D8F';
+    ctx.font = '700 8px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KEY', METER_STRIP_W + PIANO_KEY_W * 0.5, RULER_H * 0.5);
+
+    // 下轨 24 阶黑白琴键（严格按 C C# D D# E F F# G G# A A# B 排列）
+    var keyX = METER_STRIP_W;
+    var blackKeyW = Math.round(PIANO_KEY_W * 0.62);
+    for (var pr = 0; pr < NOTE_ROWS; pr++) {
+      var ky = lane1.y + pr * rowH;
+      var kSemi = getRowSemitone(pr);
+      var kIsBlk = isBlackSemitone(kSemi);
+      var glow = keyGlow[pr];
+
+      if (!kIsBlk) {
+        var whiteBase = [212, 218, 228];
+        var whiteCol = glow > 0.01 ? mixRgb(whiteBase, pal.keyLitRgb, clamp(glow * 0.92, 0, 1)) : whiteBase;
+        ctx.fillStyle = rgbStr(whiteCol);
+        ctx.fillRect(keyX, ky, PIANO_KEY_W, rowH);
+
+        // 右缘高亮小指示条
+        if (glow > 0.08) {
+          ctx.fillStyle = rgbStr(pal.keyLitRgb, glow);
+          ctx.fillRect(keyX + PIANO_KEY_W - 3, ky, 3, rowH);
+        }
+
+        // 标注 C4 / C5 音名（紧凑 rowH >= 5.5 时使用 7px 精巧字体）
+        if (kSemi === 0 && rowH >= 5.5 && PIANO_KEY_W >= 18) {
+          var octave = Math.floor(getRowMidi(pr) / 12) - 1;
+          var keyFontPx = rowH >= 10 ? 7.5 : 7;
+          ctx.fillStyle = glow > 0.4 ? '#0F1318' : '#4C5565';
+          ctx.font = '700 ' + keyFontPx + 'px Consolas, monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('C' + octave, keyX + PIANO_KEY_W - 2.5, ky + rowH * 0.54);
+        }
+      } else {
+        // 黑键右半侧露出白键底色，左侧绘制黑键凸起
+        ctx.fillStyle = '#B8C0CE';
+        ctx.fillRect(keyX, ky, PIANO_KEY_W, rowH);
+
+        var blkBase = [24, 28, 35];
+        var blkCol = glow > 0.01 ? mixRgb(blkBase, pal.keyLitRgb, clamp(glow * 0.95, 0, 1)) : blkBase;
+        ctx.fillStyle = rgbStr(blkCol);
+        ctx.fillRect(keyX, ky + 0.5, blackKeyW, Math.max(2, rowH - 1));
+
+        ctx.fillStyle = glow > 0.1 ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.10)';
+        ctx.fillRect(keyX + blackKeyW - 1, ky + 0.5, 1, Math.max(2, rowH - 1));
+      }
+
+      // 琴键横分割线（C 底部加粗八度界线）
+      ctx.fillStyle = (kSemi === 0) ? '#4B5464' : '#7D8799';
+      ctx.fillRect(keyX, Math.round(ky + rowH) - 0.5, PIANO_KEY_W, 0.8);
+    }
+
+    // 侧条边框线 & tracksBottomY 收口底线
+    ctx.strokeStyle = '#0D1014';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(METER_STRIP_W - 0.5, 0);
+    ctx.lineTo(METER_STRIP_W - 0.5, tracksBottomY);
+    ctx.moveTo(timelineX - 0.5, 0);
+    ctx.lineTo(timelineX - 0.5, H);
+    ctx.moveTo(0, Math.round(lane0.y + lane0.h) - 0.5);
+    ctx.lineTo(timelineX, Math.round(lane0.y + lane0.h) - 0.5);
+    ctx.moveTo(0, Math.round(tracksBottomY) - 0.5);
+    ctx.lineTo(timelineX, Math.round(tracksBottomY) - 0.5);
+    ctx.stroke();
+  }
+
+  /* =========================================================================
+     11) 主更新与 rAF 循环
+     ========================================================================= */
+  function stepMetersAndBeat(dt) {
+    if (S.beat > 0.001) {
+      S.beat *= Math.exp(-dt * 9.5);
+      if (S.beat < 0.002) S.beat = 0;
+    }
+
+    var playingScale = S.playing ? 1.0 : 0.08;
+    var targets = [
+      clamp((S.live.mid * 0.62 + S.live.level * 0.50 + S.beat * 0.18) * playingScale, 0, 1),
+      clamp((S.live.mid * 0.52 + S.live.treble * 0.35 + S.beat * 0.32) * playingScale, 0, 1)
+    ];
+
+    for (var i = 0; i < 2; i++) {
+      var st = tracksState[i];
+      var tgt = isTrackActive(i) ? targets[i] : 0;
+      if (tgt > st.level) {
+        st.level += (tgt - st.level) * Math.min(1, dt * 26);
+      } else {
+        st.level += (tgt - st.level) * Math.min(1, dt * 7.5);
+      }
+      if (st.level >= st.peak) {
+        st.peak = st.level;
+        st.peakHold = 0.55;
+      } else if (st.peakHold > 0) {
+        st.peakHold -= dt;
+      } else {
+        st.peak = Math.max(st.level, st.peak - dt * 0.65);
+      }
+    }
+
+    // Master L/R 立体声电平
+    var activeCount = 0;
+    var avgActive = 0;
+    for (var k = 0; k < 2; k++) {
+      if (isTrackActive(k)) {
+        activeCount++;
+        avgActive += tracksState[k].level;
+      }
+    }
+    var busMix = activeCount > 0 ? (avgActive / activeCount) : 0;
+    var tgtL = clamp((S.live.level * 0.68 + busMix * 0.38 + S.beat * 0.22) * playingScale, 0, 1);
+    var tgtR = clamp((S.live.level * 0.64 + busMix * 0.40 + S.live.treble * 0.14) * playingScale, 0, 1);
+
+    if (tgtL > masterMeterState.l) masterMeterState.l += (tgtL - masterMeterState.l) * Math.min(1, dt * 28);
+    else masterMeterState.l += (tgtL - masterMeterState.l) * Math.min(1, dt * 8);
+
+    if (tgtR > masterMeterState.r) masterMeterState.r += (tgtR - masterMeterState.r) * Math.min(1, dt * 28);
+    else masterMeterState.r += (tgtR - masterMeterState.r) * Math.min(1, dt * 8);
+
+    if (masterMeterState.l >= masterMeterState.peakL) {
+      masterMeterState.peakL = masterMeterState.l;
+      masterMeterState.holdL = 0.6;
+    } else if (masterMeterState.holdL > 0) {
+      masterMeterState.holdL -= dt;
+    } else {
+      masterMeterState.peakL = Math.max(masterMeterState.l, masterMeterState.peakL - dt * 0.6);
+    }
+
+    if (masterMeterState.r >= masterMeterState.peakR) {
+      masterMeterState.peakR = masterMeterState.r;
+      masterMeterState.holdR = 0.6;
+    } else if (masterMeterState.holdR > 0) {
+      masterMeterState.holdR -= dt;
+    } else {
+      masterMeterState.peakR = Math.max(masterMeterState.r, masterMeterState.peakR - dt * 0.6);
+    }
+
+    updateMasterMeterRow(meterSegsL, masterMeterState.l, masterMeterState.peakL);
+    updateMasterMeterRow(meterSegsR, masterMeterState.r, masterMeterState.peakR);
+  }
+
+  function frame(now) {
+    if (stopped) return;
+    if (!readySent) sendReady();
+
+    if (!lastFrameMs) lastFrameMs = now;
+    var dt = (now - lastFrameMs) / 1000;
+    lastFrameMs = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+
+    if (S.playing && lastTickAt > 0 && (now - lastTickAt) < 400) {
+      S.t += dt;
+    }
+
+    stepMetersAndBeat(dt);
+    updateTransportUI();
+    renderLyricDock(false);
+    drawCanvas(dt);
+
+    S.frames++;
+    if (!stopped && !document.hidden) {
+      rafId = requestAnimationFrame(frame);
+    } else {
+      rafId = 0;
+    }
+  }
+
+  /* =========================================================================
+     12) 宿主机通信协议（对齐 app.js StageHost）
+     ========================================================================= */
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (_) {}
+  }
+
+  function handleInit(p) {
+    var song = p.song || {};
+    var id = song.id == null ? '' : String(song.id);
+    var nm = song.name != null ? String(song.name) : (song.title != null ? String(song.title) : '');
+    var al = song.album != null ? String(song.album) : '';
+    var ar = song.artists;
+    if (Array.isArray(ar)) ar = ar.join(' / ');
+    else ar = (ar == null) ? '' : String(ar);
+    var cv = song.cover != null ? String(song.cover) : '';
+
+    S.song = { id: id, name: nm, album: al, artists: ar, cover: cv };
+    S.accent = Array.isArray(p.accent) ? p.accent : null;
+    S.duration = Math.max(0, num(p.duration, 180));
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    loadCover(S.song.cover, S.accent, S.song);
+
+    S.lines = parseLines(p.lines);
+    analyzeSongReadability();
+    S.didInit = true;
+    var at = num(p.time, NaN);
+    if (isFinite(at)) S.t = Math.max(0, at);
+    else if (!isFinite(S.t)) S.t = 0;
+
+    lastTickAt = nowMs();
+    lastTickT = S.t;
+    S.seek = true;
+    S.beat = 0;
+    S.idx = -1;
+    renderedLineIdx = -2;
+    keyGlow.fill(0);
+
+    buildTrackClips();
+    applyHud();
+    updateTransportUI();
+    renderLyricDock(true);
+  }
+
+  function handleTick(p) {
+    var t = num(p.time, num(p.t, NaN));
+    if (!isFinite(t)) return;
+    if (p.playing !== undefined) S.playing = !!p.playing;
+
+    var now = nowMs();
+    var jumped = lastTickAt > 0 && Math.abs(t - lastTickT) > 0.5;
+    lastTickT = t;
+    lastTickAt = now;
+
+    if (jumped) {
+      S.t = t;
+      S.seek = true;
+      lastFrameMs = now;
+    } else if (!S.playing) {
+      S.t = t;
+    } else {
+      var diff = t - S.t;
+      if (Math.abs(diff) > 0.45) S.t = t;
+      else if (Math.abs(diff) > 0.10) S.t += diff * 0.55;
+    }
+  }
+
+  function applySetting(key, value) {
+    if (!key) return;
+    switch (key) {
+      case 'theme':
+        CFG.theme = (value === 'cover' || value === 'fl' || value === 'custom') ? value : 'cover';
+        applyThemeVars();
+        break;
+      case 'vocalColor':
+        CFG.vocalColor = normalizeHexColor(value, '#FF9D3B');
+        if (CFG.theme === 'custom') applyThemeVars();
+        break;
+      case 'melodyColor':
+        CFG.melodyColor = normalizeHexColor(value, '#34D399');
+        if (CFG.theme === 'custom') applyThemeVars();
+        break;
+      case 'scrollMode':
+        CFG.scrollMode = (value === 'follow' || value === 'page') ? value : 'follow';
+        break;
+      case 'timeZoom': {
+        var nextZoom = isFinite(Number(value)) ? clamp(Number(value), 0.5, 2.5) : 1.0;
+        var changed = Math.abs(nextZoom - CFG.timeZoom) > 0.001;
+        CFG.timeZoom = nextZoom;
+        if (changed && S.didInit) showZoomHud();
+        break;
+      }
+      case 'showDock':
+        CFG.showDock = (value === undefined || value === null) ? true : !!value;
+        applyDockVisibility();
+        resizeCanvas();
+        fitLyricFontSize();
+        renderLyricDock(true);
+        break;
+      case 'lyricSize':
+        CFG.lyricSize = isFinite(Number(value)) ? clamp(Number(value), 0.75, 1.45) : 1.0;
+        fitLyricFontSize();
+        break;
+      case 'waveGain':
+        CFG.waveGain = isFinite(Number(value)) ? clamp(Number(value), 0.6, 1.8) : 1.1;
+        break;
+      case 'showGrid':
+        CFG.showGrid = (value === undefined || value === null) ? true : !!value;
+        break;
+      case 'hud':
+        CFG.hud = (value === undefined || value === null) ? true : !!value;
+        applyHud();
+        break;
+      case 'quality':
+        CFG.quality = (value === 'low' || value === 'mid' || value === 'high') ? value : DEFAULT_QUALITY;
+        resizeCanvas();
+        break;
+      case 'shake':
+        CFG.shake = (value === undefined || value === null) ? true : !!value;
+        if (!CFG.shake) S.beat = 0;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onMessage(ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') {
+        handleInit(p);
+      } else if (d.type === 'tick') {
+        handleTick(p);
+      } else if (d.type === 'beat') {
+        if (p.playing !== undefined) S.playing = !!p.playing;
+        if (p.index !== undefined && isFinite(Number(p.index))) S.beatIndex = Number(p.index);
+        var lv = clamp(num(p.level, 0), 0, 1);
+        if (lv > 0 && CFG.shake && window.__liziShake !== false && !RM) {
+          S.beat = Math.max(S.beat, lv);
+        } else if (lv === 0) {
+          S.beat = 0;
+        }
+      } else if (d.type === 'live') {
+        S.live.bpm = num(p.bpm, 0);
+        S.live.level = clamp(num(p.level, 0), 0, 1);
+        S.live.bass = clamp(num(p.bass, 0), 0, 1);
+        S.live.mid = clamp(num(p.mid, 0), 0, 1);
+        S.live.treble = clamp(num(p.treble, 0), 0, 1);
+        if (p.playing !== undefined) S.playing = !!p.playing;
+      } else if (d.type === 'setting') {
+        applySetting(p.key, p.value);
+      }
+    } catch (_) {}
+  }
+
+  /* =========================================================================
+     13) 交互转发与生命周期
+     ========================================================================= */
+  function sendActivity() {
+    var n = nowMs();
+    if (n - lastActivityAt < 120) return;
+    lastActivityAt = n;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (_) {}
+  }
+
+  function onKeyDown(e) {
+    if (!e) return;
+    if (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) {
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (_) {}
+      try { e.preventDefault(); } catch (_) {}
+    }
+  }
+
+  function showZoomHud() {
+    if (!zoomBadgeEl) return;
+    var tm = getTimelineMetrics();
+    var totalZoom = CFG.timeZoom * wheelZoom;
+    zoomBadgeEl.textContent = 'ZOOM ' + totalZoom.toFixed(2) + '× · ' + tm.visDur.toFixed(1) + 's';
+    zoomBadgeEl.classList.add('is-visible');
+    clearTimeout(zoomHudTimer);
+    zoomHudTimer = setTimeout(function () {
+      if (zoomBadgeEl) zoomBadgeEl.classList.remove('is-visible');
+    }, 1800);
+  }
+
+  function onWheel(e) {
+    if (!e || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    var factor = Math.exp(-e.deltaY * 0.0018);
+    wheelZoom = clamp(wheelZoom * factor, 0.45, 2.6);
+    showZoomHud();
+    sendActivity();
+  }
+
+  function onPlaylistDblClick(e) {
+    if (!playlistWrap || !e) return;
+    var rect = playlistWrap.getBoundingClientRect();
+    var localY = e.clientY - rect.top;
+    if (localY >= 0 && localY <= RULER_H + 4) {
+      wheelZoom = 1.0;
+      showZoomHud();
+      sendActivity();
+    }
+  }
+
+  function onResize() {
+    if (stopped) return;
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(function () {
+      resizeCanvas();
+      if (S.didInit) analyzeSongReadability();
+      fitLyricFontSize();
+    }, 90);
+  }
+
+  function onRMChange() {
+    RM = !!(mqRM && mqRM.matches);
+    if (RM) S.beat = 0;
+  }
+
+  function onVisibility() {
+    if (document.hidden) {
+      if (rafId) {
+        try { cancelAnimationFrame(rafId); } catch (_) {}
+        rafId = 0;
+      }
+    } else if (!stopped) {
+      lastFrameMs = nowMs();
+      if (!rafId) rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function onPageHide() {
+    stopped = true;
+    if (rafId) {
+      try { cancelAnimationFrame(rafId); } catch (_) {}
+      rafId = 0;
+    }
+    clearTimeout(readyTimer);
+    clearTimeout(rzTimer);
+    clearTimeout(zoomHudTimer);
+    readyTimer = 0;
+    rzTimer = 0;
+    zoomHudTimer = 0;
+    unbindEvents();
+  }
+
+  function onPageShow() {
+    lastFrameMs = nowMs();
+    lastTickAt = 0;
+    if (stopped) {
+      stopped = false;
+      bindEvents(false);
+      if (!document.hidden && !rafId) rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function bindEvents(withShow) {
+    window.addEventListener('message', onMessage);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('mousemove', sendActivity, { passive: true });
+    window.addEventListener('touchmove', sendActivity, { passive: true });
+    window.addEventListener('pointerdown', sendActivity, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    if (playlistWrap) playlistWrap.addEventListener('dblclick', onPlaylistDblClick);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    if (withShow !== false) window.addEventListener('pageshow', onPageShow);
+    if (mqRM) {
+      if (mqRM.addEventListener) mqRM.addEventListener('change', onRMChange);
+      else if (mqRM.addListener) mqRM.addListener(onRMChange);
+    }
+  }
+
+  function unbindEvents() {
+    try { window.removeEventListener('message', onMessage); } catch (_) {}
+    try { window.removeEventListener('resize', onResize); } catch (_) {}
+    try { window.removeEventListener('mousemove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('touchmove', sendActivity); } catch (_) {}
+    try { window.removeEventListener('pointerdown', sendActivity); } catch (_) {}
+    try { window.removeEventListener('keydown', onKeyDown); } catch (_) {}
+    try { window.removeEventListener('wheel', onWheel); } catch (_) {}
+    if (playlistWrap) { try { playlistWrap.removeEventListener('dblclick', onPlaylistDblClick); } catch (_) {} }
+    try { document.removeEventListener('visibilitychange', onVisibility); } catch (_) {}
+    try { window.removeEventListener('pagehide', onPageHide); } catch (_) {}
+    if (mqRM) {
+      if (mqRM.removeEventListener) { try { mqRM.removeEventListener('change', onRMChange); } catch (_) {} }
+      else if (mqRM.removeListener) { try { mqRM.removeListener(onRMChange); } catch (_) {} }
+    }
+  }
+
+  /* =========================================================================
+     14) 启动入口
+     ========================================================================= */
+  function boot() {
+    buildMasterMeter();
+    applyCoverAccentFallback(null, S.song);
+    applyThemeVars();
+    applyDockVisibility();
+    buildTrackClips();
+    syncTrackHeaderDOM();
+    resizeCanvas();
+    applyHud();
+    updateTransportUI();
+    renderLyricDock(true);
+    bindEvents(true);
+    lastFrameMs = nowMs();
+    readyTimer = setTimeout(sendReady, 600);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

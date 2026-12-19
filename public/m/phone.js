@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var mq = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
+  var mq = window.matchMedia ? window.matchMedia('(max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px)') : null;
   var viewNow = document.getElementById('view-now');
   var art = viewNow ? viewNow.querySelector('.now__art') : null;
 
@@ -72,10 +72,20 @@
     return p < 0 ? 0 : p > 1 ? 1 : p;
   }
 
+  function progressTime(p) {
+    const enhanced = window.__liziCaps ? window.__liziCaps.phoneEnhanced() : document.body.dataset.liziUi === 'next';
+    if (!enhanced || !window.Player) return;
+    var length = Player.audio.duration;
+    var format = function (s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+    var time = length > 0 && isFinite(length) ? format(p * length) + '  /  ' + format(length) : '';
+    if (fill.parentNode.dataset.time !== time) fill.parentNode.dataset.time = time;
+  }
+
   function paintSeekRatio(p) {
     if (!fill) return;
     var tr = fill.parentNode;
     var w = tr.clientWidth || tr.getBoundingClientRect().width;
+    progressTime(p);
     fill.style.transform = 'scaleX(' + p.toFixed(4) + ')';
     tr.setAttribute('aria-valuenow', String(Math.round(p * 100)));
     if (ring) {
@@ -249,6 +259,7 @@
     if (dur && isFinite(dur) && dur > 0) p = cur / dur;
     if (!isFinite(p) || p < 0) p = 0;
     if (p > 1) p = 1;
+    progressTime(p);
     fill.style.transform = 'scaleX(' + p.toFixed(4) + ')';
     if (fill.parentNode) fill.parentNode.setAttribute('aria-valuenow', String(Math.round(p * 100)));
   }
@@ -524,6 +535,23 @@
    * 收起 / 还原这个类；选择本身仍存在 localStorage，宽屏缩回去就恢复。
    * ------------------------------------------------------------------ */
   var LAYOUT_KEY = 'lizi.now.layout';
+  const homeKey='lizi.m.landHome';
+  function chooseHome(value) {
+    document.body.dataset.landHome=value==='classic'?'classic':'split';
+    document.querySelectorAll('[data-home-mode]').forEach(btn=>{
+      const active=btn.dataset.homeMode===document.body.dataset.landHome;
+      btn.classList.toggle('is-on',active);
+      btn.setAttribute('aria-pressed',String(active));
+    });
+  }
+  let homeMode;
+  try {homeMode=localStorage.getItem(homeKey)} catch {}
+  chooseHome(homeMode);
+  document.querySelectorAll('[data-home-mode]').forEach(btn=>btn.onclick=()=>{
+    chooseHome(btn.dataset.homeMode);
+    try {localStorage.setItem(homeKey,btn.dataset.homeMode)} catch {}
+    window.dispatchEvent(new Event('resize'));
+  });
 
   /* app.js 在触屏上会给 body 挂 .touch-ui，那套规则是为 1280 缩放的安卓壳写的
      （≤900px 段里有一批 !important 会把单列播放页改写）。手机层自己重排播放页，
@@ -536,6 +564,8 @@
     } catch (e) { coarse = false; }
     if (enabled()) document.body.classList.remove('touch-ui');
     else if (window.__liziAndroid || coarse) document.body.classList.add('touch-ui');
+    document.body.classList.toggle('phone-single', enabled());
+    document.dispatchEvent(new Event('lizi:phone-layout'));
   }
 
   function stripLayouts() {
@@ -624,8 +654,18 @@
   if (orientRow) orientRow.hidden = !nativeBridge || isTablet;
   paintOrientationSwitch();
 
+  function is3DGameOpen() {
+    if (!document.body) return false;
+    return document.body.classList.contains('is-saltline-open')
+      || document.body.classList.contains('is-tage-impact-open')
+      || document.body.classList.contains('is-aftershock-open');
+  }
+
   function desiredOrientation() {
     if (!document.body) return preferredOrientation;
+    if (is3DGameOpen()) {
+      return window.__liziGameOrientPref === 'portrait' ? 'portrait' : 'landscape';
+    }
     var view = document.body.dataset.view;
     /* 「我的专辑」3D 书架始终强制横屏；
        形态（舞台）默认强制横屏，但若用户在设置里开启了「形态竖屏展示」（默认关），
@@ -647,7 +687,8 @@
     if (want === wantOrientation) return;
     wantOrientation = want;
     var view = document.body.dataset.view;
-    var tone = (view === 'stage' || view === 'now' || view === 'myalbums') ? 'dark' : 'light';
+    var tone = (view === 'stage' || view === 'now' || view === 'myalbums'
+      || document.body.classList.contains('is-aftershock-open')) ? 'dark' : 'light';
     try {
       if (typeof nativeBridge.setOrientationSmooth === 'function') {
         nativeBridge.setOrientationSmooth(want, tone);
@@ -660,6 +701,14 @@
   document.addEventListener('lizi:stage-portrait', function () {
     syncOrientation();
   });
+  document.addEventListener('lizi:game-orientation', function () {
+    syncOrientation();
+  });
+  window.__liziToggleGameOrientation = function () {
+    window.__liziGameOrientPref = (window.__liziGameOrientPref === 'portrait') ? 'landscape' : 'portrait';
+    syncOrientation();
+    return window.__liziGameOrientPref;
+  };
 
   function toggleOrientation() {
     preferredOrientation = preferredOrientation === 'landscape' ? 'portrait' : 'landscape';
@@ -802,7 +851,10 @@
   var baseBack = window.__liziPhoneBack;
   if (typeof baseBack === 'function') {
     window.__liziPhoneBack = function () {
-      if (enabled() && viewNow && viewNow.classList.contains('phone-lyr-open')) {
+      if (enabled() && viewNow?.classList.contains('is-drawer-open') && !document.body.classList.contains('is-eqsheet')) {
+        document.getElementById('drawer-x')?.click(); return true;
+      }
+      if (enabled() && viewNow && viewNow.classList.contains('phone-lyr-open') && !document.body.classList.contains('is-eqsheet')) {
         closeLyrics();
         return true;
       }
@@ -991,6 +1043,18 @@
     }, { passive: true });
   }
 
+  // 复用红心本身，保留登录、收藏和切歌的原有监听。
+  function placeFavorite() {
+    const heart = document.getElementById('ntr-like');
+    const enhanced = window.__liziCaps ? window.__liziCaps.phoneEnhanced() : document.body.dataset.liziUi === 'next';
+    const phone = enabled() && enhanced;
+    const parent = viewNow?.querySelector('.ntr-side--r');
+    if (heart && parent && heart.parentNode !== parent) parent.append(heart);
+  }
+  document.addEventListener('DOMContentLoaded', placeFavorite);
+  document.addEventListener('lizi:stage-edition', placeFavorite);
+  document.addEventListener('lizi:phone-layout', placeFavorite);
+
   /* 初始化 */
   buildProgress();
   syncTouchUi();
@@ -1017,7 +1081,7 @@
    离开播放页 / 切后台 / 开关切换都归零并重新标定。
    -------------------------------------------------------------------------- */
 (function initNowParallax() {
-  var mq = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
+  var mq = window.matchMedia ? window.matchMedia('(max-width: 560px), (orientation: landscape) and (max-height: 600px) and (max-width: 1120px)') : null;
   var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   var root = document.documentElement;
   var body = document.body;
@@ -1097,10 +1161,12 @@
     var wide = window.matchMedia
       ? window.matchMedia('(orientation: landscape)').matches
       : (window.innerWidth > window.innerHeight);
-    var want = wide ? LANDSCAPE : PORTRAIT;
+    const fullScene = ['stage','myalbums','game'].includes(document.body?.dataset.view);
+    var want = wide && fullScene ? LANDSCAPE : PORTRAIT;
     if (meta.getAttribute('content') !== want) meta.setAttribute('content', want);
   }
   apply();
+  new MutationObserver(apply).observe(document.body,{attributes:true,attributeFilter:['data-view']});
   window.addEventListener('resize', apply);
   /* 旋转时同步切视口（不再延迟 80ms 二次重排），在原生转场幕布后一次落定 */
   window.addEventListener('orientationchange', apply);

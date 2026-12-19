@@ -1,0 +1,2912 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>凸镜剧场</title>
+<style>
+  :root {
+    --mirror-size: clamp(240px, 78vmin, 640px);
+    --mirror-radius: 16%;
+    --rim-brightness: 1;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #000000;
+    color: #ffffff;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Pure Pitch-Black Theatrical Stage */
+  #stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #000000;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  /* Ultra-subtle ambient backlight behind the stationary mirror */
+  #ambient-stage-glow {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--mirror-size) * 1.32);
+    height: calc(var(--mirror-size) * 1.32);
+    transform: translate(-50%, -50%);
+    border-radius: 26%;
+    background: radial-gradient(circle, rgba(160, 168, 180, 0.09) 0%, rgba(0, 0, 0, 0) 70%);
+    filter: blur(42px);
+    pointer-events: none;
+    transition: background 0.6s ease;
+  }
+
+  /* Low quality tier: drop the per-frame blur entirely */
+  #stage.q-low #ambient-stage-glow {
+    filter: none;
+  }
+
+  /* 100% FLAT, STATIONARY OUTER CONVEX MIRROR WINDOW (NEVER ROTATES OR TILTS) */
+  #mirror-window {
+    position: relative;
+    width: var(--mirror-size);
+    height: var(--mirror-size);
+    border-radius: var(--mirror-radius);
+    background-color: #050507;
+    overflow: hidden;
+    transform: none !important;
+    box-shadow:
+      0 30px 90px rgba(0, 0, 0, 0.95),
+      0 0 0 1px rgba(255, 255, 255, calc(0.08 * var(--rim-brightness)));
+  }
+
+  /* WebGL Convex Parking-Mirror / Fisheye Canvas */
+  #mirror-canvas,
+  #fallback-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--mirror-radius);
+  }
+
+  #fallback-canvas {
+    display: none;
+  }
+
+  /* Placeholder shown before the host sends the first init */
+  #empty-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.26);
+    font-size: clamp(13px, 3.2vmin, 22px);
+    font-weight: 600;
+    letter-spacing: 0.26em;
+    text-indent: 0.26em;
+    pointer-events: none;
+    z-index: 18;
+  }
+
+  /* Crisp Directional Glass Specular Rim Highlight (Top-Left & Bottom-Right) */
+  #mirror-specular-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--mirror-radius);
+    padding: 1.5px;
+    background: linear-gradient(
+      138deg,
+      rgba(255, 255, 255, calc(0.62 * var(--rim-brightness))) 0%,
+      rgba(255, 255, 255, calc(0.18 * var(--rim-brightness))) 24%,
+      rgba(255, 255, 255, calc(0.03 * var(--rim-brightness))) 50%,
+      rgba(255, 255, 255, calc(0.12 * var(--rim-brightness))) 78%,
+      rgba(255, 255, 255, calc(0.36 * var(--rim-brightness))) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  /* Recessed Convex Mirror Inner Bezel Shadow & Dome Glass Reflection */
+  #mirror-inner-bezel {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--mirror-radius);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(0, 0, 0, 0.78),
+      inset 0 2px 6px rgba(255, 255, 255, calc(0.16 * var(--rim-brightness))),
+      inset 0 -3px 12px rgba(0, 0, 0, 0.72),
+      inset 0 0 36px rgba(0, 0, 0, 0.58);
+    background: radial-gradient(
+      circle at 28% 22%,
+      rgba(255, 255, 255, calc(0.065 * var(--rim-brightness))) 0%,
+      rgba(255, 255, 255, calc(0.015 * var(--rim-brightness))) 32%,
+      rgba(255, 255, 255, 0) 64%
+    );
+    pointer-events: none;
+    z-index: 15;
+  }
+
+  /* Fullscreen mode: fill the entire stage instead of a centered square */
+  #stage.is-fullscreen #ambient-stage-glow {
+    display: none;
+  }
+
+  #stage.is-fullscreen #mirror-window {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  #stage.is-fullscreen #mirror-canvas,
+  #stage.is-fullscreen #fallback-canvas,
+  #stage.is-fullscreen #mirror-inner-bezel,
+  #stage.is-fullscreen #mirror-specular-rim {
+    border-radius: 0;
+  }
+
+  #stage.is-fullscreen #mirror-specular-rim {
+    display: none;
+  }
+
+  #stage.is-fullscreen #mirror-inner-bezel {
+    box-shadow: inset 0 0 64px rgba(0, 0, 0, 0.45);
+  }
+</style>
+</head>
+<body>
+
+  <main id="stage" class="is-fullscreen">
+    <div id="ambient-stage-glow"></div>
+
+    <div id="mirror-window">
+      <canvas id="mirror-canvas"></canvas>
+      <canvas id="fallback-canvas"></canvas>
+      <div id="empty-label">凸镜剧场</div>
+      <div id="mirror-inner-bezel"></div>
+      <div id="mirror-specular-rim"></div>
+    </div>
+  </main>
+
+<script id="stage-src">
+(function () {
+  'use strict';
+
+  /* ==========================================================================
+   * 1. Palettes, quality tiers & host panel declaration
+   * ========================================================================== */
+  var FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif";
+
+  var PALETTES = {
+    cool: {
+      primary: [176, 183, 194],
+      secondary: [78, 83, 92],
+      deep: [15, 17, 21],
+      glow: [165, 173, 186, 0.11]
+    },
+    fire: {
+      primary: [255, 114, 24],
+      secondary: [184, 50, 8],
+      deep: [36, 7, 0],
+      glow: [255, 106, 26, 0.22]
+    }
+  };
+
+  var QCFG = {
+    low:  { pr: 1.25, text: 1536, fluid: 384, taps: 6,  fluidEvery: 2, glowBlur: false },
+    mid:  { pr: 1.5,  text: 2048, fluid: 512, taps: 8,  fluidEvery: 1, glowBlur: true },
+    high: { pr: 2.0,  text: 2560, fluid: 512, taps: 12, fluidEvery: 1, glowBlur: true }
+  };
+
+  function autoQuality() {
+    /* 2026-11-19：手机也默认高画质（用户实测多数手机带得动）。
+       想省电/降负载可在形态设置里手动选低/中。 */
+    return 'high';
+  }
+
+  function qualityLevel() {
+    return QCFG[CFG.quality] ? CFG.quality : 'high';
+  }
+  function qualityCfg() { return QCFG[qualityLevel()]; }
+  function qualityPR() {
+    var dpr = window.devicePixelRatio || 1;
+    return Math.min(qualityCfg().pr, dpr);
+  }
+
+  var CFG = {
+    cameraMode: 'combined',
+    camStyle: 'robotic',
+    oneTake: true,
+    fullScreen: true,
+    motion: 100,
+    curvature: 68,
+    edgeBlur: 65,
+    tilt: 100,
+    rim: 100,
+    tone: 'cover',
+    textSize: 'm',
+    quality: autoQuality()
+  };
+
+  window.__stagePanel = {
+    title: '凸镜剧场',
+    hint: '默认「机械臂」平滑稳镜不前探、封面取色、逐字 YRC 对准、一镜到底与全屏。',
+    items: [
+      { key: 'cameraMode', label: '镜头', type: 'segment', def: 'combined',
+        options: [{ v: 'choreo', t: '编排' }, { v: 'combined', t: '编排+鼠标' }] },
+      { key: 'camStyle', label: '运镜方式', type: 'select', def: 'robotic',
+        options: [
+          { v: 'robotic', t: '机械臂（平滑不前探）' },
+          { v: 'smooth', t: '丝滑曲线' },
+          { v: 'pendulum', t: '钟摆弧扫' },
+          { v: 'cinema', t: '电影呼吸' },
+          { v: 'whip', t: '甩镜骤停' },
+          { v: 'elastic', t: '弹性回弹' },
+          { v: 'mix', t: '随机穿插' },
+          { v: 'glide', t: '经典弧线' }
+        ] },
+      { key: 'oneTake', label: '一镜到底', type: 'switch', def: true },
+      { key: 'fullScreen', label: '全屏模式', type: 'switch', def: true },
+      { key: 'tone', label: '色调', type: 'segment', def: 'cover',
+        options: [
+          { v: 'auto', t: '自动' },
+          { v: 'cool', t: '冷银' },
+          { v: 'fire', t: '炽橙' },
+          { v: 'cover', t: '封面取色' }
+        ] },
+      { key: 'motion', label: '运镜强度', type: 'range', min: 0, max: 150, step: 1, def: 100 },
+      { key: 'curvature', label: '凸面弧度', type: 'range', min: 0, max: 100, step: 1, def: 68 },
+      { key: 'edgeBlur', label: '边缘虚化', type: 'range', min: 0, max: 100, step: 1, def: 65 },
+      { key: 'tilt', label: '镜内倾斜', type: 'range', min: 0, max: 160, step: 1, def: 100 },
+      { key: 'rim', label: '玻璃边缘亮度', type: 'range', min: 15, max: 160, step: 1, def: 100 },
+      { key: 'textSize', label: '字号', type: 'segment', def: 'm',
+        options: [{ v: 's', t: '小' }, { v: 'm', t: '中' }, { v: 'l', t: '大' }] },
+      { key: 'quality', label: '画质', type: 'segment', def: autoQuality(),
+        options: [{ v: 'low', t: '低' }, { v: 'mid', t: '中' }, { v: 'high', t: '高' }] }
+    ]
+  };
+
+  function textSizeScale() {
+    return CFG.textSize === 's' ? 0.85 : (CFG.textSize === 'l' ? 1.15 : 1.0);
+  }
+
+  /* ==========================================================================
+   * 2. Utilities
+   * ========================================================================== */
+  function reportErr(e) {
+    try { console.warn('[683]', (e && e.message) ? e.message : e); } catch (x) {}
+  }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function num(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+  function easeExpoOut(t) {
+    var c = Math.max(0, Math.min(1, t));
+    return c === 1 ? 1 : 1 - Math.pow(2, -10 * c);
+  }
+
+  /* ==========================================================================
+   * 3. 3x3 inverse plane homography (copied verbatim from the reference)
+   * ========================================================================== */
+  /* 与 homography 共用的旋转矩阵元素：保证「精确居中」和投影两边完全一致 */
+  function planeRotation(pitchDeg, yawDeg, rollDeg) {
+    var deg2rad = Math.PI / 180;
+    var rx = pitchDeg * deg2rad;
+    var ry = yawDeg * deg2rad;
+    var rz = rollDeg * deg2rad;
+
+    var cx = Math.cos(rx), sx = Math.sin(rx);
+    var cy = Math.cos(ry), sy = Math.sin(ry);
+    var cz = Math.cos(rz), sz = Math.sin(rz);
+
+    return {
+      r00: cz * cy,
+      r01: cz * sy * sx - sz * cx,
+      r10: sz * cy,
+      r11: sz * sy * sx + cz * cx,
+      r20: -sy,
+      r21: cy * sx
+    };
+  }
+
+  var PLANE_F = 2.15;
+
+  function computeInversePlaneHomography(zoom, panX, panY, pitchDeg, yawDeg, rollDeg) {
+    var r = planeRotation(pitchDeg, yawDeg, rollDeg);
+    var r00 = r.r00;
+    var r01 = r.r01;
+    var r10 = r.r10;
+    var r11 = r.r11;
+    var r20 = r.r20;
+    var r21 = r.r21;
+
+    var f = PLANE_F;
+    var invZ = 1.0 / Math.max(0.2, zoom);
+
+    var h00 = f * r00 * invZ;
+    var h01 = f * r01 * invZ;
+    var h02 = f * panX;
+
+    var h10 = f * r10 * invZ;
+    var h11 = f * r11 * invZ;
+    var h12 = f * panY;
+
+    var h20 = r20 * invZ;
+    var h21 = r21 * invZ;
+    var h22 = f;
+
+    var c00 = h11 * h22 - h12 * h21;
+    var c01 = h02 * h21 - h01 * h22;
+    var c02 = h01 * h12 - h02 * h11;
+
+    var c10 = h12 * h20 - h10 * h22;
+    var c11 = h00 * h22 - h02 * h20;
+    var c12 = h02 * h10 - h00 * h12;
+
+    var c20 = h10 * h21 - h11 * h20;
+    var c21 = h01 * h20 - h00 * h21;
+    var c22 = h00 * h11 - h01 * h10;
+
+    var det = h00 * c00 + h01 * c10 + h02 * c20;
+    var invDet = Math.abs(det) > 1e-6 ? 1.0 / det : 1.0;
+
+    return new Float32Array([
+      c00 * invDet, c10 * invDet, c20 * invDet,
+      c01 * invDet, c11 * invDet, c21 * invDet,
+      c02 * invDet, c12 * invDet, c22 * invDet
+    ]);
+  }
+
+  /* ==========================================================================
+   * 4. Runtime state
+   * ========================================================================== */
+  var S = {
+    cues: [],
+    duration: 0,
+    hasInit: false,
+    time: 0,
+    playing: false
+  };
+
+  var live = { bpm: 0, level: 0, bass: 0, mid: 0, treble: 0, playing: false };
+  var beatLevel = 0;
+  var kickLevel = 0;
+  var pointerTX = 0, pointerTY = 0;
+  var pointerX = 0, pointerY = 0;
+
+  var totalElapsed = 0;
+  var frameIdx = 0;
+  var fireMix = 0;
+
+  /* 镜内块（chunk）表 / 页面表 / 一镜到底世界表 + 放大镜运动状态 */
+  S.chunks = [];
+  S.pages = [];
+  S.world = { blocks: [], chunkIdxs: [], keys: [], nlKeys: [], keysMotion: -1 };
+  var pageLayoutVersionSeen = -1;
+  var worldLayoutVersionSeen = -1;
+  var lastPageIdx = -1;
+  var pageSwapT = -10;
+  var pageSwapVec = [1, 0];
+  var prevPageU = 0.5;
+  var prevPageV = 0.5;
+  var mblurVec = [0, 0];
+
+  /* 机械臂 / 平滑运镜二阶临界阻尼伺服状态 */
+  var camServo = {
+    ready: false,
+    showText: false,
+    u: 0.5, vu: 0,
+    v: 0.5, vv: 0,
+    zoom: 0.65, vz: 0,
+    pitch: 0, vpitch: 0,
+    yaw: 0, vyaw: 0,
+    roll: 0, vroll: 0
+  };
+
+  /* 一镜到底滑动纹理窗口 */
+  var CONT_WIN_H = 1.8;
+  var winCenterY = 0;
+  var winInitialized = false;
+
+  /* 封面取色状态（默认退回冷银） */
+  var coverPalette = {
+    primary: PALETTES.cool.primary.slice(),
+    secondary: PALETTES.cool.secondary.slice(),
+    deep: PALETTES.cool.deep.slice(),
+    glow: PALETTES.cool.glow.slice()
+  };
+  var coverState = { url: '', accent: null, req: 0 };
+
+  var fluidColor = {
+    primary: PALETTES.cool.primary.slice(),
+    secondary: PALETTES.cool.secondary.slice(),
+    deep: PALETTES.cool.deep.slice()
+  };
+  var glowCur = PALETTES.cool.glow.slice();
+  var lastGlowKey = '';
+
+  var forceText = true;
+  var textDirty = true;
+  var fluidDirty = true;
+  var layoutVersion = 0;
+
+  function invalidateText() {
+    layoutVersion++;
+    forceText = true;
+    textDirty = true;
+  }
+
+  /* ==========================================================================
+   * 5. Offscreen canvases: swirling fluid + crisp lyric plane
+   * ========================================================================== */
+  var fluidCanvas = document.createElement('canvas');
+  fluidCanvas.width = 512;
+  fluidCanvas.height = 512;
+  var fluidCtx = fluidCanvas.getContext('2d');
+
+  var textCanvas = document.createElement('canvas');
+  textCanvas.width = 2048;
+  textCanvas.height = 2048;
+  var textCtx = textCanvas.getContext('2d');
+
+  var fluidPlumes = [
+    { phaseX: 0 * 1.13, phaseY: 0 * 0.79, speedX: 0.38 + (0 % 4) * 0.13, speedY: 0.33 + (0 % 3) * 0.15, radiusRatio: 0.32 + (0 % 3) * 0.11, isPrimary: true },
+    { phaseX: 1 * 1.13, phaseY: 1 * 0.79, speedX: 0.38 + (1 % 4) * 0.13, speedY: 0.33 + (1 % 3) * 0.15, radiusRatio: 0.32 + (1 % 3) * 0.11, isPrimary: false },
+    { phaseX: 2 * 1.13, phaseY: 2 * 0.79, speedX: 0.38 + (2 % 4) * 0.13, speedY: 0.33 + (2 % 3) * 0.15, radiusRatio: 0.32 + (2 % 3) * 0.11, isPrimary: true },
+    { phaseX: 3 * 1.13, phaseY: 3 * 0.79, speedX: 0.38 + (3 % 4) * 0.13, speedY: 0.33 + (3 % 3) * 0.15, radiusRatio: 0.32 + (3 % 3) * 0.11, isPrimary: false },
+    { phaseX: 4 * 1.13, phaseY: 4 * 0.79, speedX: 0.38 + (4 % 4) * 0.13, speedY: 0.33 + (4 % 3) * 0.15, radiusRatio: 0.32 + (4 % 3) * 0.11, isPrimary: true },
+    { phaseX: 5 * 1.13, phaseY: 5 * 0.79, speedX: 0.38 + (5 % 4) * 0.13, speedY: 0.33 + (5 % 3) * 0.15, radiusRatio: 0.32 + (5 % 3) * 0.11, isPrimary: false },
+    { phaseX: 6 * 1.13, phaseY: 6 * 0.79, speedX: 0.38 + (6 % 4) * 0.13, speedY: 0.33 + (6 % 3) * 0.15, radiusRatio: 0.32 + (6 % 3) * 0.11, isPrimary: true },
+    { phaseX: 7 * 1.13, phaseY: 7 * 0.79, speedX: 0.38 + (7 % 4) * 0.13, speedY: 0.33 + (7 % 3) * 0.15, radiusRatio: 0.32 + (7 % 3) * 0.11, isPrimary: false },
+    { phaseX: 8 * 1.13, phaseY: 8 * 0.79, speedX: 0.38 + (8 % 4) * 0.13, speedY: 0.33 + (8 % 3) * 0.15, radiusRatio: 0.32 + (8 % 3) * 0.11, isPrimary: true },
+    { phaseX: 9 * 1.13, phaseY: 9 * 0.79, speedX: 0.38 + (9 % 4) * 0.13, speedY: 0.33 + (9 % 3) * 0.15, radiusRatio: 0.32 + (9 % 3) * 0.11, isPrimary: false }
+  ];
+
+  function drawFluidTexture(elapsedSec) {
+    if (!fluidCtx) return;
+    var w = fluidCanvas.width;
+    var h = fluidCanvas.height;
+    var primary = fluidColor.primary;
+    var secondary = fluidColor.secondary;
+    var deep = fluidColor.deep;
+
+    fluidCtx.globalCompositeOperation = 'source-over';
+    fluidCtx.fillStyle = 'rgb(' + Math.round(deep[0]) + ', ' + Math.round(deep[1]) + ', ' + Math.round(deep[2]) + ')';
+    fluidCtx.fillRect(0, 0, w, h);
+
+    fluidCtx.globalCompositeOperation = 'screen';
+
+    for (var i = 0; i < fluidPlumes.length; i++) {
+      var p = fluidPlumes[i];
+      var t = elapsedSec * 1.12;
+      var cx = w * (0.5 + 0.34 * Math.sin(t * p.speedX + p.phaseX) * Math.cos(t * 0.29 + i));
+      var cy = h * (0.5 + 0.36 * Math.cos(t * p.speedY + p.phaseY) * Math.sin(t * 0.25 + i));
+      var r = w * (p.radiusRatio + 0.06 * Math.sin(t * 0.85 + i));
+
+      var col = p.isPrimary ? primary : secondary;
+      var alpha = p.isPrimary ? 0.54 : 0.44;
+
+      var grad = fluidCtx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r);
+      grad.addColorStop(0, 'rgba(' + Math.round(col[0]) + ', ' + Math.round(col[1]) + ', ' + Math.round(col[2]) + ', ' + alpha + ')');
+      grad.addColorStop(0.55, 'rgba(' + Math.round(col[0] * 0.62) + ', ' + Math.round(col[1] * 0.62) + ', ' + Math.round(col[2] * 0.62) + ', ' + (alpha * 0.38) + ')');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      fluidCtx.fillStyle = grad;
+      fluidCtx.beginPath();
+      fluidCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      fluidCtx.fill();
+    }
+  }
+
+  /* ==========================================================================
+   * 6. CJK / Latin wrapping + lyric plane texture
+   * ========================================================================== */
+  var CJK_RE = /[⺀-〿぀-ヿㇰ-ㇿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]/;
+  var CLOSING_RE = /^[，。、；：？！）」』】》〉…—,.!?;:)\]}%]$/;
+
+  function hasCJK(s) { return CJK_RE.test(s); }
+
+  function tokenizeForWrap(s) {
+    var out = [];
+    var buf = '';
+    var chars = Array.from(String(s));
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      if (CJK_RE.test(ch)) {
+        if (buf) { out.push(buf); buf = ''; }
+        out.push(ch);
+      } else if (ch === ' ' || ch === '\t') {
+        if (buf) { out.push(buf); buf = ''; }
+        out.push(' ');
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf) out.push(buf);
+    return out;
+  }
+
+  /* 拆分成正常逐字/逐词 YRC 单元：不走分词，也不强制每 2 字硬切成块；
+     CJK 单字独立，Latin/数字保持完整单词，标点紧跟前一单元，空白记录在 spaceAfter。 */
+  function splitCueUnits(text) {
+    var out = [];
+    var chars = Array.from(String(text || ''));
+    var latinBuf = '';
+
+    function flushLatin(spAfter) {
+      if (!latinBuf) return;
+      out.push({ text: latinBuf, spaceAfter: !!spAfter });
+      latinBuf = '';
+    }
+
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      if (/\s/.test(ch)) {
+        if (latinBuf) flushLatin(true);
+        else if (out.length) out[out.length - 1].spaceAfter = true;
+        continue;
+      }
+      if (CLOSING_RE.test(ch)) {
+        if (latinBuf) {
+          latinBuf += ch;
+        } else if (out.length) {
+          out[out.length - 1].text += ch;
+        } else {
+          out.push({ text: ch, spaceAfter: false });
+        }
+        continue;
+      }
+      if (CJK_RE.test(ch)) {
+        flushLatin(false);
+        out.push({ text: ch, spaceAfter: false });
+      } else {
+        latinBuf += ch;
+      }
+    }
+    flushLatin(false);
+    return out;
+  }
+
+  /* 建扁平 YRC chunk 表 { cueIdx, text, start, end, spaceAfter }：
+     优先读取宿主下发的逐字 YRC chars[{c,t,d}]，无 chars 时退回按字数比例在句内均分。 */
+  function buildChunks(cues) {
+    var out = [];
+    for (var i = 0; i < cues.length; i++) {
+      var cue = cues[i];
+      var dur = Math.max(0.08, cue.end - cue.start);
+      var yrc = Array.isArray(cue.chars) && cue.chars.length ? cue.chars : null;
+      var lineUnits = [];
+
+      if (yrc) {
+        var cursorT = cue.start;
+        for (var yc = 0; yc < yrc.length; yc++) {
+          var item = yrc[yc];
+          if (!item || typeof item !== 'object') continue;
+          var rawC = item.c != null ? String(item.c) : '';
+          var hasLeadSp = /^\s/.test(rawC);
+          var hasTrailSp = /\s$/.test(rawC);
+          var trimmed = rawC.trim();
+          var ct = Number(item.t);
+          var cd = Number(item.d);
+          if (!isFinite(ct)) ct = cursorT;
+          ct = Math.max(cue.start, ct);
+          if (!isFinite(cd) || cd <= 0) {
+            var nextT = (yc + 1 < yrc.length && isFinite(Number(yrc[yc + 1].t)))
+              ? Number(yrc[yc + 1].t)
+              : cue.end;
+            cd = Math.max(0.04, nextT - ct);
+          }
+
+          if (hasLeadSp && lineUnits.length) {
+            lineUnits[lineUnits.length - 1].spaceAfter = true;
+          }
+          if (!trimmed) {
+            if (lineUnits.length) lineUnits[lineUnits.length - 1].spaceAfter = true;
+            cursorT = Math.max(cursorT, ct + cd);
+            continue;
+          }
+          if (CLOSING_RE.test(trimmed) && lineUnits.length) {
+            lineUnits[lineUnits.length - 1].text += trimmed;
+            lineUnits[lineUnits.length - 1].end = Math.max(lineUnits[lineUnits.length - 1].end, ct + cd);
+            if (hasTrailSp) lineUnits[lineUnits.length - 1].spaceAfter = true;
+            cursorT = Math.max(cursorT, ct + cd);
+            continue;
+          }
+
+          /* 若单条 YRC tag 意外包了多个 CJK 字，则均分到子字上以保持逐字对准；英文单词整体保留 */
+          var sub = splitCueUnits(trimmed);
+          if (!sub.length) sub = [{ text: trimmed, spaceAfter: false }];
+          if (sub.length === 1) {
+            lineUnits.push({
+              text: sub[0].text,
+              start: ct,
+              end: Math.max(ct + 0.04, ct + cd),
+              spaceAfter: !!(sub[0].spaceAfter || hasTrailSp)
+            });
+          } else {
+            var subW = [];
+            var subTot = 0;
+            for (var sw = 0; sw < sub.length; sw++) {
+              var wl0 = Array.from(sub[sw].text).length || 1;
+              subW.push(wl0);
+              subTot += wl0;
+            }
+            var subAcc = ct;
+            for (var sj = 0; sj < sub.length; sj++) {
+              var sd = cd * subW[sj] / subTot;
+              lineUnits.push({
+                text: sub[sj].text,
+                start: subAcc,
+                end: Math.max(subAcc + 0.04, subAcc + sd),
+                spaceAfter: !!(sub[sj].spaceAfter || (sj === sub.length - 1 && hasTrailSp))
+              });
+              subAcc += sd;
+            }
+          }
+          cursorT = Math.max(cursorT, ct + cd);
+        }
+      }
+
+      if (!lineUnits.length) {
+        var parts = splitCueUnits(cue.text);
+        if (!parts.length) parts = [{ text: cue.text.trim() || ' ', spaceAfter: false }];
+        var weights = [];
+        var total = 0;
+        for (var k = 0; k < parts.length; k++) {
+          var wl = Array.from(parts[k].text).length || 1;
+          weights.push(wl);
+          total += wl;
+        }
+        var acc = cue.start;
+        for (var j = 0; j < parts.length; j++) {
+          var d = dur * weights[j] / total;
+          lineUnits.push({
+            text: parts[j].text,
+            start: acc,
+            end: Math.max(acc + 0.04, acc + d),
+            spaceAfter: !!parts[j].spaceAfter
+          });
+          acc += d;
+        }
+      }
+
+      /* 保证同句内 start 单调不倒退 */
+      for (var m = 0; m < lineUnits.length; m++) {
+        var u = lineUnits[m];
+        if (m > 0 && u.start < lineUnits[m - 1].start) {
+          u.start = lineUnits[m - 1].start;
+        }
+        if (u.end <= u.start) u.end = u.start + 0.04;
+        out.push({
+          cueIdx: i,
+          text: u.text,
+          start: u.start,
+          end: u.end,
+          spaceAfter: !!u.spaceAfter
+        });
+      }
+    }
+    out.sort(function (a, b) { return a.start - b.start; });
+    return out;
+  }
+
+  function wrapText(ctx, raw, fontSize, maxWidth) {
+    ctx.font = '700 ' + fontSize + 'px ' + FONT_STACK;
+    var lines = [];
+    var paragraphs = String(raw).split(/\n/);
+    for (var p = 0; p < paragraphs.length; p++) {
+      var tokens = tokenizeForWrap(paragraphs[p]);
+      var line = '';
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        if (tok === ' ' && !line) continue;
+        var candidate = line + tok;
+        var visible = candidate.replace(/\s+$/, '');
+        if (line.replace(/\s+$/, '').length && ctx.measureText(visible).width > maxWidth) {
+          if (CLOSING_RE.test(tok) && line) {
+            line = candidate;
+            continue;
+          }
+          var trimmed = line.replace(/\s+$/, '');
+          if (trimmed) lines.push(trimmed);
+          line = (tok === ' ') ? '' : tok;
+        } else {
+          line = candidate;
+        }
+      }
+      var finalLine = line.replace(/\s+$/, '');
+      if (finalLine) lines.push(finalLine);
+      else if (paragraphs.length > 1) lines.push('');
+    }
+    return lines.length ? lines : [''];
+  }
+
+  function buildCueLayout(ctx, text, baseFont, maxWidth) {
+    var factor = 1;
+    var lines = wrapText(ctx, text, baseFont, maxWidth);
+    function measureMaxWidth(ls) {
+      var mw = 0;
+      for (var i = 0; i < ls.length; i++) {
+        var w = ctx.measureText(ls[i]).width;
+        if (w > mw) mw = w;
+      }
+      return mw;
+    }
+    var wmax = measureMaxWidth(lines);
+
+    /* 最多 2 行：超长按 0.9 步进降字号，下限 0.7 */
+    while ((lines.length > 2 || wmax > maxWidth) && factor > 0.7001) {
+      var next = factor * 0.9;
+      if (next < 0.7) next = 0.7;
+      if (Math.abs(next - factor) < 1e-6) break;
+      factor = next;
+      lines = wrapText(ctx, text, baseFont * factor, maxWidth);
+      wmax = measureMaxWidth(lines);
+    }
+
+    /* 单个不可断长单词仍超宽、或仍超过 2 行时继续缩到 0.4，保证字不被裁掉也不丢字 */
+    while ((wmax > maxWidth || lines.length > 2) && factor > 0.4001) {
+      factor *= 0.9;
+      lines = wrapText(ctx, text, baseFont * factor, maxWidth);
+      wmax = measureMaxWidth(lines);
+    }
+    if (lines.length > 2) lines = lines.slice(0, 2);
+
+    var fs = baseFont * factor;
+    ctx.font = '700 ' + fs + 'px ' + FONT_STACK;
+    wmax = measureMaxWidth(lines);
+    var lh = fs * (hasCJK(text) ? 1.22 : 1.11);
+    return { lines: lines, fontSize: fs, lineHeight: lh, width: wmax || fs };
+  }
+
+  /* --------------------------------------------------------------------------
+   * 6b. Z 字型一行一句排版（分页 / 一镜到底）
+   * ------------------------------------------------------------------------ */
+  var ROW_MAX_CHUNKS = 28;
+  var ROWS_PER_PAGE = 3;
+  var CONT_ROW_STEP = 0.30;
+  var CONT_ROW_HUV = 0.22;
+
+  function pageJitter(pageIdx, localIdx, salt) {
+    var h = Math.sin(pageIdx * 127.1 + localIdx * 311.7 + salt * 74.7) * 43758.5453;
+    return (h - Math.floor(h)) * 2 - 1;
+  }
+
+  var EN_SPLIT_PUNCT_RE = /[,，;；]+$/;
+  var EN_CONJ_RE = /^(and|but|or|so|that|when|while|because|before|after|if|until|with|for|to|in|on|from)$/i;
+
+  function measureGroupChars(chunks, idxs) {
+    var len = 0;
+    for (var k = 0; k < idxs.length; k++) {
+      var ch = chunks[idxs[k]];
+      len += ch.text.length + (ch._commaSplit ? 1 : 0);
+      if (k < idxs.length - 1) len += 1;
+    }
+    return len;
+  }
+
+  function findBestCommaSplit(chunks, idxs) {
+    var n = idxs.length;
+    if (n < 4) return -1;
+    var totalLen = measureGroupChars(chunks, idxs);
+    var bestK = -1;
+    var bestDiff = Infinity;
+    var acc = 0;
+    for (var k = 0; k < n - 1; k++) {
+      var ch = chunks[idxs[k]];
+      acc += ch.text.length + (ch._commaSplit ? 1 : 0);
+      if (k >= 1 && k <= n - 3) {
+        if (EN_SPLIT_PUNCT_RE.test(ch.text) || ch._commaSplit) {
+          var diff = Math.abs(acc - (totalLen - acc - 1));
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            bestK = k;
+          }
+        }
+      }
+      acc += 1;
+    }
+    return bestK;
+  }
+
+  function stripSplitComma(chunks, ci) {
+    var ch = chunks[ci];
+    if (!ch || !EN_SPLIT_PUNCT_RE.test(ch.text)) return;
+    var stripped = ch.text.replace(EN_SPLIT_PUNCT_RE, '');
+    if (stripped) {
+      ch.text = stripped;
+      ch._commaSplit = true;
+    }
+  }
+
+  function findBalancedSplit(chunks, idxs) {
+    var n = idxs.length;
+    var totalLen = measureGroupChars(chunks, idxs);
+    var prefix = new Array(n);
+    var acc = 0;
+    for (var k = 0; k < n; k++) {
+      var ch = chunks[idxs[k]];
+      acc += ch.text.length + (ch._commaSplit ? 1 : 0);
+      prefix[k] = acc;
+      acc += 1;
+    }
+    var bestPos = 2;
+    var bestDiff = Infinity;
+    for (var p = 2; p <= n - 2; p++) {
+      var leftLen = prefix[p - 1];
+      var rightLen = totalLen - leftLen - 1;
+      var diff = Math.abs(leftLen - rightLen);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestPos = p;
+      }
+    }
+    var conjPos = -1;
+    var conjDiff = Infinity;
+    var cands = [bestPos, bestPos - 1, bestPos + 1];
+    for (var c = 0; c < cands.length; c++) {
+      var cp = cands[c];
+      if (cp < 2 || cp > n - 2) continue;
+      var word = chunks[idxs[cp]].text.replace(/^["'(\[]+/, '');
+      if (EN_CONJ_RE.test(word)) {
+        if (cp === bestPos) return cp;
+        var lLen = prefix[cp - 1];
+        var rLen = totalLen - lLen - 1;
+        var d = Math.abs(lLen - rLen);
+        if (d < conjDiff) {
+          conjDiff = d;
+          conjPos = cp;
+        }
+      }
+    }
+    return conjPos >= 0 ? conjPos : bestPos;
+  }
+
+  function splitEnglishGroup(chunks, group) {
+    var rawText = '';
+    for (var k = 0; k < group.length; k++) rawText += chunks[group[k]].text;
+    if (hasCJK(rawText)) return [group];
+
+    var charLen = measureGroupChars(chunks, group);
+    if (group.length >= 4 && (charLen >= 18 || group.length >= 6)) {
+      var commaK = findBestCommaSplit(chunks, group);
+      if (commaK >= 0) {
+        stripSplitComma(chunks, group[commaK]);
+        var parts = [group.slice(0, commaK + 1), group.slice(commaK + 1)];
+        /* 超长 3 子句英文若单半段仍 >= 36 字符且还有逗号可再切一次，最多拆成 3 行 */
+        var subIdx = -1;
+        var subLen = 0;
+        var subCommaK = -1;
+        for (var p = 0; p < parts.length; p++) {
+          var pl = measureGroupChars(chunks, parts[p]);
+          if (pl >= 36 && parts[p].length >= 4) {
+            var ck = findBestCommaSplit(chunks, parts[p]);
+            if (ck >= 0 && pl > subLen) {
+              subIdx = p;
+              subLen = pl;
+              subCommaK = ck;
+            }
+          }
+        }
+        if (subIdx >= 0) {
+          var target = parts[subIdx];
+          stripSplitComma(chunks, target[subCommaK]);
+          parts.splice(subIdx, 1, target.slice(0, subCommaK + 1), target.slice(subCommaK + 1));
+        }
+        return parts;
+      }
+    }
+
+    /* 兜底：极长无逗号英文句（>= 7 词且 >= 34 字符）按中点/连词前均衡拆成两行 */
+    if (group.length >= 7 && charLen >= 34) {
+      var splitPos = findBalancedSplit(chunks, group);
+      return [group.slice(0, splitPos), group.slice(splitPos)];
+    }
+
+    return [group];
+  }
+
+  /* 按 cue 分组为「一行一句」；英文长句按逗号/中点智能拆行，超长句（>28 单元）按 Z 序拆成多行 */
+  function buildRows() {
+    var chunks = S.chunks;
+    var rows = [];
+    var i = 0;
+    while (i < chunks.length) {
+      var cueIdx = chunks[i].cueIdx;
+      var group = [];
+      while (i < chunks.length && chunks[i].cueIdx === cueIdx) {
+        group.push(i);
+        i++;
+      }
+      var subGroups = splitEnglishGroup(chunks, group);
+      for (var sg = 0; sg < subGroups.length; sg++) {
+        var cur = subGroups[sg];
+        for (var g = 0; g < cur.length; g += ROW_MAX_CHUNKS) {
+          var idxs = cur.slice(g, g + ROW_MAX_CHUNKS);
+          rows.push({
+            cueIdx: cueIdx,
+            start: chunks[idxs[0]].start,
+            end: chunks[idxs[idxs.length - 1]].end,
+            chunkIdxs: idxs
+          });
+        }
+      }
+    }
+    return rows;
+  }
+
+  /* 单行排版：按整句自然字距横排，空白仅加常规空格宽，不把中文两两掰断 */
+  function layoutRowBlocks(chunkIdxs, rowY, rowHUV, W, rowSeed, rowLocalIdx) {
+    var k = chunkIdxs.length;
+    var rowHpx = rowHUV * W;
+    var maxRowW = W * 0.88;
+    var baseFont = W * 0.145 * textSizeScale();
+    var maxFsByH = rowHpx * 0.62;
+    if (baseFont > maxFsByH) baseFont = maxFsByH;
+
+    textCtx.font = '700 ' + baseFont + 'px ' + FONT_STACK;
+    var sumW = 0;
+    var gapsRatio = [];
+    var rowText = '';
+    for (var q = 0; q < k; q++) {
+      var ch = S.chunks[chunkIdxs[q]];
+      var t = ch.text;
+      rowText += t;
+      var mw = Math.max(baseFont * 0.25, textCtx.measureText(t).width);
+      sumW += mw;
+      if (q < k - 1) {
+        var nxt = S.chunks[chunkIdxs[q + 1]];
+        var needSpace = !!(ch.spaceAfter || (!hasCJK(t) && !hasCJK(nxt.text)));
+        var g = needSpace ? Math.max(baseFont * 0.28, textCtx.measureText(' ').width) : baseFont * 0.04;
+        gapsRatio.push(g / baseFont);
+      }
+    }
+
+    var totalGapBase = 0;
+    for (var gi = 0; gi < gapsRatio.length; gi++) totalGapBase += gapsRatio[gi] * baseFont;
+    var totalBaseW = sumW + totalGapBase;
+    var scale = totalBaseW > maxRowW ? (maxRowW / totalBaseW) : 1;
+    var fs = baseFont * scale;
+    var lh = fs * (hasCJK(rowText) ? 1.15 : 1.08);
+
+    textCtx.font = '700 ' + fs + 'px ' + FONT_STACK;
+    var widths = [];
+    var gaps = [];
+    var exactSumW = 0;
+    var exactGapW = 0;
+    for (var q2 = 0; q2 < k; q2++) {
+      var ch2 = S.chunks[chunkIdxs[q2]];
+      var w2 = Math.max(fs * 0.25, textCtx.measureText(ch2.text).width);
+      widths.push(w2);
+      exactSumW += w2;
+      if (q2 < k - 1) {
+        var gpx = (gapsRatio[q2] || 0) * fs;
+        gaps.push(gpx);
+        exactGapW += gpx;
+      }
+    }
+
+    var totalW = exactSumW + exactGapW;
+    var cursorX = (W - totalW) * 0.5;
+
+    var blocks = [];
+    for (var b = 0; b < k; b++) {
+      var txt = S.chunks[chunkIdxs[b]].text;
+      var bw = widths[b];
+      var cu = (cursorX + bw * 0.5) / W;
+      var cv = rowY + pageJitter(rowSeed, b, 2) * 0.002;
+      cursorX += bw + (b < gaps.length ? gaps[b] : 0);
+      blocks.push({
+        text: txt,
+        lines: [txt],
+        fontSize: fs,
+        lineHeight: lh,
+        widthPx: bw,
+        heightPx: lh,
+        cu: cu,
+        cv: cv,
+        wUV: bw / W,
+        hUV: lh / W,
+        rowLocal: rowLocalIdx
+      });
+    }
+    return blocks;
+  }
+
+  /* 分页模式：每页最多 3 句（长间奏 >4.5s 自动分页），每句占一行，整体呈 Z 型 */
+  function buildPages() {
+    var chunks = S.chunks;
+    var rows = buildRows();
+    var pages = [];
+    var W = textCanvas.width;
+    var rIdx = 0;
+    while (rIdx < rows.length) {
+      var pageRows = [];
+      while (rIdx < rows.length && pageRows.length < ROWS_PER_PAGE) {
+        if (pageRows.length > 0) {
+          var prevRow = pageRows[pageRows.length - 1];
+          if (rows[rIdx].start - prevRow.end > 4.5) break;
+          if (rows[rIdx].cueIdx !== prevRow.cueIdx) {
+            var spanLen = 1;
+            while (rIdx + spanLen < rows.length && rows[rIdx + spanLen].cueIdx === rows[rIdx].cueIdx) {
+              spanLen++;
+            }
+            if (spanLen >= 2 && (ROWS_PER_PAGE - pageRows.length) < spanLen) break;
+          }
+        }
+        pageRows.push(rows[rIdx]);
+        rIdx++;
+      }
+      var R = pageRows.length;
+      var rowYs = R === 1 ? [0.50] : (R === 2 ? [0.32, 0.68] : [0.22, 0.50, 0.78]);
+      var rowHUV = R === 1 ? 0.58 : (R === 2 ? 0.28 : 0.22);
+      var pageIdx = pages.length;
+      var pageChunkIdxs = [];
+      var pageBlocks = [];
+
+      for (var r = 0; r < R; r++) {
+        var row = pageRows[r];
+        var rBlocks = layoutRowBlocks(row.chunkIdxs, rowYs[r], rowHUV, W, pageIdx * 13 + r, r);
+        for (var q = 0; q < row.chunkIdxs.length; q++) {
+          var ci = row.chunkIdxs[q];
+          chunks[ci].pageIdx = pageIdx;
+          chunks[ci].localIdx = pageChunkIdxs.length;
+          pageChunkIdxs.push(ci);
+          pageBlocks.push(rBlocks[q]);
+        }
+      }
+
+      pages.push({
+        start: chunks[pageChunkIdxs[0]].start,
+        end: chunks[pageChunkIdxs[pageChunkIdxs.length - 1]].end,
+        chunkIdxs: pageChunkIdxs,
+        blocks: pageBlocks,
+        keys: [],
+        nlKeys: [],
+        keysMotion: -1
+      });
+    }
+    return pages;
+  }
+
+  function ensurePages() {
+    if (pageLayoutVersionSeen === layoutVersion) return;
+    pageLayoutVersionSeen = layoutVersion;
+    S.pages = buildPages();
+  }
+
+  /* 一镜到底模式：全部句子从上往下连续排布，不分页 */
+  function buildContinuousWorld() {
+    var chunks = S.chunks;
+    var rows = buildRows();
+    var W = textCanvas.width;
+    var allBlocks = [];
+    var allChunkIdxs = [];
+
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      var rowY = r * CONT_ROW_STEP;
+      var rBlocks = layoutRowBlocks(row.chunkIdxs, rowY, CONT_ROW_HUV, W, r, r);
+      for (var q = 0; q < row.chunkIdxs.length; q++) {
+        var ci = row.chunkIdxs[q];
+        allChunkIdxs.push(ci);
+        allBlocks.push(rBlocks[q]);
+      }
+    }
+
+    S.world = {
+      blocks: allBlocks,
+      chunkIdxs: allChunkIdxs,
+      keys: [],
+      nlKeys: [],
+      keysMotion: -1
+    };
+    winInitialized = false;
+  }
+
+  function ensureContinuousWorld() {
+    if (worldLayoutVersionSeen === layoutVersion) return;
+    worldLayoutVersionSeen = layoutVersion;
+    buildContinuousWorld();
+  }
+
+  /* 通用块绘制（按画布纵横映射保证 1:1 不拉伸） */
+  function drawBlocksToTextCanvas(blocks, offsetY, spanY) {
+    if (!textCtx) return;
+    var W = textCanvas.width;
+    var H = textCanvas.height;
+    textCtx.setTransform(1, 0, 0, 1, 0, 0);
+    textCtx.clearRect(0, 0, W, H);
+    textCtx.textBaseline = 'middle';
+    textCtx.textAlign = 'center';
+
+    var shadowBlur = W * 0.015625;
+    var scaleY = (H / spanY) / W;
+
+    for (var q = 0; q < blocks.length; q++) {
+      var block = blocks[q];
+      if (!block) continue;
+      var relY = (block.cv - offsetY) / spanY + 0.5;
+      if (relY < -0.25 || relY > 1.25) continue;
+
+      textCtx.font = '700 ' + block.fontSize + 'px ' + FONT_STACK;
+      textCtx.fillStyle = '#ffffff';
+      textCtx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      textCtx.shadowBlur = shadowBlur;
+
+      var cx = block.cu * W;
+      var cy = relY * H;
+      var startOff = -((block.lines.length - 1) * block.lineHeight) * 0.5;
+      if (Math.abs(scaleY - 1) < 1e-4) {
+        for (var l = 0; l < block.lines.length; l++) {
+          textCtx.fillText(block.lines[l], cx, cy + startOff + l * block.lineHeight);
+        }
+      } else {
+        textCtx.save();
+        textCtx.translate(cx, cy);
+        textCtx.scale(1, scaleY);
+        for (var l2 = 0; l2 < block.lines.length; l2++) {
+          textCtx.fillText(block.lines[l2], 0, startOff + l2 * block.lineHeight);
+        }
+        textCtx.restore();
+      }
+    }
+  }
+
+  /* 每次换页只调用一次：清空整张方形纹理，按页面排版把所有块画上去 */
+  function drawPageTexture(pageIdx) {
+    var page = S.pages[pageIdx];
+    if (!page || !page.blocks.length) {
+      if (textCtx) {
+        textCtx.setTransform(1, 0, 0, 1, 0, 0);
+        textCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+      }
+      return;
+    }
+    drawBlocksToTextCanvas(page.blocks, 0.5, 1.0);
+  }
+
+  /* 一镜到底窗口重画：只画当前可见窗口内的句子 */
+  function drawContinuousTexture() {
+    if (!S.world.blocks.length) {
+      if (textCtx) {
+        textCtx.setTransform(1, 0, 0, 1, 0, 0);
+        textCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+      }
+      return;
+    }
+    drawBlocksToTextCanvas(S.world.blocks, winCenterY, CONT_WIN_H);
+  }
+
+  /* 页面 UV 关键帧：块中点收紧，块交界退到两词同框，换行呈 Z 字型回扫 */
+  function zTightFor(block, k) {
+    var z = clamp(Math.max(block.wUV / 0.58, block.hUV / 0.60, 0.42), 0.42, 0.78);
+    return z * (1.04 - 0.04 * clamp(k, 0, 1.5));
+  }
+
+  function buildKeyframes(blocks, chunkIdxs, k, clampV) {
+    var chunks = S.chunks;
+    var n = blocks.length;
+    var keys = [];
+    if (!n) return keys;
+
+    var rowBounds = {};
+    for (var rb = 0; rb < n; rb++) {
+      var blk = blocks[rb];
+      var rk = blk.rowLocal;
+      if (!rowBounds[rk]) {
+        rowBounds[rk] = {
+          minU: blk.cu - blk.wUV * 0.5,
+          maxU: blk.cu + blk.wUV * 0.5,
+          maxH: blk.hUV
+        };
+      } else {
+        rowBounds[rk].minU = Math.min(rowBounds[rk].minU, blk.cu - blk.wUV * 0.5);
+        rowBounds[rk].maxU = Math.max(rowBounds[rk].maxU, blk.cu + blk.wUV * 0.5);
+        rowBounds[rk].maxH = Math.max(rowBounds[rk].maxH, blk.hUV);
+      }
+    }
+    var rowZMap = {};
+    Object.keys(rowBounds).forEach(function (rk) {
+      var r = rowBounds[rk];
+      var spanW = Math.max(0.18, r.maxU - r.minU);
+      rowZMap[rk] = clamp(Math.max(spanW * 0.78, r.maxH * 2.8, 0.56), 0.54, 0.78);
+    });
+
+    var zt = [];
+    for (var i = 0; i < n; i++) zt.push(zTightFor(blocks[i], k));
+    var fitMul = 1.16 + 0.14 * clamp(k, 0, 1.5);
+
+    function addKey(t, u, v, z) {
+      keys.push({
+        t: t,
+        u: clamp(u, 0.04, 0.96),
+        v: clampV ? clamp(v, 0.04, 0.96) : v,
+        z: clamp(z, 0.22, 1.35)
+      });
+    }
+
+    addKey(chunks[chunkIdxs[0]].start, blocks[0].cu, blocks[0].cv, zt[0] * 1.25);
+    for (var c = 0; c < n; c++) {
+      var ci = chunkIdxs[c];
+      var ch = chunks[ci];
+      addKey((ch.start + ch.end) * 0.5, blocks[c].cu, blocks[c].cv, zt[c]);
+      if (c + 1 < n) {
+        var a = blocks[c];
+        var b = blocks[c + 1];
+        var nextCh = chunks[chunkIdxs[c + 1]];
+        var gap = Math.max(0, nextCh.start - ch.end);
+        var isRowSwitch = a.rowLocal !== b.rowLocal;
+        var left = Math.min(a.cu - a.wUV * 0.5, b.cu - b.wUV * 0.5);
+        var right = Math.max(a.cu + a.wUV * 0.5, b.cu + b.wUV * 0.5);
+        var top = Math.min(a.cv - a.hUV * 0.5, b.cv - b.hUV * 0.5);
+        var bottom = Math.max(a.cv + a.hUV * 0.5, b.cv + b.hUV * 0.5);
+        var bboxW = right - left;
+        var bboxH = bottom - top;
+        var minFit = isRowSwitch ? 0.62 : 0.36;
+        var maxFit = isRowSwitch ? 1.25 : 0.72;
+        var zFit = clamp(Math.max(bboxW + 0.14, bboxH + 0.14, Math.max(zt[c], zt[c + 1]) * fitMul), minFit, maxFit);
+
+        if (gap <= 0.45) {
+          addKey(ch.end + gap * 0.5, (left + right) * 0.5, (top + bottom) * 0.5, zFit);
+          if (isRowSwitch && nextCh.end - nextCh.start > 0.12) {
+            addKey(nextCh.start, b.cu, b.cv, clamp(zt[c + 1] * 1.14, 0.22, 1.35));
+          }
+        } else {
+          var pad = Math.min(0.45, gap * 0.32);
+          addKey(ch.end + Math.min(0.10, gap * 0.15), a.cu, a.cv, clamp(zt[c] * 1.12, 0.22, 1.30));
+          addKey(ch.end + pad, (left + right) * 0.5, (top + bottom) * 0.5, zFit);
+          if (nextCh.start - pad > ch.end + pad + 0.05) {
+            addKey(nextCh.start - pad, (left + right) * 0.5, (top + bottom) * 0.5, zFit);
+          }
+          addKey(nextCh.start, b.cu, b.cv, clamp(zt[c + 1] * 1.15, 0.22, 1.35));
+        }
+      }
+    }
+    addKey(chunks[chunkIdxs[n - 1]].end, blocks[n - 1].cu, blocks[n - 1].cv, zt[n - 1] * 1.1);
+
+    keys.sort(function (a, b) { return a.t - b.t; });
+    /* 去重过近时间点，防止 Hermite 切线放大 */
+    var clean = [];
+    for (var d = 0; d < keys.length; d++) {
+      if (clean.length && keys[d].t - clean[clean.length - 1].t < 0.004) {
+        clean[clean.length - 1] = keys[d];
+      } else {
+        clean.push(keys[d]);
+      }
+    }
+    keys = clean;
+
+    for (var s = 0; s < keys.length; s++) keys[s].lz = Math.log(Math.max(0.2, keys[s].z));
+
+    /* 时间感知 Catmull-Rom 切线（端点用单边差分），随后按 Hermite 插值 */
+    for (var m = 0; m < keys.length; m++) {
+      var p0 = keys[m > 0 ? m - 1 : m];
+      var p1 = keys[m < keys.length - 1 ? m + 1 : m];
+      var span = p1.t - p0.t;
+      if (span <= 1e-6) {
+        keys[m].tu = 0;
+        keys[m].tv = 0;
+        keys[m].tlz = 0;
+      } else {
+        keys[m].tu = (p1.u - p0.u) / span;
+        keys[m].tv = (p1.v - p0.v) / span;
+        keys[m].tlz = (p1.lz - p0.lz) / span;
+      }
+    }
+
+    /* 供非线性运镜（机械臂 / 钟摆弧扫 / 甩镜骤停 / 弹性回弹 / 电影呼吸）使用的词对词直连关键帧 */
+    var nlKeys = [];
+    function addNlKey(t, u, v, z, zPeak, isRowJump, zSteady) {
+      nlKeys.push({
+        t: t,
+        u: clamp(u, 0.04, 0.96),
+        v: clampV ? clamp(v, 0.04, 0.96) : v,
+        z: clamp(z, 0.36, 1.35),
+        zPeak: clamp(zPeak || z, 0.36, 1.35),
+        zSteady: clamp(zSteady || rowZMap[blocks[0].rowLocal] || 0.64, 0.48, 0.85),
+        isRowJump: !!isRowJump
+      });
+    }
+
+    var rowZ0 = rowZMap[blocks[0].rowLocal] || 0.64;
+    addNlKey(chunks[chunkIdxs[0]].start, blocks[0].cu, blocks[0].cv, zt[0] * 1.15, zt[0] * 1.15, false, rowZ0);
+    for (var c2 = 0; c2 < n; c2++) {
+      var ci2 = chunkIdxs[c2];
+      var ch2 = chunks[ci2];
+      var chDur = Math.max(0.04, ch2.end - ch2.start);
+      var arriveT = ch2.start + Math.min(0.14, chDur * 0.35);
+      var holdEndT = ch2.end - Math.min(0.10, chDur * 0.15);
+      var nextPeak = zt[c2];
+      var rowJump = false;
+      var curRowZ = rowZMap[blocks[c2].rowLocal] || 0.64;
+      if (c2 + 1 < n) {
+        var a2 = blocks[c2];
+        var b2 = blocks[c2 + 1];
+        var nextCh2 = chunks[chunkIdxs[c2 + 1]];
+        var gap2 = Math.max(0, nextCh2.start - ch2.end);
+        rowJump = a2.rowLocal !== b2.rowLocal;
+        var nextRowZ = rowZMap[b2.rowLocal] || curRowZ;
+        var l2 = Math.min(a2.cu - a2.wUV * 0.5, b2.cu - b2.wUV * 0.5);
+        var r2 = Math.max(a2.cu + a2.wUV * 0.5, b2.cu + b2.wUV * 0.5);
+        var t2 = Math.min(a2.cv - a2.hUV * 0.5, b2.cv - b2.hUV * 0.5);
+        var bot2 = Math.max(a2.cv + a2.hUV * 0.5, b2.cv + b2.hUV * 0.5);
+        var minF2 = rowJump ? 0.64 : 0.46;
+        var maxF2 = rowJump ? 1.12 : 0.78;
+        nextPeak = clamp(Math.max((r2 - l2) + 0.14, (bot2 - t2) + 0.14, Math.max(zt[c2], zt[c2 + 1]) * fitMul), minF2, maxF2);
+
+        if (gap2 <= 0.45) {
+          addNlKey(arriveT, a2.cu, a2.cv, zt[c2], nextPeak, rowJump, curRowZ);
+          if (chDur > 0.65 && holdEndT > arriveT + 0.08) {
+            addNlKey(holdEndT, a2.cu, a2.cv, zt[c2], nextPeak, rowJump, curRowZ);
+          }
+        } else {
+          var pad2 = Math.min(0.45, gap2 * 0.32);
+          addNlKey(arriveT, a2.cu, a2.cv, zt[c2], zt[c2] * 1.05, false, curRowZ);
+          if (chDur > 0.5 && holdEndT > arriveT + 0.08) {
+            addNlKey(holdEndT, a2.cu, a2.cv, zt[c2], zt[c2] * 1.05, false, curRowZ);
+          }
+          addNlKey(ch2.end + Math.min(0.10, gap2 * 0.15), a2.cu, a2.cv, clamp(zt[c2] * 1.08, 0.36, 1.30), nextPeak, rowJump, curRowZ);
+          addNlKey(ch2.end + pad2, (l2 + r2) * 0.5, (t2 + bot2) * 0.5, nextPeak, nextPeak, false, (curRowZ + nextRowZ) * 0.5);
+          if (nextCh2.start - pad2 > ch2.end + pad2 + 0.05) {
+            addNlKey(nextCh2.start - pad2, (l2 + r2) * 0.5, (t2 + bot2) * 0.5, nextPeak, nextPeak, false, (curRowZ + nextRowZ) * 0.5);
+          }
+          addNlKey(nextCh2.start, b2.cu, b2.cv, clamp(zt[c2 + 1] * 1.10, 0.36, 1.35), zt[c2 + 1] * 1.10, false, nextRowZ);
+        }
+      } else {
+        addNlKey(arriveT, blocks[c2].cu, blocks[c2].cv, zt[c2], zt[c2] * 1.05, false, curRowZ);
+        if (chDur > 0.65 && holdEndT > arriveT + 0.08) {
+          addNlKey(holdEndT, blocks[c2].cu, blocks[c2].cv, zt[c2], zt[c2] * 1.05, false, curRowZ);
+        }
+      }
+    }
+    var lastRowZ = rowZMap[blocks[n - 1].rowLocal] || 0.64;
+    addNlKey(chunks[chunkIdxs[n - 1]].end, blocks[n - 1].cu, blocks[n - 1].cv, zt[n - 1] * 1.08, zt[n - 1] * 1.08, false, lastRowZ);
+
+    nlKeys.sort(function (a, b) { return a.t - b.t; });
+    var nlClean = [];
+    for (var nd = 0; nd < nlKeys.length; nd++) {
+      if (nlClean.length && nlKeys[nd].t - nlClean[nlClean.length - 1].t < 0.004) {
+        nlClean[nlClean.length - 1] = nlKeys[nd];
+      } else {
+        nlClean.push(nlKeys[nd]);
+      }
+    }
+    for (var ns = 0; ns < nlClean.length; ns++) {
+      nlClean[ns].lz = Math.log(Math.max(0.2, nlClean[ns].z));
+      nlClean[ns].lzPeak = Math.log(Math.max(0.2, nlClean[ns].zPeak));
+      nlClean[ns].lzSteady = Math.log(Math.max(0.3, nlClean[ns].zSteady));
+    }
+
+    return { keys: keys, nlKeys: nlClean };
+  }
+
+  function buildPageKeys(page, k) {
+    var built = buildKeyframes(page.blocks, page.chunkIdxs, k, true);
+    page.keys = built.keys;
+    page.nlKeys = built.nlKeys;
+    page.keysMotion = k;
+    return built;
+  }
+
+  function buildContinuousKeys(k) {
+    var built = buildKeyframes(S.world.blocks, S.world.chunkIdxs, k, false);
+    S.world.keys = built.keys;
+    S.world.nlKeys = built.nlKeys;
+    S.world.keysMotion = k;
+    return built;
+  }
+
+  function evalKeyList(keys, t, clampV) {
+    var n = keys.length;
+    if (!n) return { u: 0.5, v: 0.5, zoom: 1, duDt: 0, dvDt: 0 };
+    if (t <= keys[0].t) {
+      return { u: keys[0].u, v: keys[0].v, zoom: Math.exp(keys[0].lz), duDt: 0, dvDt: 0 };
+    }
+    if (t >= keys[n - 1].t) {
+      return { u: keys[n - 1].u, v: keys[n - 1].v, zoom: Math.exp(keys[n - 1].lz), duDt: 0, dvDt: 0 };
+    }
+
+    var lo = 0, hi = n - 2;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (keys[mid].t <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    var a = keys[lo];
+    var b = keys[lo + 1];
+    var dt = Math.max(1e-4, b.t - a.t);
+    var s = clamp((t - a.t) / dt, 0, 1);
+    var s2 = s * s;
+    var s3 = s2 * s;
+    var h00 = 2 * s3 - 3 * s2 + 1;
+    var h10 = s3 - 2 * s2 + s;
+    var h01 = -2 * s3 + 3 * s2;
+    var h11 = s3 - s2;
+
+    var u = h00 * a.u + h10 * dt * a.tu + h01 * b.u + h11 * dt * b.tu;
+    var v = h00 * a.v + h10 * dt * a.tv + h01 * b.v + h11 * dt * b.tv;
+    var lz = h00 * a.lz + h10 * dt * a.tlz + h01 * b.lz + h11 * dt * b.tlz;
+
+    var duDt = (6 * s2 - 6 * s) * a.u / dt + (3 * s2 - 4 * s + 1) * a.tu +
+               (-6 * s2 + 6 * s) * b.u / dt + (3 * s2 - 2 * s) * b.tu;
+    var dvDt = (6 * s2 - 6 * s) * a.v / dt + (3 * s2 - 4 * s + 1) * a.tv +
+               (-6 * s2 + 6 * s) * b.v / dt + (3 * s2 - 2 * s) * b.tv;
+
+    return {
+      u: clamp(u, 0.04, 0.96),
+      v: clampV ? clamp(v, 0.04, 0.96) : v,
+      zoom: clamp(Math.exp(lz), 0.22, 1.35),
+      duDt: duDt,
+      dvDt: dvDt
+    };
+  }
+
+  function sampleNonlinearSeg(a, b, s, style) {
+    var dx = b.u - a.u;
+    var dy = b.v - a.v;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    var arcU = 0, arcV = 0;
+    var wp = s;
+    var wz = s;
+    var zLift = 0;
+    var useSteadyZ = false;
+
+    if (style === 'robotic') {
+      /* 机械臂：五次 Minimum-Jerk 滑轨曲线 + 恒定焦距景深（绝不逐词往前探） */
+      wp = s * s * s * (s * (s * 6 - 15) + 10);
+      wz = wp;
+      useSteadyZ = true;
+      if (a.isRowJump && dist > 0.08) {
+        arcV = -0.014 * Math.sin(Math.PI * s);
+      }
+    } else if (style === 'smooth') {
+      /* 丝滑曲线：C² 高阶非对称缓动，无过冲无抖动，丝绒般长尾收束 */
+      var u5 = s * s * s * (s * (s * 6 - 15) + 10);
+      wp = 1 - Math.pow(1 - u5, 1.45);
+      wz = wp;
+      zLift = Math.max(0, a.lzPeak - Math.max(a.lz, b.lz)) * Math.sin(Math.PI * s) * 0.22;
+      if (a.isRowJump) arcU = -0.03 * Math.sin(Math.PI * s);
+    } else if (style === 'whip') {
+      /* 甩镜骤停：前 30% 极速甩到目标并急刹悬停 */
+      wp = 1 - Math.exp(-6.8 * s) * (1 - s);
+      wz = 1 - Math.exp(-5.4 * s) * (1 - s);
+      zLift = Math.max(0, a.lzPeak - Math.max(a.lz, b.lz)) * Math.sin(Math.PI * Math.pow(s, 0.55)) * 0.42;
+      if (a.isRowJump) arcU = -0.03 * Math.sin(Math.PI * s) * (1 - s);
+    } else if (style === 'elastic') {
+      /* 弹性回弹：带阻尼过冲回弹 */
+      var spring = 1 - Math.exp(-4.2 * s) * Math.cos(Math.PI * 2.1 * s) * (1 - s);
+      wp = spring;
+      wz = 1 - Math.exp(-4.6 * s) * Math.cos(Math.PI * 1.8 * s) * (1 - s);
+      zLift = Math.max(0, a.lzPeak - Math.max(a.lz, b.lz)) * Math.sin(Math.PI * s) * 0.35;
+      if (dist > 0.05) {
+        arcV = Math.sin(Math.PI * 2.0 * s) * (1 - s) * Math.min(0.028, dist * 0.11);
+      }
+    } else if (style === 'cinema') {
+      /* 电影呼吸：五次曲线缓入缓出，轻柔推拉无前扑 */
+      var sp = Math.pow(s, 0.85);
+      wp = sp * sp * sp * (sp * (sp * 6 - 15) + 10);
+      wz = wp;
+      zLift = Math.max(0, a.lzPeak - Math.max(a.lz, b.lz)) * Math.sin(Math.PI * s) * 0.35;
+      if (dist > 0.04) {
+        arcV = Math.min(0.022, dist * 0.09) * Math.sin(Math.PI * s);
+      }
+    } else {
+      /* pendulum 钟摆弧扫：非线性 S 曲线 + 柔和钟摆弧线 */
+      var sm = s * s * (3 - 2 * s);
+      wp = clamp(sm + 0.07 * Math.sin(Math.PI * 2 * sm) * Math.sin(Math.PI * s), 0, 1);
+      wz = sm;
+      zLift = Math.max(0, a.lzPeak - Math.max(a.lz, b.lz)) * Math.sin(Math.PI * s) * 0.38;
+      if (a.isRowJump || Math.abs(dy) > Math.abs(dx)) {
+        arcU = -0.055 * Math.sin(Math.PI * s);
+        arcV = 0.016 * Math.sin(Math.PI * 2 * s);
+      } else if (dist > 0.04) {
+        arcV = Math.min(0.036, dist * 0.16) * Math.sin(Math.PI * s);
+      }
+    }
+
+    var u = a.u + dx * wp + arcU;
+    var v = a.v + dy * wp + arcV;
+    var lz = useSteadyZ
+      ? (a.lzSteady + (b.lzSteady - a.lzSteady) * wz)
+      : (a.lz + (b.lz - a.lz) * wz + zLift);
+    return { u: u, v: v, lz: lz };
+  }
+
+  var MIX_STYLES = ['smooth', 'pendulum', 'whip', 'elastic', 'cinema'];
+
+  function pickMixStyle(segIdx, keyObj) {
+    var songSalt = Math.round((S.duration || 0) * 10 + S.cues.length * 7);
+    function rawIdx(idx) {
+      var h = Math.sin((idx + 1) * 91.7 + songSalt * 17.3) * 43758.5453;
+      return Math.floor((h - Math.floor(h)) * MIX_STYLES.length);
+    }
+    var cur = rawIdx(segIdx);
+    if (segIdx > 0 && cur === rawIdx(segIdx - 1)) {
+      cur = (cur + 1 + (segIdx % (MIX_STYLES.length - 1))) % MIX_STYLES.length;
+    }
+    if (keyObj && keyObj.isRowJump && MIX_STYLES[cur] === 'elastic') {
+      cur = 1;
+    }
+    return MIX_STYLES[cur];
+  }
+
+  function evalNonlinearKeys(nlKeys, t, clampV, style) {
+    var n = nlKeys.length;
+    if (!n) return { u: 0.5, v: 0.5, zoom: 1, duDt: 0, dvDt: 0 };
+    if (t <= nlKeys[0].t) {
+      var z0 = (style === 'robotic' && nlKeys[0].lzSteady !== undefined) ? nlKeys[0].lzSteady : nlKeys[0].lz;
+      return { u: nlKeys[0].u, v: nlKeys[0].v, zoom: Math.exp(z0), duDt: 0, dvDt: 0 };
+    }
+    if (t >= nlKeys[n - 1].t) {
+      var zN = (style === 'robotic' && nlKeys[n - 1].lzSteady !== undefined) ? nlKeys[n - 1].lzSteady : nlKeys[n - 1].lz;
+      return { u: nlKeys[n - 1].u, v: nlKeys[n - 1].v, zoom: Math.exp(zN), duDt: 0, dvDt: 0 };
+    }
+
+    var lo = 0, hi = n - 2;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (nlKeys[mid].t <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    var a = nlKeys[lo];
+    var b = nlKeys[lo + 1];
+    var dt = Math.max(1e-4, b.t - a.t);
+    var s = clamp((t - a.t) / dt, 0, 1);
+    var segStyle = (style === 'mix') ? pickMixStyle(lo, a) : style;
+
+    var cur = sampleNonlinearSeg(a, b, s, segStyle);
+    var ds = Math.min(0.04, 0.008 / dt);
+    var s0 = Math.max(0, s - ds);
+    var s1 = Math.min(1, s + ds);
+    var spanS = Math.max(1e-5, s1 - s0);
+    var p0 = sampleNonlinearSeg(a, b, s0, segStyle);
+    var p1 = sampleNonlinearSeg(a, b, s1, segStyle);
+    var duDt = (p1.u - p0.u) / (spanS * dt);
+    var dvDt = (p1.v - p0.v) / (spanS * dt);
+
+    return {
+      u: clamp(cur.u, 0.04, 0.96),
+      v: clampV ? clamp(cur.v, 0.04, 0.96) : cur.v,
+      zoom: clamp(Math.exp(cur.lz), 0.22, 1.35),
+      duDt: duDt,
+      dvDt: dvDt
+    };
+  }
+
+  function evalCameraTrack(track, t, clampV) {
+    if (CFG.camStyle === 'glide') return evalKeyList(track.keys, t, clampV);
+    return evalNonlinearKeys(track.nlKeys, t, clampV, CFG.camStyle);
+  }
+
+  function evalPageKeys(page, t) {
+    return evalCameraTrack(page, t, true);
+  }
+
+  /* ==========================================================================
+   * 7. DOM refs + WebGL convex mirror engine
+   * ========================================================================== */
+  var stageEl = document.getElementById('stage');
+  var ambientEl = document.getElementById('ambient-stage-glow');
+  var mirrorWindow = document.getElementById('mirror-window');
+  var glCanvas = document.getElementById('mirror-canvas');
+  var fallbackCanvas = document.getElementById('fallback-canvas');
+  var fallbackCtx = fallbackCanvas.getContext('2d');
+  var emptyLabel = document.getElementById('empty-label');
+
+  var gl = null;
+  var glOk = false;
+  var glLost = false;
+  var useFallback = false;
+  var program = null;
+  var programTaps = 0;
+  var quadBuf = null;
+  var fluidTex = null;
+  var textTex = null;
+  var uniforms = null;
+  var fallbackVisible = false;
+
+  var VERTEX_SRC = [
+    'attribute vec2 a_position;',
+    'varying vec2 v_uv;',
+    'void main() {',
+    '  v_uv = a_position * 0.5 + 0.5;',
+    '  gl_Position = vec4(a_position, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
+  function fragmentSrc(taps, mblurTaps) {
+    return [
+      'precision highp float;',
+      '#define TAPS ' + taps,
+      '#define MBLUR_TAPS ' + mblurTaps,
+      'varying vec2 v_uv;',
+      '',
+      'uniform sampler2D u_fluidTex;',
+      'uniform sampler2D u_textTex;',
+      'uniform mat3 u_invHomography;',
+      'uniform float u_curvature;',
+      'uniform float u_edgeBlur;',
+      'uniform float u_time;',
+      'uniform vec2 u_mblur;',
+      'uniform float u_aspect;',
+      'uniform float u_texSpanY;',
+      '',
+      'float hash12(vec2 p) {',
+      '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+      '  p3 += dot(p3, p3.yzx + 33.33);',
+      '  return fract((p3.x + p3.y) * p3.z);',
+      '}',
+      '',
+      'vec2 convexMirrorDistort(vec2 p, float curv) {',
+      '  float r2 = dot(p, p);',
+      '  float k = curv * 0.78;',
+      '  float dome = 1.0 + k * r2 + (k * k * 0.22) * r2 * r2;',
+      '  float normScale = 1.0 / (1.0 + k * 0.24);',
+      '  return p * dome * normScale;',
+      '}',
+      '',
+      'vec3 sampleMirrorScene(vec2 pScreen, float curv, float caOffset) {',
+      '  vec2 pMirror = convexMirrorDistort(pScreen, curv);',
+      '',
+      '  vec2 fluidUvR = clamp(pMirror * (0.44 + caOffset) + 0.5, 0.002, 0.998);',
+      '  vec2 fluidUvG = clamp(pMirror * 0.44 + 0.5, 0.002, 0.998);',
+      '  vec2 fluidUvB = clamp(pMirror * (0.44 - caOffset) + 0.5, 0.002, 0.998);',
+      '',
+      '  vec3 fluidCol = vec3(',
+      '    texture2D(u_fluidTex, fluidUvR).r,',
+      '    texture2D(u_fluidTex, fluidUvG).g,',
+      '    texture2D(u_fluidTex, fluidUvB).b',
+      '  );',
+      '',
+      '  fluidCol *= 0.86;',
+      '',
+      '  vec3 proj = u_invHomography * vec3(pMirror, 1.0);',
+      '  if (proj.z > 0.05) {',
+      '    vec2 planeCoord = proj.xy / proj.z;',
+      '',
+      '    vec2 uvR = planeCoord * (0.5 + caOffset * 0.85) + 0.5;',
+      '    vec2 uvG = planeCoord * 0.5 + 0.5;',
+      '    vec2 uvB = planeCoord * (0.5 - caOffset * 0.85) + 0.5;',
+      '    uvR.y = (uvR.y - 0.5) / u_texSpanY + 0.5;',
+      '    uvG.y = (uvG.y - 0.5) / u_texSpanY + 0.5;',
+      '    uvB.y = (uvB.y - 0.5) / u_texSpanY + 0.5;',
+      '',
+      '    float maskR = step(0.0, uvR.x) * step(uvR.x, 1.0) * step(0.0, uvR.y) * step(uvR.y, 1.0);',
+      '    float maskG = step(0.0, uvG.x) * step(uvG.x, 1.0) * step(0.0, uvG.y) * step(uvG.y, 1.0);',
+      '    float maskB = step(0.0, uvB.x) * step(uvB.x, 1.0) * step(0.0, uvB.y) * step(uvB.y, 1.0);',
+      '',
+      '    vec4 texR = texture2D(u_textTex, clamp(uvR, 0.001, 0.999)) * maskR;',
+      '    vec4 texG = texture2D(u_textTex, clamp(uvG, 0.001, 0.999)) * maskG;',
+      '    vec4 texB = texture2D(u_textTex, clamp(uvB, 0.001, 0.999)) * maskB;',
+      '',
+      '    vec3 textRGB = vec3(texR.r, texG.g, texB.b);',
+      '    float textAlpha = max(texG.a, max(texR.a, texB.a) * 0.7);',
+      '',
+      '    fluidCol = mix(fluidCol, textRGB, clamp(textAlpha, 0.0, 1.0));',
+      '  }',
+      '',
+      '  return fluidCol;',
+      '}',
+      '',
+      'void main() {',
+      '  vec2 uvFlipped = vec2(v_uv.x, 1.0 - v_uv.y);',
+      '  vec2 p = uvFlipped * 2.0 - 1.0;',
+      '  float safeAspect = max(0.2, u_aspect);',
+      '  float sx = sqrt(safeAspect);',
+      '  vec2 pIso = vec2(p.x * sx, p.y / sx);',
+      '  float r = length(p);',
+      '',
+      '  float edgeFactor = smoothstep(0.32, 1.18, r);',
+      '  float caStrength = edgeFactor * edgeFactor * 0.011 * (0.35 + u_curvature * 0.85);',
+      '  float blurRadius = edgeFactor * edgeFactor * u_edgeBlur * 0.036;',
+      '',
+      '  vec3 color = vec3(0.0);',
+      '',
+      '  if (blurRadius < 0.0006) {',
+      '    color = sampleMirrorScene(pIso, u_curvature, caStrength);',
+      '  } else {',
+      '    vec3 acc = sampleMirrorScene(pIso, u_curvature, caStrength) * 1.4;',
+      '    float totalWeight = 1.4;',
+      '    const float GOLDEN_ANGLE = 2.39996323;',
+      '',
+      '    for (int i = 1; i <= TAPS; i++) {',
+      '      float fi = float(i);',
+      '      float rad = sqrt(fi / float(TAPS)) * blurRadius;',
+      '      float theta = fi * GOLDEN_ANGLE;',
+      '      vec2 offset = vec2(cos(theta), sin(theta)) * rad;',
+      '      acc += sampleMirrorScene(pIso + offset, u_curvature, caStrength);',
+      '      totalWeight += 1.0;',
+      '    }',
+      '    color = acc / totalWeight;',
+      '  }',
+      '',
+      '  float mbLen = length(u_mblur);',
+      '  if (mbLen > 0.015) {',
+      '    vec2 mbDir = u_mblur / max(mbLen, 1e-4);',
+      '    vec3 mbAcc = vec3(0.0);',
+      '    for (int i = 1; i <= MBLUR_TAPS; i++) {',
+      '      float mf = float(i) / float(MBLUR_TAPS);',
+      '      mbAcc += sampleMirrorScene(pIso - mbDir * mbLen * mf * 1.6, u_curvature, caStrength);',
+      '    }',
+      '    mbAcc /= float(MBLUR_TAPS);',
+      '    float mbW = clamp(mbLen * 3.5, 0.0, 0.55);',
+      '    color = mix(color, mbAcc, mbW);',
+      '  }',
+      '',
+      '  float domeVignette = 1.0 - smoothstep(0.58, 1.38, r) * 0.44;',
+      '  color *= domeVignette;',
+      '',
+      '  float grain = (hash12(gl_FragCoord.xy + fract(u_time) * 100.0) - 0.5) * 0.028;',
+      '  color += grain;',
+      '',
+      '  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);',
+      '}'
+    ].join('\n');
+  }
+
+  function compileShader(type, source) {
+    var shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.warn('[683] shader compile failed: ' + (gl.getShaderInfoLog(shader) || ''));
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+
+  function createTexture(unit) {
+    var tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return tex;
+  }
+
+  function buildProgram(taps) {
+    if (!gl || glLost) return false;
+    if (program && programTaps === taps) return true;
+
+    var vs = compileShader(gl.VERTEX_SHADER, VERTEX_SRC);
+    var mblurTaps = taps <= 6 ? 3 : (taps <= 8 ? 4 : 5);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fragmentSrc(taps, mblurTaps));
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return false;
+    }
+
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.warn('[683] program link failed: ' + (gl.getProgramInfoLog(prog) || ''));
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return false;
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+
+    if (program) gl.deleteProgram(program);
+    program = prog;
+    programTaps = taps;
+    gl.useProgram(program);
+
+    if (!quadBuf) quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1
+    ]), gl.STATIC_DRAW);
+    var posLoc = gl.getAttribLocation(program, 'a_position');
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    if (!fluidTex) fluidTex = createTexture(0);
+    if (!textTex) textTex = createTexture(1);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_fluidTex'), 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_textTex'), 1);
+
+    uniforms = {
+      invH: gl.getUniformLocation(program, 'u_invHomography'),
+      curvature: gl.getUniformLocation(program, 'u_curvature'),
+      edgeBlur: gl.getUniformLocation(program, 'u_edgeBlur'),
+      time: gl.getUniformLocation(program, 'u_time'),
+      mblur: gl.getUniformLocation(program, 'u_mblur'),
+      aspect: gl.getUniformLocation(program, 'u_aspect'),
+      texSpanY: gl.getUniformLocation(program, 'u_texSpanY')
+    };
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    return true;
+  }
+
+  function initGL() {
+    try {
+      gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: true,
+        premultipliedAlpha: false
+      });
+    } catch (e) {
+      reportErr(e);
+      gl = null;
+    }
+    if (!gl) {
+      useFallback = true;
+      return;
+    }
+    glCanvas.addEventListener('webglcontextlost', onContextLost, false);
+    glCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
+    glOk = buildProgram(qualityCfg().taps);
+    if (!glOk) useFallback = true;
+  }
+
+  function onContextLost(e) {
+    try { e.preventDefault(); } catch (x) {}
+    glLost = true;
+    glOk = false;
+    reportErr('webgl context lost');
+  }
+
+  function onContextRestored() {
+    glLost = false;
+    program = null;
+    programTaps = 0;
+    quadBuf = null;
+    fluidTex = null;
+    textTex = null;
+    uniforms = null;
+    glOk = buildProgram(qualityCfg().taps);
+    if (!glOk) {
+      useFallback = true;
+    } else {
+      useFallback = false;
+      fluidDirty = true;
+      textDirty = true;
+    }
+  }
+
+  function resizeMirror() {
+    var rect = mirrorWindow.getBoundingClientRect();
+    var cssW = Math.max(1, rect.width);
+    var cssH = Math.max(1, rect.height);
+    var pr = qualityPR();
+    var w = Math.max(2, Math.round(cssW * pr));
+    var h = Math.max(2, Math.round(cssH * pr));
+    if (glCanvas.width !== w || glCanvas.height !== h) {
+      glCanvas.width = w;
+      glCanvas.height = h;
+      if (gl && !glLost) gl.viewport(0, 0, w, h);
+    }
+    if (fallbackCanvas.width !== w || fallbackCanvas.height !== h) {
+      fallbackCanvas.width = w;
+      fallbackCanvas.height = h;
+    }
+  }
+
+  function checkMirrorSize() {
+    var rect = mirrorWindow.getBoundingClientRect();
+    var pr = qualityPR();
+    var wantW = Math.max(2, Math.round(Math.max(1, rect.width) * pr));
+    var wantH = Math.max(2, Math.round(Math.max(1, rect.height) * pr));
+    if (wantW !== glCanvas.width || wantH !== glCanvas.height) resizeMirror();
+  }
+
+  function resizeTextCanvas() {
+    var w = qualityCfg().text;
+    var spanY = CFG.oneTake ? CONT_WIN_H : 1.0;
+    var maxTex = 4096;
+    if (gl && !glLost) {
+      try { maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096; } catch (e) {}
+    }
+    var h = CFG.oneTake ? Math.min(maxTex, Math.round(w * spanY)) : w;
+    if (textCanvas.width !== w || textCanvas.height !== h) {
+      textCanvas.width = w;
+      textCanvas.height = h;
+      winInitialized = false;
+      invalidateText();
+    }
+  }
+
+  function resizeFluidCanvas() {
+    var s = qualityCfg().fluid;
+    if (fluidCanvas.width !== s || fluidCanvas.height !== s) {
+      fluidCanvas.width = s;
+      fluidCanvas.height = s;
+    }
+  }
+
+  function setFallbackVisible(on) {
+    if (fallbackVisible === on) return;
+    fallbackVisible = on;
+    fallbackCanvas.style.display = on ? 'block' : 'none';
+    glCanvas.style.display = on ? 'none' : 'block';
+  }
+
+  function applyQuality() {
+    stageEl.classList.toggle('q-low', CFG.quality === 'low');
+    resizeMirror();
+    resizeTextCanvas();
+    resizeFluidCanvas();
+    if (gl && !glLost) {
+      var ok = buildProgram(qualityCfg().taps);
+      if (!ok && !program) useFallback = true;
+      fluidDirty = true;
+      textDirty = true;
+    }
+    invalidateText();
+  }
+
+  function renderGL(invH, mb) {
+    if (!gl || glLost || !glOk || !program || !uniforms) return false;
+
+    if (fluidDirty && fluidTex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, fluidTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fluidCanvas);
+      fluidDirty = false;
+    }
+    if (textDirty && textTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, textTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textCanvas);
+      textDirty = false;
+    }
+
+    gl.useProgram(program);
+    gl.uniformMatrix3fv(uniforms.invH, false, invH);
+    gl.uniform1f(uniforms.curvature, CFG.curvature / 100);
+    gl.uniform1f(uniforms.edgeBlur, CFG.edgeBlur / 100);
+    gl.uniform1f(uniforms.time, totalElapsed);
+    if (uniforms.mblur) gl.uniform2f(uniforms.mblur, mb ? mb[0] : 0, mb ? mb[1] : 0);
+    if (uniforms.aspect) gl.uniform1f(uniforms.aspect, glCanvas.width / Math.max(1, glCanvas.height));
+    if (uniforms.texSpanY) gl.uniform1f(uniforms.texSpanY, CFG.oneTake ? CONT_WIN_H : 1.0);
+
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    return true;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 8. 2D fallback (no WebGL / lost context): flat dark mirror + radial smoke
+   * ------------------------------------------------------------------------ */
+  function drawFallback2D(scene) {
+    if (!fallbackCtx) return;
+    var w = fallbackCanvas.width;
+    var h = fallbackCanvas.height;
+    var t = totalElapsed;
+    var prim = fluidColor.primary;
+    var sec = fluidColor.secondary;
+
+    fallbackCtx.setTransform(1, 0, 0, 1, 0, 0);
+    fallbackCtx.fillStyle = '#050507';
+    fallbackCtx.fillRect(0, 0, w, h);
+
+    var plumes = [
+      { x: 0.5 + 0.22 * Math.sin(t * 0.21), y: 0.5 + 0.18 * Math.cos(t * 0.17), r: 0.58, c: prim, a: 0.18 },
+      { x: 0.5 + 0.26 * Math.cos(t * 0.16 + 1.3), y: 0.5 + 0.24 * Math.sin(t * 0.19), r: 0.50, c: sec, a: 0.22 },
+      { x: 0.5 + 0.17 * Math.sin(t * 0.12 + 2.4), y: 0.5 + 0.20 * Math.cos(t * 0.14 + 0.7), r: 0.66, c: prim, a: 0.10 }
+    ];
+
+    var minSide = Math.min(w, h);
+    var maxSide = Math.max(w, h);
+    for (var i = 0; i < plumes.length; i++) {
+      var p = plumes[i];
+      var cx = w * p.x;
+      var cy = h * p.y;
+      var rr = minSide * p.r;
+      var grad = fallbackCtx.createRadialGradient(cx, cy, rr * 0.04, cx, cy, rr);
+      grad.addColorStop(0, 'rgba(' + Math.round(p.c[0]) + ', ' + Math.round(p.c[1]) + ', ' + Math.round(p.c[2]) + ', ' + p.a + ')');
+      grad.addColorStop(0.55, 'rgba(' + Math.round(p.c[0] * 0.6) + ', ' + Math.round(p.c[1] * 0.6) + ', ' + Math.round(p.c[2] * 0.6) + ', ' + (p.a * 0.35) + ')');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      fallbackCtx.fillStyle = grad;
+      fallbackCtx.fillRect(0, 0, w, h);
+    }
+
+    var vg = fallbackCtx.createRadialGradient(w / 2, h / 2, minSide * 0.16, w / 2, h / 2, maxSide * 0.68);
+    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+    fallbackCtx.fillStyle = vg;
+    fallbackCtx.fillRect(0, 0, w, h);
+
+    if (S.hasInit && S.chunks.length && S.time >= S.chunks[0].start - 0.001) {
+      var idx = scene.activeIdx;
+      if (idx < 0 || idx >= S.chunks.length) idx = 0;
+      var text = S.chunks[idx].text;
+      var fs = minSide * 0.22 * textSizeScale();
+      var layout = buildCueLayout(fallbackCtx, text, fs, w * 0.88);
+      var lh = layout.lineHeight;
+      var totalH = (layout.lines.length - 1) * lh;
+
+      fallbackCtx.save();
+      fallbackCtx.textAlign = 'center';
+      fallbackCtx.textBaseline = 'middle';
+      fallbackCtx.font = '700 ' + layout.fontSize + 'px ' + FONT_STACK;
+      fallbackCtx.fillStyle = '#ffffff';
+      fallbackCtx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      fallbackCtx.shadowBlur = minSide * 0.014;
+      for (var k = 0; k < layout.lines.length; k++) {
+        fallbackCtx.fillText(layout.lines[k], w * 0.5, h * 0.5 - totalH * 0.5 + k * lh);
+      }
+      fallbackCtx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * 9. Host settings
+   * ========================================================================== */
+  function applySetting(key, value) {
+    try {
+      if (key === 'cameraMode') {
+        CFG.cameraMode = (value === 'choreo' || value === 'combined') ? value : 'combined';
+      } else if (key === 'camStyle') {
+        CFG.camStyle = (value === 'robotic' || value === 'smooth' || value === 'whip' || value === 'elastic' || value === 'cinema' || value === 'mix' || value === 'glide' || value === 'pendulum') ? value : 'robotic';
+      } else if (key === 'oneTake') {
+        var ot = !!value;
+        if (ot !== CFG.oneTake) {
+          CFG.oneTake = ot;
+          winInitialized = false;
+          camServo.ready = false;
+          lastDrawnPage = -1;
+          resizeTextCanvas();
+          invalidateText();
+        }
+      } else if (key === 'fullScreen') {
+        var fs = !!value;
+        if (fs !== CFG.fullScreen) {
+          CFG.fullScreen = fs;
+          if (stageEl) stageEl.classList.toggle('is-fullscreen', fs);
+          resizeMirror();
+        }
+      } else if (key === 'motion') {
+        CFG.motion = clamp(num(value, 100), 0, 150);
+      } else if (key === 'curvature') {
+        CFG.curvature = clamp(num(value, 68), 0, 100);
+      } else if (key === 'edgeBlur') {
+        CFG.edgeBlur = clamp(num(value, 65), 0, 100);
+      } else if (key === 'tilt') {
+        CFG.tilt = clamp(num(value, 100), 0, 160);
+      } else if (key === 'rim') {
+        CFG.rim = clamp(num(value, 100), 15, 160);
+        try {
+          document.documentElement.style.setProperty('--rim-brightness', (CFG.rim / 100).toFixed(2));
+        } catch (e) {}
+      } else if (key === 'tone') {
+        CFG.tone = (value === 'cool' || value === 'fire' || value === 'cover') ? value : 'auto';
+      } else if (key === 'textSize') {
+        var ts = (value === 's' || value === 'l') ? value : 'm';
+        if (ts !== CFG.textSize) {
+          CFG.textSize = ts;
+          invalidateText();
+        }
+      } else if (key === 'quality') {
+        var q = (value === 'low' || value === 'mid' || value === 'high') ? value : autoQuality();
+        if (q !== CFG.quality) {
+          CFG.quality = q;
+          applyQuality();
+        }
+      }
+    } catch (e) {
+      reportErr(e);
+    }
+  }
+
+  /* ==========================================================================
+   * 10. Mood colors & cover palette extraction
+   * ========================================================================== */
+  function rgbToHsl(rgb) {
+    var r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) * 0.5;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    s = clamp(s, 0, 1);
+    l = clamp(l, 0, 1);
+    if (s === 0) {
+      var v = Math.round(l * 255);
+      return [v, v, v];
+    }
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    var p = 2 * l - q;
+    return [
+      Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+      Math.round(hue2rgb(p, q, h) * 255),
+      Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+    ];
+  }
+
+  function normalizeAccentRgb(a) {
+    if (!a || typeof a.length !== 'number' || a.length < 3) return null;
+    var r = Number(a[0]), g = Number(a[1]), b = Number(a[2]);
+    if (!isFinite(r) || !isFinite(g) || !isFinite(b)) return null;
+    return [clamp(Math.round(r), 0, 255), clamp(Math.round(g), 0, 255), clamp(Math.round(b), 0, 255)];
+  }
+
+  function buildCoverPalette(primaryRaw, secondaryRaw) {
+    var base = normalizeAccentRgb(primaryRaw) || PALETTES.cool.primary.slice();
+    var hsl = rgbToHsl(base);
+    var h = hsl[0], s = hsl[1], l = hsl[2];
+    var isGray = s < 0.06;
+
+    var primary = isGray
+      ? hslToRgb(h, s, clamp(l, 0.46, 0.68))
+      : hslToRgb(h, clamp(Math.max(s, 0.24), 0.24, 0.90), clamp(l, 0.44, 0.64));
+
+    var secRgb = normalizeAccentRgb(secondaryRaw);
+    var secondary;
+    if (secRgb) {
+      var sh = rgbToHsl(secRgb);
+      secondary = (sh[1] < 0.06)
+        ? hslToRgb(sh[0], sh[1], clamp(sh[2], 0.24, 0.40))
+        : hslToRgb(sh[0], clamp(sh[1], 0.20, 0.85), clamp(sh[2], 0.22, 0.40));
+    } else if (isGray) {
+      secondary = hslToRgb(h, s, clamp(l * 0.56, 0.22, 0.36));
+    } else {
+      secondary = hslToRgb((h + 0.065) % 1, clamp(s * 0.85, 0.18, 0.80), clamp(l * 0.56, 0.20, 0.38));
+    }
+
+    var deep = isGray
+      ? [14, 15, 20]
+      : hslToRgb(h, clamp(s * 0.72, 0, 0.64), clamp(l * 0.15, 0.04, 0.085));
+
+    return {
+      primary: primary,
+      secondary: secondary,
+      deep: deep,
+      glow: [primary[0], primary[1], primary[2], 0.18]
+    };
+  }
+
+  function extractCoverColorsFromImg(img) {
+    try {
+      var side = 48;
+      var cv = document.createElement('canvas');
+      cv.width = side;
+      cv.height = side;
+      var ctx = cv.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, side, side);
+      var data = ctx.getImageData(0, 0, side, side).data;
+      var samples = [];
+      for (var y = 0; y < side; y += 2) {
+        for (var x = 0; x < side; x += 2) {
+          var idx = (y * side + x) * 4;
+          if (data[idx + 3] < 128) continue;
+          var rgb = [data[idx], data[idx + 1], data[idx + 2]];
+          var hsl = rgbToHsl(rgb);
+          if (hsl[2] < 0.07 || hsl[2] > 0.93) continue;
+          var cx = Math.abs(x / side - 0.5);
+          var cy = Math.abs(y / side - 0.5);
+          var centerW = (cx <= 0.28 && cy <= 0.28) ? 2.0 : 1.0;
+          samples.push({ rgb: rgb, hsl: hsl, score: centerW * (0.28 + hsl[1]) });
+        }
+      }
+      if (!samples.length) return null;
+      samples.sort(function (a, b) { return b.score - a.score; });
+      var primary = samples[0].rgb;
+      var pH = samples[0].hsl[0];
+      var secondary = null;
+      for (var i = 1; i < samples.length; i++) {
+        var dh = Math.abs(samples[i].hsl[0] - pH);
+        if (dh > 0.5) dh = 1 - dh;
+        if (dh > 0.07 || Math.abs(samples[i].hsl[2] - samples[0].hsl[2]) > 0.18) {
+          secondary = samples[i].rgb;
+          break;
+        }
+      }
+      return { primary: primary, secondary: secondary };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function updateCoverSource(song, accent) {
+    var acc = normalizeAccentRgb(accent);
+    var url = song && typeof song.cover === 'string' ? song.cover.trim() : '';
+    coverState.accent = acc;
+
+    if (url && url === coverState.url && coverState.extracted) {
+      coverPalette = buildCoverPalette(acc || coverState.extracted.primary, coverState.extracted.secondary);
+      return;
+    }
+
+    coverPalette = buildCoverPalette(acc, null);
+
+    if (!url) {
+      coverState.url = '';
+      coverState.extracted = null;
+      return;
+    }
+    if (url === coverState.url) return;
+
+    coverState.url = url;
+    coverState.extracted = null;
+    var req = ++coverState.req;
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (req !== coverState.req) return;
+      var ext = extractCoverColorsFromImg(img);
+      if (ext) {
+        coverState.extracted = ext;
+        coverPalette = buildCoverPalette(coverState.accent || ext.primary, ext.secondary);
+      }
+    };
+    img.onerror = function () {};
+    img.src = url;
+  }
+
+  function mixTriplet(cur, cool, fire, f, a) {
+    for (var i = 0; i < 3; i++) {
+      var target = cool[i] + (fire[i] - cool[i]) * f;
+      cur[i] += (target - cur[i]) * a;
+    }
+  }
+
+  function updateColors(dt) {
+    var effBass = Math.max(live.bass, kickLevel);
+    var effLevel = Math.max(live.level, beatLevel);
+    var a = 1 - Math.pow(1 - 0.085, dt * 60);
+
+    if (CFG.tone === 'cover') {
+      var effEnergy = clamp(effBass * 0.65 + effLevel * 0.35, 0, 1);
+      var pulse = 1 + 0.12 * effEnergy;
+      var covPrim = [
+        Math.min(255, coverPalette.primary[0] * pulse),
+        Math.min(255, coverPalette.primary[1] * pulse),
+        Math.min(255, coverPalette.primary[2] * pulse)
+      ];
+      mixTriplet(fluidColor.primary, covPrim, covPrim, 0, a);
+      mixTriplet(fluidColor.secondary, coverPalette.secondary, coverPalette.secondary, 0, a);
+      mixTriplet(fluidColor.deep, coverPalette.deep, coverPalette.deep, 0, a);
+      for (var ci = 0; ci < 4; ci++) {
+        var cgTarget = coverPalette.glow[ci] + (ci === 3 ? 0.05 * effEnergy : 0);
+        glowCur[ci] += (cgTarget - glowCur[ci]) * a;
+      }
+    } else {
+      var goal = clamp((effBass * 0.65 + effLevel * 0.35 - 0.45) / 0.35, 0, 1);
+      if (CFG.tone === 'cool') goal = 0;
+      else if (CFG.tone === 'fire') goal = 1;
+
+      var fireSpeed = 1 - Math.pow(1 - 0.06, dt * 60);
+      fireMix += (goal - fireMix) * fireSpeed;
+
+      mixTriplet(fluidColor.primary, PALETTES.cool.primary, PALETTES.fire.primary, fireMix, a);
+      mixTriplet(fluidColor.secondary, PALETTES.cool.secondary, PALETTES.fire.secondary, fireMix, a);
+      mixTriplet(fluidColor.deep, PALETTES.cool.deep, PALETTES.fire.deep, fireMix, a);
+
+      for (var i = 0; i < 4; i++) {
+        var glowTarget = PALETTES.cool.glow[i] + (PALETTES.fire.glow[i] - PALETTES.cool.glow[i]) * fireMix;
+        glowCur[i] += (glowTarget - glowCur[i]) * a;
+      }
+    }
+
+    var gr = Math.round(glowCur[0]);
+    var gg = Math.round(glowCur[1]);
+    var gb = Math.round(glowCur[2]);
+    var ga = Math.round(glowCur[3] * 1000) / 1000;
+    var key = gr + ',' + gg + ',' + gb + ',' + ga;
+    if (key !== lastGlowKey) {
+      lastGlowKey = key;
+      ambientEl.style.background = 'radial-gradient(circle, rgba(' + gr + ', ' + gg + ', ' + gb + ', ' + ga + ') 0%, rgba(0, 0, 0, 0) 70%)';
+    }
+  }
+
+  /* ==========================================================================
+   * 11. Deterministic per-cue camera choreography
+   * ========================================================================== */
+  function idlePose(k) {
+    return {
+      zoom: 1 + (0.06 + Math.sin(totalElapsed * 0.11) * 0.015) * k,
+      panX: Math.sin(totalElapsed * 0.07) * 0.02 * k,
+      panY: 0,
+      pitch: (4 + Math.sin(totalElapsed * 0.17) * 1.2) * k,
+      yaw: Math.sin(totalElapsed * 0.12) * 6 * k,
+      roll: Math.sin(totalElapsed * 0.09) * 0.8 * k
+    };
+  }
+
+  /* 临界阻尼二阶弹簧（无过冲，帧率无关），让机械臂位置/景深/云台角完全顺滑。 */
+  function stepCritSpring(cur, vel, target, omega, dt) {
+    var f = 1 + 2 * dt * omega;
+    var oo = omega * omega;
+    var hoo = dt * oo;
+    var hhoo = dt * hoo;
+    var detInv = 1 / (f + hhoo);
+    var detX = f * cur + dt * vel + hhoo * target;
+    var detV = vel + hoo * (target - cur);
+    return { x: detX * detInv, v: detV * detInv };
+  }
+
+  /* 手持微晃：机械臂与丝滑模式完全关闭晃动；电影模式仅保留极慢呼吸；
+     其余动态运镜大幅收轻（去掉 2.9Hz 高频颤动，避免晃动过猛）。 */
+  function addHandheld(pose, energy, k) {
+    if (CFG.camStyle === 'robotic' || CFG.camStyle === 'smooth') return;
+    var t = totalElapsed;
+    var TAU = Math.PI * 2;
+    if (CFG.camStyle === 'cinema') {
+      var breath = (1 + 0.35 * clamp(energy, 0, 1)) * k;
+      pose.yaw += Math.sin(TAU * 0.22 * t) * 0.24 * breath;
+      pose.pitch += Math.cos(TAU * 0.17 * t + 0.7) * 0.18 * breath;
+      pose.roll += Math.sin(TAU * 0.13 * t + 1.4) * 0.08 * breath;
+      return;
+    }
+    var s = (1 + 0.5 * clamp(energy, 0, 1)) * k;
+    var n1 = (Math.sin(TAU * 0.55 * t) + 0.4 * Math.sin(TAU * 1.05 * t + 1.3)) / 1.4;
+    var n2 = (Math.cos(TAU * 0.55 * t + 0.5) + 0.4 * Math.sin(TAU * 1.05 * t + 2.1)) / 1.4;
+    var n3 = (Math.sin(TAU * 1.05 * t + 0.9) + 0.4 * Math.cos(TAU * 0.55 * t + 2.6)) / 1.4;
+    pose.yaw += n1 * 0.32 * s;
+    pose.pitch += n2 * 0.22 * s;
+    pose.roll += n3 * 0.14 * s;
+    var swapAge = t - pageSwapT;
+    if (swapAge >= 0 && swapAge < 0.2) {
+      var impDir = pageSwapVec[0] >= 0 ? 1 : -1;
+      var imp = 0.35 * Math.exp(-swapAge * 14) * impDir * k;
+      pose.yaw += imp;
+      pose.pitch += imp * 0.35;
+    }
+  }
+
+  function poseFromCamera(camU, camV, camZoom, basePitch, baseYaw, baseRoll) {
+    var R = planeRotation(basePitch, baseYaw, baseRoll);
+    var tx = 2 * camU - 1;
+    var ty = 2 * camV - 1;
+    var effZoom = Math.max(0.2, camZoom);
+    var rx = R.r00 * tx + R.r01 * ty;
+    var ry = R.r10 * tx + R.r11 * ty;
+
+    /* 与 computeInversePlaneHomography 共用 f=2.15：h02=f*panX、h12=f*panY，
+     * 所以水平/垂直都是 -r/effZoom；这里是真正把 (u,v) 钉在镜心的解。 */
+    return {
+      zoom: camZoom,
+      panX: -rx / effZoom,
+      panY: -ry / effZoom,
+      pitch: basePitch,
+      yaw: baseYaw,
+      roll: baseRoll
+    };
+  }
+
+  function findActiveChunkIdx(chunks, t) {
+    var lo = 0, hi = chunks.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (chunks[mid].start <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  function computeScene(dt) {
+    dt = clamp(num(dt, 0.016), 0.001, 0.05);
+    pointerX += (pointerTX - pointerX) * 0.08;
+    pointerY += (pointerTY - pointerY) * 0.08;
+
+    var chunks = S.chunks;
+    var pose;
+    var activeIdx = -1;
+    var pageIdx = -1;
+    var showText = false;
+    var duDt = 0;
+    var dvDt = 0;
+    var k = clamp(CFG.motion / 100, 0, 1.5);
+    var tiltK = CFG.tilt / 100;
+    var isRobotic = CFG.camStyle === 'robotic';
+    var isCalm = isRobotic || CFG.camStyle === 'smooth' || CFG.camStyle === 'cinema';
+
+    if (!chunks.length || S.time < chunks[0].start - 0.001) {
+      /* 前奏无词时保持纯烟 */
+      pose = idlePose(k);
+      lastPageIdx = -1;
+      camServo.showText = false;
+    } else {
+      showText = true;
+      activeIdx = findActiveChunkIdx(chunks, S.time);
+      var rawCam = null;
+      var snappedPage = false;
+
+      if (CFG.oneTake) {
+        ensureContinuousWorld();
+        if (S.world.blocks.length) {
+          if (S.world.keysMotion !== k) buildContinuousKeys(k);
+          rawCam = evalCameraTrack(S.world, S.time, false);
+        }
+      } else {
+        ensurePages();
+        var pages = S.pages;
+        if (pages.length) {
+          /* 页间空隙/片尾：保持最后一个已开始的页面 */
+          pageIdx = 0;
+          for (var p = 0; p < pages.length; p++) {
+            if (S.time >= pages[p].start) pageIdx = p;
+            else break;
+          }
+
+          var page = pages[pageIdx];
+          if (page && page.blocks.length) {
+            if (page.keysMotion !== k) buildPageKeys(page, k);
+            rawCam = evalPageKeys(page, S.time);
+
+            /* 换页：记下时间与甩镜方向；新页从第一块关键帧开始 */
+            if (pageIdx !== lastPageIdx) {
+              pageSwapT = totalElapsed;
+              var swapDx = page.blocks[0].cu - prevPageU;
+              var swapDy = page.blocks[0].cv - prevPageV;
+              var swapLen = Math.sqrt(swapDx * swapDx + swapDy * swapDy);
+              if (swapLen > 1e-4) {
+                pageSwapVec = [swapDx / swapLen, swapDy / swapLen];
+              } else {
+                pageSwapVec = [(pageIdx % 2 === 0 ? 1 : -1), 0];
+              }
+              lastPageIdx = pageIdx;
+              snappedPage = true;
+            }
+            prevPageU = rawCam.u;
+            prevPageV = rawCam.v;
+          }
+        }
+      }
+
+      if (rawCam) {
+        if (!camServo.ready || !camServo.showText || snappedPage) {
+          camServo.u = rawCam.u;
+          camServo.vu = rawCam.duDt;
+          camServo.v = rawCam.v;
+          camServo.vv = rawCam.dvDt;
+          camServo.zoom = rawCam.zoom;
+          camServo.vz = 0;
+          if (!camServo.ready || !camServo.showText) {
+            camServo.pitch = 0; camServo.vpitch = 0;
+            camServo.yaw = 0; camServo.vyaw = 0;
+            camServo.roll = 0; camServo.vroll = 0;
+          }
+          camServo.ready = true;
+          camServo.showText = true;
+        } else {
+          var wPos = isRobotic ? 13.5 : (isCalm ? 15.5 : 24.0);
+          var wZoom = isRobotic ? 5.5 : (isCalm ? 7.5 : 11.0);
+          var su = stepCritSpring(camServo.u, camServo.vu, rawCam.u, wPos, dt);
+          var sv = stepCritSpring(camServo.v, camServo.vv, rawCam.v, wPos, dt);
+          var sz = stepCritSpring(camServo.zoom, camServo.vz, rawCam.zoom, wZoom, dt);
+          camServo.u = su.x; camServo.vu = su.v;
+          camServo.v = sv.x; camServo.vv = sv.v;
+          camServo.zoom = clamp(sz.x, 0.22, 1.35); camServo.vz = sz.v;
+        }
+
+        duDt = camServo.vu;
+        dvDt = camServo.vv;
+
+        var targetPitch, targetYaw, targetRoll;
+        if (isRobotic) {
+          targetPitch = clamp(dvDt * 4.0, -1.4, 1.4) * tiltK;
+          targetYaw = clamp(duDt * 4.2, -2.0, 2.0) * tiltK;
+          targetRoll = clamp((duDt - dvDt) * 1.5, -0.65, 0.65) * tiltK;
+        } else if (isCalm) {
+          targetPitch = clamp(dvDt * 5.2, -2.2, 2.2) * tiltK;
+          targetYaw = clamp(duDt * 5.5, -3.0, 3.0) * tiltK;
+          targetRoll = clamp((duDt - dvDt) * 2.1, -0.9, 0.9) * tiltK;
+        } else {
+          targetPitch = clamp(dvDt * 6.5, -3.4, 3.4) * tiltK;
+          targetYaw = clamp(duDt * 6.5, -4.5, 4.5) * tiltK;
+          targetRoll = clamp((duDt - dvDt) * 2.6, -1.4, 1.4) * tiltK;
+        }
+
+        var wRot = isRobotic ? 5.0 : (isCalm ? 6.2 : 8.5);
+        var sp = stepCritSpring(camServo.pitch, camServo.vpitch, targetPitch, wRot, dt);
+        var sy = stepCritSpring(camServo.yaw, camServo.vyaw, targetYaw, wRot, dt);
+        var sr = stepCritSpring(camServo.roll, camServo.vroll, targetRoll, wRot, dt);
+        camServo.pitch = sp.x; camServo.vpitch = sp.v;
+        camServo.yaw = sy.x; camServo.vyaw = sy.v;
+        camServo.roll = sr.x; camServo.vroll = sr.v;
+
+        var finalV = camServo.v;
+        if (CFG.oneTake) {
+          if (!winInitialized || Math.abs(camServo.v - winCenterY) > 0.26) {
+            winCenterY = camServo.v;
+            forceText = true;
+          }
+          finalV = 0.5 + (camServo.v - winCenterY);
+        }
+        pose = poseFromCamera(camServo.u, finalV, camServo.zoom, camServo.pitch, camServo.yaw, camServo.roll);
+      } else {
+        pose = idlePose(k);
+        camServo.showText = false;
+      }
+    }
+
+    var energy = clamp(Math.max(live.bass, kickLevel) + beatLevel, 0, 1);
+    var ptrYaw = isRobotic ? 10 : (isCalm ? 12 : 14);
+    var ptrPitch = isRobotic ? 8 : (isCalm ? 10 : 12);
+    if (showText) {
+      /* 手持 / 鼠标只让镜心轻微偏离：pan 已算好，之后不再重算 */
+      var holdPitch = pose.pitch;
+      var holdYaw = pose.yaw;
+      var holdRoll = pose.roll;
+      addHandheld(pose, energy, k);
+      if (CFG.cameraMode === 'combined') {
+        pose.yaw += pointerX * ptrYaw * k;
+        pose.pitch += -pointerY * ptrPitch * k;
+      }
+      pose.pitch = holdPitch + (pose.pitch - holdPitch) * tiltK;
+      pose.yaw = holdYaw + (pose.yaw - holdYaw) * tiltK;
+      pose.roll = holdRoll + (pose.roll - holdRoll) * tiltK;
+    } else {
+      addHandheld(pose, energy, k);
+      if (CFG.cameraMode === 'combined') {
+        pose.yaw += pointerX * ptrYaw * k;
+        pose.pitch += -pointerY * ptrPitch * k;
+      }
+      pose.pitch *= tiltK;
+      pose.yaw *= tiltK;
+      pose.roll *= tiltK;
+    }
+
+    return {
+      pose: pose,
+      activeIdx: activeIdx,
+      pageIdx: pageIdx,
+      showText: showText,
+      duDt: duDt,
+      dvDt: dvDt
+    };
+  }
+
+  /* ==========================================================================
+   * 12. Text texture refresh policy (only redraw / upload when needed)
+   * ========================================================================== */
+  var textShown = false;
+  var lastDrawnPage = -1;
+
+  function clearTextCanvas() {
+    if (textShown) {
+      if (textCtx) {
+        textCtx.setTransform(1, 0, 0, 1, 0, 0);
+        textCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+      }
+      textShown = false;
+      textDirty = true;
+      lastDrawnPage = -1;
+      winInitialized = false;
+    }
+  }
+
+  function updateTextTexture(scene) {
+    if (!scene.showText) {
+      clearTextCanvas();
+      return;
+    }
+
+    if (CFG.oneTake) {
+      if (!forceText && winInitialized) return;
+      drawContinuousTexture();
+      winInitialized = true;
+      lastDrawnPage = -1;
+      textShown = true;
+      forceText = false;
+      textDirty = true;
+      return;
+    }
+
+    if (scene.pageIdx < 0) {
+      clearTextCanvas();
+      return;
+    }
+
+    /* 分页模式：同一页内词与词之间绝不重画，只有换页/字号/画质/init 才重画整页 */
+    if (!forceText && scene.pageIdx === lastDrawnPage) return;
+
+    drawPageTexture(scene.pageIdx);
+    lastDrawnPage = scene.pageIdx;
+    textShown = true;
+    forceText = false;
+    textDirty = true;
+  }
+
+  /* ==========================================================================
+   * 13. Message protocol
+   * ========================================================================== */
+  function handleInit(p) {
+    var raw = Array.isArray(p.lines) ? p.lines : [];
+    var cues = [];
+    for (var i = 0; i < raw.length; i++) {
+      var l = raw[i];
+      if (!l || typeof l !== 'object') continue;
+      var text = (l.text == null) ? '' : String(l.text);
+      if (!text.trim().length) continue;
+      var t = Number(l.t);
+      if (!isFinite(t)) t = 0;
+      var dur = Number(l.dur);
+      if (!isFinite(dur) || dur <= 0) dur = 0.08;
+      cues.push({
+        start: t,
+        end: t + dur,
+        text: text,
+        chars: Array.isArray(l.chars) ? l.chars : null
+      });
+    }
+    cues.sort(function (a, b) { return a.start - b.start; });
+
+    updateCoverSource(p.song, p.accent);
+
+    S.cues = cues;
+    S.chunks = buildChunks(cues);
+    S.duration = Math.max(0, num(p.duration, cues.length ? cues[cues.length - 1].end : 0));
+    S.hasInit = true;
+    S.time = 0;
+    fireMix = 0;
+    lastDrawnPage = -1;
+    lastPageIdx = -1;
+    winInitialized = false;
+    camServo.ready = false;
+    camServo.showText = false;
+    pageSwapT = -10;
+    pageSwapVec = [1, 0];
+    prevPageU = 0.5;
+    prevPageV = 0.5;
+    mblurVec = [0, 0];
+    pageLayoutVersionSeen = -1;
+    worldLayoutVersionSeen = -1;
+    invalidateText();
+    if (CFG.oneTake) {
+      buildContinuousWorld();
+      worldLayoutVersionSeen = layoutVersion;
+    } else {
+      S.pages = buildPages();
+      pageLayoutVersionSeen = layoutVersion;
+    }
+
+    if (emptyLabel) emptyLabel.style.display = 'none';
+  }
+
+  function handleTick(p) {
+    var t = Number(p.time);
+    if (!isFinite(t)) return;
+    if (typeof p.playing === 'boolean') S.playing = p.playing;
+
+    if (!S.playing) {
+      if (Math.abs(t - S.time) > 0.6) camServo.ready = false;
+      S.time = t;
+      return;
+    }
+    var diff = t - S.time;
+    if (Math.abs(diff) > 0.25) {
+      S.time = t;
+      if (Math.abs(diff) > 0.6) camServo.ready = false;
+    } else S.time += diff * 0.2;
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    try {
+      if (d.type === 'init') {
+        handleInit(p);
+      } else if (d.type === 'tick') {
+        handleTick(p);
+      } else if (d.type === 'beat') {
+        beatLevel = Math.max(beatLevel * 0.6, clamp(num(p.level, 0.4), 0, 1));
+      } else if (d.type === 'live') {
+        live.bpm = num(p.bpm, live.bpm);
+        live.level = clamp(num(p.level, live.level), 0, 1);
+        live.bass = clamp(num(p.bass, live.bass), 0, 1);
+        live.mid = clamp(num(p.mid, live.mid), 0, 1);
+        live.treble = clamp(num(p.treble, live.treble), 0, 1);
+        if (typeof p.playing === 'boolean') live.playing = p.playing;
+      } else if (d.type === 'kick') {
+        kickLevel = Math.max(kickLevel, clamp(num(p.level, 0.5), 0, 1));
+      } else if (d.type === 'setting') {
+        applySetting(p.key, p.value);
+      }
+    } catch (e) {
+      reportErr(e);
+    }
+  });
+
+  /* ==========================================================================
+   * 14. Pointer activity + Space forwarding
+   * ========================================================================== */
+  var lastActivity = 0;
+
+  function postActivity() {
+    var now = performance.now();
+    if (now - lastActivity < 140) return;
+    lastActivity = now;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (e) {}
+  }
+
+  function updatePointer(clientX, clientY) {
+    pointerTX = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    pointerTY = (clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+    postActivity();
+  }
+
+  window.addEventListener('mousemove', function (e) {
+    updatePointer(e.clientX, e.clientY);
+  }, { passive: true });
+
+  window.addEventListener('pointermove', function (e) {
+    updatePointer(e.clientX, e.clientY);
+  }, { passive: true });
+
+  window.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    try {
+      parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*');
+    } catch (x) {}
+  });
+
+  /* ==========================================================================
+   * 15. Frame loop + boot
+   * ========================================================================== */
+  var prevTime = 0;
+  var readySent = false;
+
+  function tickFrame(now) {
+    var dt = prevTime ? (now - prevTime) / 1000 : 0.016;
+    prevTime = now;
+    if (!isFinite(dt) || dt < 0) dt = 0.016;
+    dt = Math.min(0.05, Math.max(0.001, dt));
+
+    totalElapsed += dt;
+    if (S.playing) S.time += dt;
+
+    beatLevel *= Math.pow(0.86, dt * 60);
+    kickLevel *= Math.pow(0.9, dt * 60);
+    if (beatLevel < 0.0005) beatLevel = 0;
+    if (kickLevel < 0.0005) kickLevel = 0;
+
+    updateColors(dt);
+    checkMirrorSize();
+
+    var scene = computeScene(dt);
+    var qc = qualityCfg();
+
+    /* 页面目标速度 → 动态模糊；换页额外加甩镜冲量（机械臂/丝滑模式保持纯净） */
+    var speedUV = Math.sqrt(scene.duDt * scene.duDt + scene.dvDt * scene.dvDt);
+    var mbCap = (CFG.camStyle === 'robotic' || CFG.camStyle === 'smooth') ? 0.055 : 0.10;
+    var mbAmt = Math.min(mbCap, speedUV * 0.12);
+    var mbx = 0, mby = 0;
+    if (speedUV > 1e-5) {
+      mbx = scene.duDt / speedUV * mbAmt;
+      mby = scene.dvDt / speedUV * mbAmt;
+    }
+    if (CFG.camStyle !== 'robotic' && CFG.camStyle !== 'smooth') {
+      var swapAge = totalElapsed - pageSwapT;
+      if (swapAge >= 0 && swapAge < 0.2) {
+        var swapK = Math.min(clamp(CFG.motion / 100, 0, 1.5), 1);
+        var swapBoost = (0.08 + 0.05 * swapK) * Math.exp(-swapAge * 15);
+        mbx += pageSwapVec[0] * swapBoost;
+        mby += pageSwapVec[1] * swapBoost;
+      }
+    }
+    mblurVec = [mbx, mby];
+
+    if (!useFallback && !glLost) {
+      if (frameIdx % qc.fluidEvery === 0) {
+        drawFluidTexture(totalElapsed);
+        fluidDirty = true;
+      }
+    }
+    frameIdx++;
+
+    updateTextTexture(scene);
+
+    var invH = computeInversePlaneHomography(
+      scene.pose.zoom,
+      scene.pose.panX,
+      scene.pose.panY || 0,
+      scene.pose.pitch,
+      scene.pose.yaw,
+      scene.pose.roll
+    );
+
+    var drew = false;
+    if (!useFallback && !glLost && gl) drew = renderGL(invH, mblurVec);
+    if (!drew) drawFallback2D(scene);
+    setFallbackVisible(!drew);
+
+    if (!readySent) {
+      readySent = true;
+      try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (e) {}
+    }
+  }
+
+  function frame(now) {
+    try { tickFrame(now); } catch (e) { reportErr(e); }
+    requestAnimationFrame(frame);
+  }
+
+  function boot() {
+    try {
+      stageEl.classList.toggle('is-fullscreen', CFG.fullScreen);
+      stageEl.classList.toggle('q-low', CFG.quality === 'low');
+      resizeMirror();
+      resizeFluidCanvas();
+      initGL();
+      resizeTextCanvas();
+      if (gl && !useFallback && !glLost) {
+        drawFluidTexture(0);
+        fluidDirty = true;
+        textDirty = true;
+      }
+    } catch (e) {
+      reportErr(e);
+      useFallback = true;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', function () {
+    try { resizeMirror(); } catch (e) { reportErr(e); }
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>

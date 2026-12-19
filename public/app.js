@@ -238,7 +238,237 @@
     { key: 'ext', label: '扩展' },
   ];
 
+  const phoneRemote = window.__desktop?.isDesktop && !isMobileRuntime() && window.__desktop.phoneRemote;
+  let phoneLibrary, phoneSync;
+  const remoteIcon = '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/>';
+  function openPhoneRemote() {
+    if (phoneRemote) import('./phone-remote.js').then(m=>m.openRemote(phoneRemote))
+      .catch(()=>window.alert('手机遥控加载失败，请重启桌面版'));
+  }
+  // 2026 Christmas ornament. Only a boolean can be changed remotely.
+  const christmasKey = 'lizi.gift.christmas.2026.opened';
+  const christmasFlag = 'lizi.gift.christmas.2026.enabled';
+  let christmasSeen = false, christmasBusy = false, giftEnabled = true;
+  try {
+    christmasSeen = localStorage.getItem(christmasKey) === '1';
+    giftEnabled = localStorage.getItem(christmasFlag) !== '0';
+  } catch {}
+  let unmountTree, flagRequest, lastCheck = 0;
+  function syncTree() {
+    if (!giftEnabled) {
+      unmountTree?.();
+      unmountTree = null;
+    } else if (!unmountTree) unmountTree = mountTree();
+    else unmountTree.refresh();
+  }
+  function markChristmasOpened() {
+    christmasSeen = true;
+    syncTree();
+  }
+  function giftStorage(e) {
+    if (e.key === christmasKey && e.newValue === '1') markChristmasOpened();
+    if (e.key === christmasFlag) { giftEnabled = e.newValue !== '0'; syncTree(); }
+  }
+  async function checkGift(e) {
+    if (document.hidden || flagRequest || !navigator.onLine) return;
+    if (e?.type === 'visibilitychange' && Date.now()-lastCheck < 60000) return;
+    lastCheck = Date.now();
+    flagRequest = new AbortController();
+    const timer = setTimeout(()=>flagRequest?.abort(),6000);
+    try {
+      const res = await fetch('https://raw.githubusercontent.com/woshi32s/liziair-plugins/main/christmas-2026.json',
+        {credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:flagRequest.signal});
+      if (!res.ok) return;
+      const flag = await res.json();
+      if (typeof flag?.enabled !== 'boolean') return;
+      giftEnabled = flag.enabled;
+      try { localStorage.setItem(christmasFlag,giftEnabled?'1':'0'); } catch {}
+      syncTree();
+    } catch { /* Keep the last valid value offline. */ }
+    finally { clearTimeout(timer); flagRequest=null; }
+  }
+  {
+    syncTree();
+    window.addEventListener('storage', giftStorage);
+    window.addEventListener('online', checkGift);
+    document.addEventListener('visibilitychange', checkGift);
+    setInterval(checkGift, 15*60000);
+    checkGift();
+  }
+  function mountTree() {
+    const host = document.createElement('div');
+    host.dataset.liziGift = 'tree';
+    host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:88;overflow:hidden';
+    const shadow = host.attachShadow({mode:'open'});
+    shadow.innerHTML = `
+      <style>
+        svg{display:block;width:100%;height:100%;overflow:visible}
+        #cord{position:absolute;inset:0;filter:drop-shadow(1px 2px 1px #15070450)}
+        button{position:absolute;top:0;left:0;transform-origin:50% 0;pointer-events:auto;touch-action:none;cursor:grab;background:none;border:0;padding:0;filter:drop-shadow(1px 5px 5px #14090552);-webkit-tap-highlight-color:transparent}
+        button:active{cursor:grabbing}button:focus-visible{outline:2px solid #ffd685;border-radius:40%}
+        .gem{animation:glint 3s ease-in-out infinite alternate}
+        @keyframes glint{to{filter:drop-shadow(0 0 4px #ffcb5d)}}
+        @media(prefers-reduced-motion:reduce){.gem{animation:none}}
+      </style>
+      <svg id="cord"><path stroke="#682635" stroke-width="4" fill="none"/><path stroke="#ffd188" stroke-width="1.8" stroke-dasharray="2 4" fill="none"/></svg>
+      <button aria-label="打开圣诞来信" title="轻点拆信 · 拖动摇一摇">
+       <svg viewBox="0 0 100 130">
+        <defs>
+         <linearGradient id="gold" x2=".85" y2="1"><stop stop-color="#ad5b21"/><stop offset=".28" stop-color="#fff3b3"/><stop offset=".55" stop-color="#e6a24a"/><stop offset=".79" stop-color="#fff2b4"/><stop offset="1" stop-color="#a65728"/></linearGradient>
+         <linearGradient id="pine" x2=".85" y2=".5"><stop stop-color="#479a72"/><stop offset=".5" stop-color="#12604e"/><stop offset="1" stop-color="#073b36"/></linearGradient>
+         <radialGradient id="red" cx=".3" cy=".25" r=".8"><stop stop-color="#ffa592"/><stop offset=".4" stop-color="#e22f40"/><stop offset="1" stop-color="#871527"/></radialGradient>
+         <g id="bauble"><circle r="5.4" fill="url(#red)" stroke="#ffd58a"/><circle cx="-1.6" cy="-2" r="1.2" fill="#fff9dc"/></g>
+        </defs>
+        <g stroke="url(#gold)" stroke-linejoin="round" stroke-width="3">
+         <circle cx="50" cy="7" r="5" fill="none"/>
+         <path d="M43 100h14v21H43z" fill="#9c4d22"/>
+         <path d="M50 20 23 59l12-1-22 26 15-1-22 24q44 12 88 0L72 83l15 1-22-26 12 1Z" fill="url(#pine)"/>
+         <path d="M50 29v83l-39-6 22-26-14 1 20-26-10 1Z" stroke="none" fill="#8af1ae" opacity=".14"/>
+         <path d="M26 58q22 5 40-12M21 76q26 11 51-10M17 96q30 13 61-8" fill="none" stroke-width="2.6"/>
+         <path class="gem" d="M50 8l5 11 12 1-9 9 2 12-10-6-11 6 2-12-9-9 13-1Z" fill="#ffce5b" stroke-width="2"/>
+        </g>
+        <use href="#bauble" x="42" y="56"/><use href="#bauble" x="65" y="73"/><use href="#bauble" x="29" y="99"/><use href="#bauble" x="76" y="101"/>
+        <g fill="#fff2b7"><circle cx="56" cy="47" r="2.5"/><circle cx="35" cy="70" r="3"/><circle cx="51" cy="89" r="3.4"/><circle cx="60" cy="105" r="2"/></g>
+       </svg>
+      </button>`;
+    document.body.append(host);
+    const tree=shadow.querySelector('button'), cords=shadow.querySelectorAll('path[fill="none"][stroke-width]');
+    const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+    let anchor, length, width, x, y, vx, vy, drag, raf=0, prev=0, blockClick=false;
+    function layout(){
+      width=Math.round(Math.max(45,Math.min(78,innerWidth*.064,innerHeight*.109)));
+      anchor=Math.round(innerWidth - Math.max(width*.9,Math.min(180,innerWidth*.153)));
+      length=Math.max(42,Math.min(100,innerHeight*.125));
+      // Keep the ornament clear of both the platform strip and the rotate/search buttons.
+      if (innerWidth > innerHeight && innerHeight <= 600 && innerWidth <= 1120) {
+        width=38; anchor=Math.round(innerWidth*.70); length=5;
+      }
+      tree.style.width=width+'px';tree.style.height=width*1.3+'px';
+      drag=null;x=anchor+(reduce?0:width*.38);y=length;vx=vy=0;
+      paint();wake();
+    }
+    function paint(){
+      const angle=Math.atan2(anchor-x,y);
+      const bend=Math.max(0,length-Math.hypot(x-anchor,y))*.65;
+      const path='M'+anchor+' -5 Q'+((anchor+x)/2+bend-vx*.016)+' '+(y*.52+bend)+' '+x+' '+(y+3);
+      cords.forEach(c=>c.setAttribute('d',path));
+      tree.style.transform='translate3d('+(x-width/2)+'px,'+y+'px,0) rotate('+angle+'rad) perspective(300px) rotateY('+Math.max(-45,Math.min(45,vx*.065))+'deg)';
+    }
+    function wake(){if(!raf&&!host.hidden&&!document.hidden){prev=performance.now();raf=requestAnimationFrame(step)}}
+    function step(now){
+      raf=0;
+      if(drag||host.hidden||document.hidden)return;
+      let dt=Math.min(.048,(now-prev)/1000);prev=now;
+      while(dt>0){
+        const h=Math.min(dt,1/120),dx=x-anchor,r=Math.max(1,Math.hypot(dx,y));
+        const force=360*(r-length)+30*(dx*vx+y*vy)/r;
+        vx+=(-force*dx/r-3.1*vx)*h;vy+=(1900-force*y/r-3.1*vy)*h;
+        x+=vx*h;y+=vy*h;dt-=h;
+      }
+      if(reduce||Math.hypot(x-anchor,y-length-1900/360)<.24&&Math.hypot(vx,vy)<1){
+        x=anchor;y=length+1900/360;vx=vy=0;
+      }else raf=requestAnimationFrame(step);
+      paint();
+    }
+    tree.onpointerdown=e=>{
+      if(drag||e.button!==0)return;
+      blockClick=false;tree.setPointerCapture(e.pointerId);
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:x,oy:y,t:e.timeStamp};
+      vx=vy=0;
+    };
+    tree.onpointermove=e=>{
+      if(drag?.id!==e.pointerId)return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if(!blockClick&&Math.hypot(dx,dy)<7)return;
+      blockClick=true;
+      const nx=Math.max(width/2,Math.min(innerWidth-width/2,drag.ox+dx));
+      const ny=Math.max(12,Math.min(innerHeight-width*1.3,drag.oy+dy));
+      const dt=Math.max(.016,(e.timeStamp-drag.t)/1000);
+      vx=Math.max(-650,Math.min(650,(nx-x)/dt));vy=Math.max(-650,Math.min(650,(ny-y)/dt));
+      x=nx;y=ny;drag.t=e.timeStamp;paint();
+    };
+    tree.onpointerup=tree.onpointercancel=tree.onlostpointercapture=e=>{
+      if(drag?.id!==e.pointerId)return;
+      if(e.type!=='pointerup')blockClick=true;
+      drag=null;wake();
+    };
+    tree.onclick=e=>{e.stopPropagation();if(!blockClick||e.detail===0)openChristmas(!inMore())};
+    const panel=document.getElementById('imm-pop-tools');
+    function inMore(){
+      return document.body.dataset.view==='tools' || !!(panel && !panel.hidden && !panel.classList.contains('is-parked') && panel.getClientRects().length);
+    }
+    function visibility(){
+      const body=document.body, view=body.dataset.view;
+      host.hidden=document.hidden || !(inMore() || (view === 'hall' && !christmasSeen));
+      if(host.hidden) drag=null;else wake();
+    }
+    const observer=new MutationObserver(visibility);
+    observer.observe(document.body,{attributes:true,attributeFilter:['data-view','class']});
+    if(panel)observer.observe(panel,{attributes:true,attributeFilter:['hidden','class']});
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('resize',layout);
+    visibility();layout();
+    return Object.assign(()=>{observer.disconnect();cancelAnimationFrame(raf);window.removeEventListener('resize',layout);document.removeEventListener('visibilitychange',visibility);host.remove()},{refresh:visibility});
+  }
+  function openChristmas(fromHome) {
+    if (!giftEnabled || christmasBusy) return;
+    christmasBusy = true;
+    const layer = document.createElement('dialog');
+    layer.setAttribute('aria-label','粒子的圣诞来信');
+    layer.style.cssText = 'position:fixed;inset:0;margin:0;border:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:#071d18;color:#fee6bc;z-index:2147483647';
+    layer.innerHTML = '<span role="status" style="position:absolute;top:48%;width:100%;text-align:center">正在打开圣诞来信…</span><button type="button" aria-label="关闭圣诞来信" style="position:absolute;z-index:2;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);border:1px solid #f8e5be69;background:#071611b8;color:#fff2d6;border-radius:20px;height:34px;padding:0 15px;font:13px system-ui;cursor:pointer">×　关闭</button>';
+    const frame = document.createElement('iframe');
+    frame.title = '圣诞来信';
+    frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:#030e21;visibility:hidden';
+    let ready = false;
+    let pausedTrack=null, pausedSrc='';
+    frame.addEventListener('load',()=>{
+      const doc=frame.contentDocument;
+      doc?.addEventListener('noel-audio',e=>{
+        if(e.detail && typeof Player!=='undefined' && Player.audio && !Player.audio.paused){
+          pausedTrack=Player.audio;pausedSrc=pausedTrack.currentSrc;pausedTrack.pause();
+        }
+      });
+    });
+    function close() {
+      if (!layer.isConnected) return;
+      if(pausedTrack && pausedTrack.paused && pausedTrack.currentSrc===pausedSrc && pausedTrack===Player.audio)
+        pausedTrack.play().catch(()=>{});
+      if (layer.open && layer.close) layer.close();
+      layer.remove();
+      christmasBusy = false;
+    }
+    function fail() {
+      frame.remove();
+      layer.querySelector('span').textContent = '贺卡加载失败，请关闭后重试';
+    }
+    layer.querySelector('button').onclick = close;
+    layer.addEventListener('cancel',e=>{e.preventDefault();close()});
+    layer.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape') close()});
+    frame.onerror = fail;
+    frame.onload = () => {
+      if (ready || !layer.isConnected || !frame.isConnected) return;
+      try {
+        const doc = frame.contentDocument;
+        if (!doc?.getElementById('openPost')) return fail();
+        doc.addEventListener('keydown',e=>{if(e.key==='Escape' && !doc.fullscreenElement) close()});
+      } catch { return fail(); }
+      ready = true;
+      layer.querySelector('span').remove();
+      frame.style.visibility = 'visible';
+      if (!fromHome) return;
+      try { localStorage.setItem(christmasKey,'1'); } catch {}
+      markChristmasOpened();
+    };
+    document.body.append(layer);
+    if (layer.showModal) layer.showModal();
+    else { layer.setAttribute('open',''); layer.style.display='block'; }
+    frame.src = '/lizi-christmas.html';
+    layer.append(frame);
+  }
+
   const TOOLBOX = [
+    ...(phoneRemote ? [{id:'phoneRemote', group:'view', name:'手机遥控', desc:'同一局域网 · 扫码播控', pinned:true, desktopOnly:true, needsAudio:false, act:openPhoneRemote}] : []),
     /* 原左侧竖栏的形态长廊 / 我的专辑，现统一收编进「更多」 */
     { id: 'stage', group: 'view', name: '形态长廊', desc: '全部视觉形态画廊', pinned: true, isStage: true, needsAudio: true, act: () => show('forms') },
     { id: 'myalbums', group: 'view', name: '我的专辑', desc: '3D 实体专辑陈列架', pinned: true, needsAudio: true, act: () => Pages.openMyAlbums() },
@@ -248,30 +478,42 @@
     { id: 'videoexport', group: 'view', name: '视频导出', desc: '形态片段 · MP4', pinned: true, isStage: true, needsAudio: true, act: () => { if (typeof window.__liziWarnLegacyKernel === 'function') window.__liziWarnLegacyKernel('videoexport'); window.LIZI_VIDEO_EXPORT && window.LIZI_VIDEO_EXPORT.open(); } },
     /* 2026-11-28：电脑动态壁纸。将当前播放形态实时渲染至桌面底层（仅桌面端可用） */
     { id: 'wallpaper', group: 'view', name: '电脑壁纸', desc: '动态桌面壁纸', pinned: true, isStage: true, desktopOnly: true, needsAudio: true, act: () => window.LIZI_WALLPAPER && window.LIZI_WALLPAPER.open() },
-    /* 2026-11-28：AI 实时人声跟唱（Apple Music Sing 模式，DirectML GPU 分轨 + 原唱滑块） */
-    { id: 'sing', group: 'audio', name: '人声跟唱', desc: 'AI 伴奏 · 原唱滑块', pinned: true, needsAudio: true, act: () => window.LIZI_SING && window.LIZI_SING.open() },
+    /* 2026-12-07：AI 换声工坊（RVC v2 热门音色库 + Seed-VC v2 零样本克隆，仅桌面端） */
+    { id: 'voiceswap', group: 'audio', name: 'AI 换声', desc: '热门音色 · 零样本克隆', pinned: true, desktopOnly: true, needsAudio: true, act: () => window.LIZI_VOICE_SWAP && window.LIZI_VOICE_SWAP.open() },
+    /* 2026-12-07：AI 自动对拍混音 Remix（A 伴奏 × B 人声，自动对拍与调性匹配，仅桌面端） */
+    { id: 'remix', group: 'audio', name: 'AI 混音', desc: '自动对拍 · 伴奏人声 Remix', pinned: true, desktopOnly: true, needsAudio: true, act: () => window.LIZI_REMIX && window.LIZI_REMIX.open() },
+    /* 2026-12-08：LIZI 套（LIZI Mix Suite）分轨实时二次混音台 */
+    { id: 'mixsuite', group: 'audio', name: 'LIZI 套混音台', desc: '分轨二次混音 · 自研插件链', pinned: true, needsAudio: true, act: () => window.LIZI_MIXSUITE && window.LIZI_MIXSUITE.open() },
     { id: 'spatial', group: 'audio', name: '空间音频', desc: '360° 声场', pinned: true, needsAudio: true, act: () => window.LIZI_SPATIAL && window.LIZI_SPATIAL.open() },
     { id: 'lab', group: 'audio', name: '音乐实验室', desc: '双 deck · 混音台', pinned: true, needsAudio: true, act: () => Lab.open('dj') },
-    /* 2026-11-21：歌单世界杯。随机抽签 + 一对一淘汰，选出歌单里最喜欢的一首 */
-    { id: 'worldcup', group: 'audio', name: '歌单世界杯', desc: '淘汰赛选出最爱', pinned: true, needsAudio: true, act: () => window.LIZI_WORLDCUP && window.LIZI_WORLDCUP.open() },
-    /* 同心圆环逃脱 · 破环解压（20,000 环 / 无限模式 + 音乐潜水闷音互动，替代折光轨迹） */
-    { id: 'ringescape', group: 'audio', name: '破环解压', desc: '同心破环 · 潜声音乐互动', pinned: true, needsAudio: true, act: () => window.LIZI_RING_ESCAPE && window.LIZI_RING_ESCAPE.open() },
+    /* 5 款音乐小游戏改为按需下载：用户首次点击时自动拉取缓存并动态加载，不占安装包体积 */
+    { id: 'worldcup', group: 'audio', name: '歌单世界杯', desc: '淘汰赛选出最爱', pinned: true, needsAudio: true, onDemandGame: true, act: () => openOnDemandGame('worldcup') },
+    { id: 'ringescape', group: 'audio', name: '破环解压', desc: '同心破环 · 潜声音乐互动', pinned: true, needsAudio: true, onDemandGame: true, act: () => openOnDemandGame('ringescape') },
+    { id: 'tageimpact', group: 'audio', name: '踏歌行', desc: '水墨 3D · 节奏格斗音游', pinned: true, needsAudio: false, onDemandGame: true, act: () => openOnDemandGame('tageimpact') },
+    { id: 'saltline', group: 'audio', name: '声迹公路', desc: '盐境 3D · 声浪驾驶与歌词公路', pinned: true, needsAudio: false, onDemandGame: true, act: () => openOnDemandGame('saltline') },
+    { id: 'aftershock', group: 'audio', name: '余震 · 异潮', desc: '暗夜 3D · 节奏格斗 / 无尽来袭', pinned: true, needsAudio: false, onDemandGame: true, act: () => openOnDemandGame('aftershock') },
     /* 开发者版保留项（edition=dev 可见） */
-    { id: 'migrate', group: 'audio', name: '歌单搬运', desc: '跨平台迁移', devOnly: true, needsAudio: false, act: () => window.MIGRATE && window.MIGRATE.open() },
+    { id: 'migrate', group: 'audio', name: '歌单搬运', desc: '跨平台迁移', pinned: true, needsAudio: false, act: () => window.MIGRATE && window.MIGRATE.open() },
     /* 扩展中心：插件仓库，可按需安装工具与形态 */
     { id: 'plugins', group: 'ext', name: '扩展中心', desc: '插件工具 · 视觉形态按需添加', pinned: true, needsAudio: false, act: () => window.LIZI_PLUGINS && window.LIZI_PLUGINS.open() },
   ];
 
   /* 极简单色细线条图标（统一使用 currentColor，对齐全站黑白纸面与暗色玻璃） */
   const TOOL_ICONS = {
+    phoneRemote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">'+remoteIcon+'</svg>',
     plugins: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/><path d="M17 3.5v7M13.5 7h7"/></svg>`,
     plugin_bridge: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.5V6.5l10-2V15.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg>`,
     plugin_standalone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5"/></svg>`,
     sing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>`,
+    voiceswap: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.5"/><path d="M3.8 6.5l1.6 1.6-1.6 1.6M20.2 6.5l-1.6 1.6 1.6 1.6"/></svg>`,
+    remix: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="12" r="4.2"/><circle cx="17" cy="12" r="4.2"/><circle cx="7" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="17" cy="12" r="1.1" fill="currentColor" stroke="none"/><path d="M11.2 12h1.6"/></svg>`,
+    mixsuite: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="8" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="10" y="13" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="16" y="6.5" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/></svg>`,
     wallpaper: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5M6.5 11.5c1.6-2.4 3.1-2.4 4.7 0s3.1 2.4 4.7 0"/></svg>`,
     videoexport: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10.2 9.2 15.2 12l-5 2.8z" fill="currentColor" stroke="none"/></svg>`,
-    lizigame: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3.5 20 12 12 20.5 4 12"/><polygon points="12 8.2 15.8 12 12 15.8 8.2 12"/></svg>`,
     ringescape: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 5.64a9 9 0 1 0 2.13 9.36"/><path d="M15.8 8.2a5.4 5.4 0 1 0 1.35 5.6"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>`,
+    tageimpact: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 4.5 14 14l-4-4 9.5-5.5z"/><path d="M10 10 5 19.5"/><path d="M7.5 14.5 10.5 17.5"/><path d="M4.5 6.5c2.2-1.4 4.8-1.4 7 0"/></svg>`,
+    saltline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 19.5 9.2 4.5M20.5 19.5 14.8 4.5"/><path d="M12 6v2.5M12 11.2v3M12 17v2.5"/></svg>`,
+    aftershock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 3 5.5 13h5.6l-1.3 8 8.7-10.8h-5.6z"/></svg>`,
     worldcup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5h9v5.2a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6.5H5a1.8 1.8 0 0 0-1.8 1.8v.8A3 3 0 0 0 6.2 12h1.3M16.5 6.5H19a1.8 1.8 0 0 1 1.8 1.8v.8A3 3 0 0 1 17.8 12h-1.3"/><path d="M12 14.2v5.3M8.5 19.5h7"/></svg>`,
     migrate: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8.5h14l-3.2-3.2M19 15.5H5l3.2 3.2"/></svg>`,
     spatial: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.8" ry="8.5"/><path d="M3.8 12h16.4"/></svg>`,
@@ -295,9 +537,33 @@
       return !!(window.__liziAndroid || (location && /^\/m(?:\/|$)/.test(location.pathname)));
     } catch { return false; }
   }
-  function visibleToolbox() {
+  function visibleBuiltins() {
+    if (window.__LIZI_LITE__) {
+      const L = window.LIZI_LITE_STAGES;
+      const myAlbums = TOOLBOX.find((t) => t.id === 'myalbums');
+      const liteList = [
+        {
+          id: 'stage',
+          group: 'view',
+          name: '按需形态库',
+          desc: (L && typeof L.getSummary === 'function') ? L.getSummary() : '用哪个下哪个 · 缓存管理',
+          pinned: true,
+          isStage: true,
+          needsAudio: false,
+          act: () => L && typeof L.openManager === 'function' && L.openManager(),
+        },
+      ];
+      if (phoneRemote) liteList.push(TOOLBOX.find(t=>t.id==='phoneRemote'));
+      if (myAlbums) liteList.push(myAlbums);
+      return liteList;
+    }
     const mobile = isMobileRuntime();
-    const base = TOOLBOX.filter((t) => (!t.devOnly || stageEdition === 'dev') && (!t.desktopOnly || !mobile));
+    return TOOLBOX.filter((t) => (!t.devOnly || stageEdition === 'dev') && (!t.desktopOnly || !mobile));
+  }
+
+  function visibleToolbox() {
+    const base = visibleBuiltins();
+    if (window.__LIZI_LITE__) return base;
     const P = window.LIZI_PLUGINS;
     const ext = (P && typeof P.getActiveToolEntries === 'function') ? P.getActiveToolEntries() : [];
     return base.concat(ext);
@@ -319,6 +585,158 @@
     notice: '',
     needsReload: false,
   };
+
+  /* ---- 5 款音乐小游戏按需下载与动态加载控制器 ---- */
+  const onDemandGames = {
+    loaded: false,
+    map: {},
+    loadingScripts: new Map(),
+    pollTimer: 0,
+  };
+
+  async function refreshGamesStatus() {
+    try {
+      const r = await fetch('/api/games/status', { cache: 'no-store' });
+      const d = await r.json();
+      if (r.ok && d && d.code === 200 && d.games) {
+        onDemandGames.map = d.games;
+        onDemandGames.loaded = true;
+        if (view === 'tools') paintToolsPage();
+      }
+    } catch { /* ignore */ }
+    return onDemandGames.map;
+  }
+
+  function ensureGameStyle(href) {
+    if (!href) return;
+    if (document.querySelector(`link[data-lizi-game-css="${href}"]`)) return;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.setAttribute('data-lizi-game-css', href);
+    document.head.appendChild(link);
+  }
+
+  function ensureGameScript(meta) {
+    if (!meta || !meta.entryJs) return Promise.reject(new Error('游戏配置无效'));
+    if (meta.globalName && window[meta.globalName]) return Promise.resolve(window[meta.globalName]);
+    if (onDemandGames.loadingScripts.has(meta.id)) return onDemandGames.loadingScripts.get(meta.id);
+    if (meta.entryCss) ensureGameStyle(meta.entryCss);
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = `${meta.entryJs}?v=${Date.now()}`;
+      s.async = true;
+      s.onload = () => {
+        const api = meta.globalName ? window[meta.globalName] : true;
+        if (api) resolve(api);
+        else reject(new Error('游戏脚本初始化失败'));
+      };
+      s.onerror = () => reject(new Error('游戏脚本加载失败'));
+      document.head.appendChild(s);
+    }).finally(() => {
+      onDemandGames.loadingScripts.delete(meta.id);
+    });
+    onDemandGames.loadingScripts.set(meta.id, p);
+    return p;
+  }
+
+  function startGamesPoll() {
+    if (onDemandGames.pollTimer) return;
+    onDemandGames.pollTimer = setInterval(async () => {
+      await refreshGamesStatus();
+      const anyBusy = Object.values(onDemandGames.map).some((g) => g && g.downloading);
+      if (!anyBusy) {
+        clearInterval(onDemandGames.pollTimer);
+        onDemandGames.pollTimer = 0;
+      }
+    }, 260);
+  }
+
+  async function openOnDemandGame(id) {
+    if (!onDemandGames.loaded) await refreshGamesStatus();
+    let meta = onDemandGames.map[id];
+    if (!meta) return;
+    if (meta.downloading) return;
+    if (!meta.installed) {
+      meta.downloading = true;
+      meta.pct = 1;
+      meta.error = '';
+      if (view === 'tools') paintToolsPage();
+      startGamesPoll();
+      try {
+        const r = await fetch('/api/games/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+        const d = await r.json().catch(() => null);
+        if (d && d.games) onDemandGames.map = d.games;
+        if (!r.ok || !d || d.code !== 200) {
+          throw new Error((d && d.error) || '下载失败，请稍后重试');
+        }
+        meta = onDemandGames.map[id];
+      } catch (err) {
+        if (onDemandGames.map[id]) {
+          onDemandGames.map[id].downloading = false;
+          onDemandGames.map[id].error = err && err.message ? String(err.message) : '下载失败';
+        }
+        if (view === 'tools') paintToolsPage();
+        return;
+      } finally {
+        if (onDemandGames.pollTimer) {
+          const anyBusy = Object.values(onDemandGames.map).some((g) => g && g.downloading);
+          if (!anyBusy) {
+            clearInterval(onDemandGames.pollTimer);
+            onDemandGames.pollTimer = 0;
+          }
+        }
+      }
+      if (view === 'tools') paintToolsPage();
+    }
+    if (meta && meta.installed) {
+      try {
+        const api = await ensureGameScript(meta);
+        if (api && typeof api.open === 'function') api.open();
+      } catch (err) {
+        if (onDemandGames.map[id]) {
+          onDemandGames.map[id].error = err && err.message ? String(err.message) : '加载失败';
+        }
+        if (view === 'tools') paintToolsPage();
+      }
+    }
+  }
+
+  async function removeOnDemandGame(id) {
+    try {
+      const r = await fetch('/api/games/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      const d = await r.json().catch(() => null);
+      if (d && d.games) onDemandGames.map = d.games;
+      if (view === 'tools') paintToolsPage();
+    } catch { /* ignore */ }
+  }
+
+  function renderGameBadge(id) {
+    const g = onDemandGames.map[id];
+    if (!g) return '';
+    if (g.downloading) {
+      return `<span class="tp-card__gtag is-busy">下载中 ${g.pct || 0}%</span>`;
+    }
+    if (g.error) {
+      return `<span class="tp-card__gtag is-err" title="${toolsEsc(g.error)}">下载失败 · 重试</span>`;
+    }
+    if (!g.installed) {
+      const sz = g.estMB >= 1 ? `${g.estMB.toFixed(1)} MB` : '0.1 MB';
+      return `<span class="tp-card__gtag is-dl">按需下载 · ${sz}</span>`;
+    }
+    if (g.removable) {
+      return `<span class="tp-card__gtag is-ok">已下载</span><span class="tp-card__gdel" role="button" tabindex="0" data-game-act="remove" data-game-id="${toolsEsc(id)}" title="卸载释放本地空间">卸载</span>`;
+    }
+    return '';
+  }
 
   async function loadHotModules(force = false) {
     if (toolsHot.loading) return;
@@ -468,12 +886,6 @@
     }</div>`;
   }
 
-  function toolsPluginKindLabel(item) {
-    if (item && item.type === 'stage') return '形态';
-    if (item && item.hostMode === 'bridge') return '需音源';
-    return '独立';
-  }
-
   function toolsRecentCovers(max) {
     const out = [];
     const seen = new Set();
@@ -505,6 +917,7 @@
   /** 「更多」瑞士黑白排版双栏工作台（左 60% 已安装 · 右 40% 未安装货架）
       彻底去除彩色方框与手绘 SVG 图标：用黑白纸面层级 + 等宽编号 + 真实画面缩略图呈现。 */
   function paintToolsPage(opts) {
+    if (!onDemandGames.loaded) refreshGamesStatus();
     const animate = opts && opts.animate ? opts.animate : false;
     const host = $('tools-grid');
     if (!host) return;
@@ -523,7 +936,7 @@
       clearTimeout(toolsDeferredPaintTimer);
       toolsDeferredPaintTimer = 0;
     }
-    if (!toolsHot.loaded && !toolsHot.loading) {
+    if (animate === 'enter' && !toolsHot.loaded && !toolsHot.loading) {
       loadHotModules(false);
     }
 
@@ -535,13 +948,8 @@
     const installedPlugins = Array.isArray(snap.installed) ? snap.installed : [];
     const installedKeys = new Set(installedPlugins.map((x) => `${x.type || 'tool'}:${x.id}`));
 
-    /* 内置常驻工具：左栏不放「扩展中心」，手机端按 desktopOnly 自动隐藏桌面专属项 */
-    const mobile = isMobileRuntime();
-    const builtins = TOOLBOX.filter((t) =>
-      t.id !== 'plugins'
-      && (!t.devOnly || stageEdition === 'dev')
-      && (!t.desktopOnly || !mobile)
-    );
+    /* 卡片与点击分发使用同一套内置工具过滤规则。 */
+    const builtins = visibleBuiltins().filter((t) => t.id !== 'plugins');
     const heroIds = new Set(['stage', 'myalbums']);
     const heroItems = builtins.filter((t) => heroIds.has(t.id));
     const coreItems = builtins.filter((t) => !heroIds.has(t.id));
@@ -620,7 +1028,9 @@
       const isStage = t.id === 'stage';
       const meta = toolsItemMeta(t, false);
       const hotBadge = renderHotBadge(t.id);
-      const mediaHtml = isStage
+      const mediaHtml = window.__LIZI_LITE__ && (isStage || !recentCovers[0])
+        ? '<div class="tp-hero__print" aria-hidden="true"><span class="tp-hero__disc"></span></div>'
+        : isStage
         ? `<div class="tp-hero__strip" aria-hidden="true">
              <img src="/forms-labs/previews/504.jpg" alt="" loading="lazy">
              <img src="/forms-labs/previews/681.jpg" alt="" loading="lazy">
@@ -652,15 +1062,19 @@
       const meta = toolsItemMeta(t, false);
       const devBadge = t.devOnly ? '<span class="tp-card__dev">Dev</span>' : '';
       const hotBadge = renderHotBadge(t.id);
+      const gameBadge = t.onDemandGame ? renderGameBadge(t.id) : '';
+      const gInfo = t.onDemandGame ? onDemandGames.map[t.id] : null;
+      const goIcon = (gInfo && !gInfo.installed) ? '↓' : '↗';
       return `
-        <button class="tp-card" type="button" data-tool="${toolsEsc(t.id)}">
+        <button class="tp-card${gInfo && gInfo.downloading ? ' is-game-busy' : ''}" type="button" data-tool="${toolsEsc(t.id)}">
           <span class="tp-card__head">
             <span class="tp-card__name">${toolsEsc(t.name)}</span>${devBadge}
             ${renderToolMetaTags(meta)}
+            ${gameBadge}
             ${hotBadge}
-            <span class="tp-card__go" aria-hidden="true">↗</span>
+            <span class="tp-card__go" aria-hidden="true">${goIcon}</span>
           </span>
-          <span class="tp-card__desc">${toolsEsc(t.desc || '')}</span>
+          <span class="tp-card__desc">${toolsEsc((gInfo && gInfo.downloading && gInfo.label) ? gInfo.label : (t.desc || ''))}</span>
         </button>`;
     };
 
@@ -995,6 +1409,15 @@
         else if (ha === 'revert' && hid) runHotModuleRevert(hid);
         return;
       }
+      const gameAct = e.target.closest('[data-game-act]');
+      if (gameAct) {
+        e.stopPropagation();
+        e.preventDefault();
+        const ga = gameAct.getAttribute('data-game-act');
+        const gid = gameAct.getAttribute('data-game-id');
+        if (ga === 'remove' && gid) removeOnDemandGame(gid);
+        return;
+      }
       const tpAct = e.target.closest('[data-tp-act]');
       if (tpAct) {
         const a = tpAct.getAttribute('data-tp-act');
@@ -1098,7 +1521,45 @@
   /* 大厅海报的 FLIP 飞行还没落地就被切走时要能回收（Hall 在 mount 时挂上来） */
   let heroFlightCleanup = null;
 
+  // 大厅在下层先就位。保留 is-now 到最后一帧，避免播放页先缩回顶栏下方。
+  let hallReturn = null;
   function show(next) {
+    if (hallReturn) {
+      if (next === 'hall') return;
+      hallReturn(false);
+    }
+    if (view !== 'now' || next !== 'hall' || document.hidden || !el.viewNow.animate ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return showView(next);
+    if (heroFlightCleanup) heroFlightCleanup();
+    const body = document.body;
+    body.classList.add('returning-hall');
+    const timing = {duration:320, easing:'cubic-bezier(.22,.65,.25,1)',fill:'both'};
+    const entrance = el.viewHall.animate([
+      {opacity:0,transform:'translate3d(-18px,0,0)'},
+      {opacity:1,transform:'none'}
+    ],timing);
+    const exit = el.viewNow.animate([
+      {opacity:1,transform:'none'},
+      {opacity:0,transform:'translate3d(32px,0,0)'}
+    ],timing);
+    const finish = (commit) => {
+      if (hallReturn !== finish) return;
+      hallReturn = null;
+      clearTimeout(limit);
+      if (commit) showView('hall');
+      entrance.cancel();
+      exit.cancel();
+      body.classList.remove('returning-hall');
+    };
+    hallReturn = finish;
+    const limit = setTimeout(()=>finish(true),540);
+    exit.onfinish = () => finish(true);
+  }
+  function showView(next) {
+    if (window.__LIZI_LITE__ && next === 'forms' && window.LIZI_LITE_STAGES && typeof window.LIZI_LITE_STAGES.openManager === 'function') {
+      window.LIZI_LITE_STAGES.openManager('all');
+      return;
+    }
     /* 2026-11-16：设置页的进出统一在这里记账 ——
        进（任意入口，包括大厅/形态页的齿轮）先拍一份设置快照；
        出（顶栏返回、任何 lizi:show 切走）再把快照和当前值比一次，
@@ -1186,9 +1647,16 @@
     if (next === 'stage') {
       if (typeof window.__liziWarnLegacyKernel === 'function') window.__liziWarnLegacyKernel('stage');
       StageHost.enter();
+      rememberPlayer(StageHost.current.id);
     } else {
       StageHost.leave();
       if (next === 'now') {
+        // 从形态直接返回时，抽屉的勾选也要跟当前界面一致。
+        if (liziCaps.lastPlayerMemory() && StageHost.current.id !== 'classic') {
+          const classic = StageHost.load('classic');
+          if (menuVal) menuVal.textContent = classic.name;
+        }
+        rememberPlayer('classic');
         /* 播放页没有"拉起歌词"按钮了，直接常开 */
         setLyricsOpen(true);
         /* 布局落定后把封面列下移到"封面中心 = 歌词列中线"。
@@ -1200,14 +1668,14 @@
           /* 歌词列在大厅里是不滚的（scrollLyricToEl 只在 view === 'now' 时干活），
              所以一进页面就得硬落位到当前句，不然先看到第一句再"反应过来"跳过去 */
           jumpLyricToActive();
-          setTimeout(() => { alignArtToLyrics(); jumpLyricToActive(); }, 700);
+          // 开发版没有桌面的入场位移动画；延时硬对齐会打断正在换行的歌词。
+          if (!flowEnabled()) setTimeout(() => { alignArtToLyrics(); jumpLyricToActive(); }, 700);
         });
       } else setLyricsOpen(false);
     }
     /* 形态字幕：进形态时用 Player.state 兜底画一次（可能还没收到 lyric 事件）；
        离开时 body.is-stage 已摘掉，这里调一次就会收起。 */
     StageSubtitle.refresh();
-    syncDock();
     if (next === 'now') startNowLoop(); else stopNowLoop();
   }
 
@@ -1303,6 +1771,7 @@
       li.querySelector('.track__sub').innerHTML = t.album
         ? `${artistLinks(t.artists, t.artistIds)} · ${albumLink(t.album, t.albumId)}`
         : artistLinks(t.artists, t.artistIds);
+      if (t.jsName) li.querySelector('.track__sub').append(' · ' + t.jsName);
 
       /* 取封面的颜色，给行右侧那团模糊渐变用。
          图片本来就加载了，而且走的是同源 /api/img 代理，
@@ -1345,22 +1814,8 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* --------------------------------------------------------------------------
-     点击歌曲 → 进播放页 的转场（本轮重做）
-
-     以前：色条在行内扫满 → 整行扩大铺满全屏 → 封面飞向居中大图。
-     现在整页重新设计过，转场也跟着改成一个更直接的隐喻：
-     **行右侧那团颜色直接脱下来，飞到底部，变成播放页的进度带。**
-
-       ① 立刻切到播放页（歌词和封面先就位），底部进度带暂时藏起来
-       ② 克隆行右侧那条色带，从它在行里的位置出发，
-          用 transform 飞到进度带的矩形（非等比缩放，渐变跟着拉长）
-       ③ 落地：撤掉克隆，露出真正的进度带，从当前位置继续长
-
-     全程只动 transform / opacity，一个布局属性都不碰。
-     -------------------------------------------------------------------------- */
-  /* --------------------------------------------------------------------------
      行的封面 → 播放页大封面
-     和色带同一套 transform 手法：从行封面的矩形出发，落到 #now-art 的矩形上，
+     从行封面的矩形出发，落到 #now-art 的矩形上，
      落地淡出，露出真正的大封面。中间不碰任何布局属性。
      -------------------------------------------------------------------------- */
   function flyCoverToNow(li, a0) {
@@ -1429,7 +1884,21 @@
     }
   }
 
+  // 列表和底栏原本直达传统播放器。首次使用保持原行为，有明确记录才恢复形态。
+  function resumeSavedStage() {
+    if (!liziCaps.lastPlayerMemory() || !lastPlayer || lastPlayer === 'classic') return false;
+    const id = preferredStageId(false);
+    if (id === 'classic') return false;
+    applyStage(id, true);
+    return true;
+  }
+
   function runTrackTransition(li, start) {
+    if (liziCaps.lastPlayerMemory() && lastPlayer && lastPlayer !== 'classic') {
+      start();
+      if (!resumeSavedStage()) show('now');
+      return;
+    }
     const tones = li.__tones;
     const cs = getComputedStyle(li);
     const c1 = tones ? tones[0] : cs.getPropertyValue('--c1').trim();
@@ -1443,18 +1912,17 @@
       rs.setProperty('--tone-c', tones[2]);
     }
 
-    const lr = li.getBoundingClientRect();
     const rowImg = li.querySelector('img');
     const a0 = rowImg ? rowImg.getBoundingClientRect() : null;
 
-    /* 先把页面切过去：这样进度带的真实位置量得到，音乐也开始播 */
+    /* 先开始播放，再切换页面 */
     start();
 
     /* 关键：切页这一帧先关掉播放页的布局过渡 —— .now__stage 的
        grid-template-columns 过渡会让封面终点在 ~150ms 内从错误位置滑到
        正确位置（实测差 310px）。以前只能等 700ms 再量终点，结果"真封面"
        先淡入、飞行副本后到，看着像重影。关掉过渡后终点立刻就是最终值：
-       封面和色带同时起飞，真封面先藏着，等飞行层落地再露。 */
+       真封面先藏着，等飞行层落地再露。 */
     const vn = el.viewNow;
     /* 旧视图淡出比飞行慢：起飞头 100ms 会同时看到"行里的封面"和飞行副本。
        转场时让旧视图更快退场，只留飞行层这一份封面。 */
@@ -1469,94 +1937,7 @@
       flyCoverToNow(li, a0);
     }
     vn.classList.remove('no-layout-anim');
-
-    if (reduceMotion) return;
-
-    const band = el.dockBar;
-    const paint = el.dockPaint;
-    if (!band || !paint) return;
-    const br = band.getBoundingClientRect();
-    if (br.width < 20 || br.height < 4) return;
-
-    /* 起点 = 行右侧那 36% 的色带（和 .track::after 的范围对齐） */
-    const w0 = lr.width * 0.36, h0 = lr.height;
-    const x0 = lr.right - w0, y0 = lr.top;
-
-    const fly = document.createElement('div');
-    fly.className = 'strip-fly';
-    if (c1) fly.style.setProperty('--c1', c1);
-    if (c2) fly.style.setProperty('--c2', c2);
-    fly.style.left = br.left + 'px';
-    fly.style.top = br.top + 'px';
-    fly.style.width = br.width + 'px';
-    fly.style.height = br.height + 'px';
-    document.body.appendChild(fly);
-
-    /* 真正的进度带先藏起来，等飞机落地再露出来 */
-    paint.style.opacity = '0';
-
-    const dx = x0 - br.left, dy = y0 - br.top;
-    const sx = Math.max(0.001, w0 / br.width), sy = Math.max(0.001, h0 / br.height);
-
-    let landed = false;
-    const land = () => {
-      if (landed) return;
-      landed = true;
-      /* 不要"啪"地消失：让飞行的那条从整条**抽回**到当前进度那一点点，
-         抽完才撤，真进度带同时浮现 —— 看起来是一条色带被抽细，而不是被掐断。 */
-      const dur = Player.audio.duration;
-      const p = Number.isFinite(dur) && dur > 0
-        ? Math.max(0.012, Math.min(1, (Player.audio.currentTime || 0) / dur))
-        : 0.012;
-      paint.style.opacity = '';
-      const retract = fly.animate(
-        [{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 ' + (100 - p * 100).toFixed(2) + '% 0 0)' }],
-        { duration: 460, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' }
-      );
-      let out = false;
-      const gone = () => {
-        if (out) return;
-        out = true;
-        fly.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
-        setTimeout(() => fly.remove(), 200);
-      };
-      retract.onfinish = gone;
-      setTimeout(gone, 700);            // 兜底
-    };
-    const anim = fly.animate(
-      [
-        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
-        { transform: 'translate(0px, 0px) scale(1, 1)' },
-      ],
-      { duration: 640, easing: 'cubic-bezier(.42,0,.08,1)', fill: 'both' }
-    );
-    anim.onfinish = land;
-    setTimeout(land, 900);              // 兜底：后台标签页里 onfinish 可能不来
   }
-  /* --------------------------------------------------------------------------
-     顶栏 / 播放条的进场
-     顺序是：渐变铺满 → 切页 → 顶栏从上沉下来、播放条从下浮上来（同时淡入）。
-     做法：先加 .bars-out.bars-snap 把它们"瞬间"摆到画面外（这一帧关掉过渡），
-     强制一次重排，再移除 .bars-out —— 过渡就会从场外平滑跑回原位。
-     -------------------------------------------------------------------------- */
-  function enterBars() {
-    if (reduceMotion) return;
-    const b = document.body;
-    b.classList.add('bars-out', 'bars-snap');
-    void b.offsetHeight;                 // 强制重排，让"场外"这一帧先生效
-    b.classList.remove('bars-snap');
-    const go = () => {
-      b.classList.remove('bars-out');
-      // 两条栏开始下沉/上浮之后，里面的按钮再逐个"长出来"
-      b.classList.add('now-enter');
-      setTimeout(() => b.classList.remove('now-enter'), 1600);
-    };
-    requestAnimationFrame(go);
-    // rAF 在标签页隐藏时不会跑 —— 补一个定时器，
-    // 否则切走再切回来顶栏和播放条会一直停在场外。
-    setTimeout(go, 120);
-  }
-
   /* --------------------------------------------------------------------------
      从封面取色，写到 --c1 / --c2 / --c3，给行右侧的模糊渐变当色源。
      三个"必须一致"的点：
@@ -1591,6 +1972,92 @@
   let lyJumpToken = 0;             // 硬落位重试链的代次：后一次调用作废前一次
   const LY_MS = 560;
   const lyEase = (t) => 1 - Math.pow(1 - t, 3);
+  // 开发版只用一个滚动时钟。连续短句从当前速度接续，反向跳转从静止开始。
+  let lyVelocity = 0;
+  const motionTimes = { steady: 360, soft: 480, wave: 610 };
+
+  // 舒展只在换行时定位一次，行间错速与展平由浏览器插值。
+  // 用上一段的时间求中断位置，连续短句不必逐行读取布局。
+  const waveRows = new Map();
+  let waveCenter;
+  function wavePose(r, t) {
+    const x = t + r.lead * t * (1 - t), u = 1 - x;
+    const rest = u ** 4 * (1 + (4 - r.v) * x);
+    const pulse = 4 * rest * (1 - rest);
+    return {
+      offset: r.travel * rest,
+      speed: r.travel / r.duration * u ** 3 * (r.v + 5 * (4 - r.v) * x) * (1 + r.lead * (1 - 2 * t)),
+      shear: r.fromBend * rest + r.bend * pulse,
+      fold: r.fromFold * rest + Math.abs(r.bend) * 3.4 * pulse
+    };
+  }
+
+  function clearWave(hold = false) {
+    if (!waveRows.size) return;
+    const t = Math.min(1, waveCenter.animation.currentTime / waveCenter.duration);
+    const offset = hold ? wavePose(waveCenter, t).offset : 0;
+    for (const row of waveRows.values()) row.animation.cancel();
+    waveRows.clear();
+    waveCenter = null;
+    if (offset) el.lyrics.scrollTop -= offset;
+  }
+
+  function playWave(box, node, duration) {
+    const old = new Map();
+    if (waveCenter) {
+      const t = Math.min(1, waveCenter.animation.currentTime / waveCenter.duration);
+      const shift = box.scrollTop;
+      for (const [row, r] of waveRows) old.set(row, wavePose(r, t));
+      clearWave(true);
+      for (const r of old.values()) r.offset += box.scrollTop - shift;
+    }
+    const start = box.scrollTop;
+    const width = node.clientWidth;
+    box.scrollTop = lyTo;
+    const distance = box.scrollTop - start;
+    const direction = Math.sign(distance);
+    const force = Math.min(1, Math.abs(distance) / 52, duration / 400);
+    const tilt = Math.min(.026, 13 / Math.max(1, width)) * force * direction;
+    function add(row, index) {
+      const prev = old.get(row);
+      const travel = distance + (prev?.offset || 0);
+      const lead = -.84 * Math.tanh(index * direction * .74) * force;
+      const initial = travel ? (prev?.speed || 0) * duration / travel : 0;
+      const r = {
+        lead, travel, duration,
+        v: Math.max(0, Math.min(4, initial / (1 + lead))),
+        bend: tilt * (index === 0 ? 1 : .56),
+        fromBend: prev?.shear || 0, fromFold: prev?.fold || 0
+      };
+      // 采样曲线，关键帧之间连续插值，输出帧率跟随屏幕刷新率。
+      const transform = [];
+      for (let i = 0; i <= 24; i++) {
+        const p = wavePose(r, i / 24);
+        transform.push('translateY(' + p.offset + 'px) skewY(' + Math.atan(p.shear) + 'rad) scaleY(' + (1 - p.fold) + ')');
+      }
+      r.animation = row.animate({ transform }, { duration, easing: 'linear' });
+      waveRows.set(row, r);
+      if (!index) {
+        waveCenter = r;
+        r.animation.onfinish = () => { if (waveCenter === r) clearWave(); };
+      }
+    }
+    add(node, 0);
+    let up = node, down = node;
+    for (let i = 1; i <= 6; i++) {
+      up = up?.previousElementSibling;
+      down = down?.nextElementSibling;
+      if (up) add(up, -i);
+      if (down) add(down, i);
+    }
+  }
+  const flowEnabled = () => liziCaps.nowFlow();
+
+  document.addEventListener('lizi:now-layout', () => {
+    if (view !== 'now' || el.lyrics?.hidden) return;
+    alignArtToLyrics();
+    if (el.lyrics?.querySelector('.ly.is-active')) jumpLyricToActive();
+  });
 
   function scrollLyricToEl(node) {
     const box = el.lyrics;
@@ -1603,21 +2070,51 @@
     /* 锚点 = 歌词列正中的高度：当前行永远停在视觉中线（用户定的规则：
        歌词是主体，封面去服从它 —— 见 alignArtToLyrics） */
     const anchorY = boxR.top + boxR.height / 2;
-    const target = box.scrollTop + (curR.top - boxR.top) + curR.height / 2 - (anchorY - boxR.top);
+    const prior = waveRows.get(node);
+    const offset = prior ? wavePose(prior, Math.min(1, prior.animation.currentTime / prior.duration)).offset : 0;
+    const target = box.scrollTop + curR.top + curR.height / 2 - anchorY - offset;
     const max = Math.max(0, box.scrollHeight - box.clientHeight);
     lyTo = Math.max(0, Math.min(max, target));
     lyFrom = box.scrollTop;
-    if (Math.abs(lyTo - lyFrom) < 1) { box.scrollTop = lyTo; return; }
+    const flow = flowEnabled();
+    const incoming = flow && lyRaf ? lyVelocity : 0;
+    if (flow) {
+      ++lyJumpToken;
+      if (lyRaf) { cancelAnimationFrame(lyRaf); lyRaf = 0; }
+    }
+    if (Math.abs(lyTo - lyFrom) < 1 || (flow && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      clearWave();
+      box.scrollTop = lyTo;
+      return;
+    }
     /* 目标离得太远（换歌/跳转）：直接落位，不要一路滑过十几行 */
     if (Math.abs(lyTo - lyFrom) > box.clientHeight * 1.5) {
+      clearWave();
       box.scrollTop = lyTo;
       return;
     }
     if (lyRaf) cancelAnimationFrame(lyRaf);
+    const seconds = flow ? Number(node.nextElementSibling?.dataset.t) - Number(node.dataset.t) : 0;
+    const base = flow ? motionTimes[document.body.dataset.lyricMotion] || 480 : LY_MS;
+    const duration = seconds > 0 ? Math.min(base, Math.max(160, seconds * 780)) : base;
+    const distance = lyTo - lyFrom;
+    const wave = flow && document.body.dataset.lyricMotion === 'wave' &&
+      Math.abs(distance) < Math.min(box.clientHeight * .78, node.offsetHeight * 2.6);
+    if (wave) {
+      playWave(box, node, duration);
+      return;
+    }
+    clearWave();
+    // p(t) = 1 - (1-t)^3 (1 + (3-v)t)，v 限在 0..3 时全程单调，无过冲。
+    const v = Math.min(3, Math.max(0, incoming * duration / distance));
+    lyVelocity = v * distance / duration;
     lyT0 = performance.now();
-    const step = () => {
-      const t = Math.min(1, (performance.now() - lyT0) / LY_MS);
-      box.scrollTop = lyFrom + (lyTo - lyFrom) * lyEase(t);
+    const step = (now) => {
+      const t = Math.min(1, Math.max(0, ((flow ? now : performance.now()) - lyT0) / duration));
+      const u = 1 - t;
+      const progress = flow ? 1 - u ** 3 * (1 + (3 - v) * t) : lyEase(t);
+      if (flow) lyVelocity = distance / duration * u * u * (v + 4 * (3 - v) * t);
+      box.scrollTop = lyFrom + distance * progress;
       lyRaf = t < 1 ? requestAnimationFrame(step) : 0;
     };
     lyRaf = requestAnimationFrame(step);
@@ -1635,11 +2132,14 @@
     const box = el.lyrics;
     const act = box && box.querySelector('.ly.is-active');
     /* 面板还在做展开动画时 clientHeight 是 0，量出来是垃圾值：隔几帧再试 */
+    if (flowEnabled() && document.body.classList.contains('phone-single') &&
+        !el.viewNow.classList.contains('phone-lyr-open')) return;
     if (!box || !act || box.clientHeight < 80) {
       const stop = until || performance.now() + 900;
       if (performance.now() < stop) requestAnimationFrame(() => jumpLyricToActive(stop, token));
       return;
     }
+    clearWave();
     if (lyRaf) { cancelAnimationFrame(lyRaf); lyRaf = 0; }   // 打断可能在跑的缓动
     lyUserAt = 0;                                            // 进页面不算"用户刚滚过"
     const boxR = box.getBoundingClientRect();
@@ -1700,7 +2200,12 @@
   }
 
   if (el.lyrics) {
-    const markUser = () => { lyUserAt = performance.now(); };
+    const markUser = () => {
+      lyUserAt = performance.now();
+      if (lyRaf && flowEnabled()) { cancelAnimationFrame(lyRaf); lyRaf = 0; }
+      clearWave(true);
+    };
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => clearWave());
     el.lyrics.addEventListener('wheel', markUser, { passive: true });
     el.lyrics.addEventListener('pointerdown', markUser, { passive: true });
     el.lyrics.addEventListener('touchstart', markUser, { passive: true });
@@ -1717,12 +2222,84 @@
       scrollLyricToEl(line);
     });
   }
+  let activeLyricNode = null;
+  const glowMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let glowLine = null;
+  function clearLyricGlow() {
+    if (!glowLine) return;
+    for (const node of glowLine.lit) node.style.removeProperty('--ly-glow');
+    glowLine = null;
+  }
+  glowMotion.addEventListener('change', clearLyricGlow);
+
+  // timeupdate 可能隔几个字才到一次。复用播放页帧循环，只更新当前行交接中的两个字。
+  function paintLyricGlow(seconds) {
+    const row = activeLyricNode;
+    const chars = row && Player.state.lyric?.[row.dataset.i]?.chars;
+    if (!chars?.length || glowMotion.matches || !flowEnabled() || view !== 'now') {
+      clearLyricGlow();
+      return;
+    }
+    if (glowLine?.row !== row || glowLine.chars !== chars) {
+      clearLyricGlow();
+      const nodes = row.querySelectorAll('.ly__c');
+      if (nodes.length !== chars.length) return;
+      glowLine = { row, chars, nodes, lit: new Set(), index: -1 };
+    }
+    const { nodes, lit } = glowLine;
+    const t = seconds + (Player.state.clipStartMs || 0) / 1000;
+    let i = glowLine.index;
+    while (i >= 0 && chars[i].t > t) i--;
+    while (i + 1 < chars.length && chars[i + 1].t <= t) i++;
+    if (glowLine.index !== i) {
+      for (let j = Math.min(i, glowLine.index) + 1; j <= Math.max(i, glowLine.index); j++) {
+        nodes[j].classList.toggle('is-sung', j <= i);
+      }
+      glowLine.index = i;
+    }
+    // 以每字起唱时间为交接中心。快句缩短过渡，长音只在边界附近移动。
+    const start = chars[i]?.t ?? -Infinity;
+    const end = chars[i + 1]?.t ?? Infinity;
+    const edge = t - start < end - t ? i : i + 1;
+    let left = i, mix = 0;
+    if (edge < chars.length) {
+      const at = chars[edge].t;
+      const half = Math.min(.16, (at - (chars[edge - 1]?.t ?? -Infinity)) / 2,
+        ((chars[edge + 1]?.t ?? Infinity) - at) / 2);
+      if (half > 0 && Math.abs(t - at) < half) {
+        const u = .5 + (t - at) / (2 * half);
+        left = edge - 1;
+        mix = u * u * (3 - 2 * u);
+      }
+    }
+    if (glowLine.left === left && glowLine.mix === mix) return;
+    glowLine.left = left;
+    glowLine.mix = mix;
+    const a = nodes[left], b = mix ? nodes[left + 1] : null;
+    for (const node of lit) {
+      if (node === a || node === b) continue;
+      node.style.removeProperty('--ly-glow');
+      lit.delete(node);
+    }
+    if (a) setLyricGlow(a, 1 - mix, mix);
+    if (b) setLyricGlow(b, mix, mix - 1);
+  }
+  function setLyricGlow(node, weight, shift) {
+    const shadow = (shift * .32).toFixed(3) + 'em 0 .4em rgb(255 255 255 / ' + (weight * .44).toFixed(3) + ')';
+    node.style.setProperty('--ly-glow', shadow);
+    glowLine.lit.add(node);
+  }
   function renderLyric({ lines, active, charIndex, format }) {
     // 播放页下方的 3 行预览跟着一起更新
     renderPeek(lines, active);
+    if (!lines.length) {
+      activeLyricNode = null;
+      clearLyricGlow();
+    }
 
     if (!lines.length) {
       if (el.lyrics.dataset.sig !== '0') {
+        clearWave();
         el.lyrics.innerHTML = '<p class="hint">这首没有歌词</p>';
         el.lyrics.dataset.count = '0';
         el.lyrics.dataset.sig = '0';
@@ -1731,7 +2308,8 @@
       el.peekHint.textContent = '这首歌没有歌词';
       return;
     }
-    el.peekHint.textContent = lyricsOpen ? '' : '上拉查看完整歌词';
+    const hint = lyricsOpen ? '' : '上拉查看完整歌词';
+    if (el.peekHint.textContent !== hint) el.peekHint.textContent = hint;
 
     /* 这一轮是不是刚重建了整列（换歌 / 歌词晚到 / 重新导入 YRC）。重建后 scrollTop 归零，
        所以下面定位当前句时要硬落位，不能让缓动从第一句一路滑下来。 */
@@ -1749,6 +2327,7 @@
          不清的话，新歌第一句会从上一首的 scrollTop 一路滑上来，
          看起来就是"进歌一下滑了好多行"。 */
       if (lyRaf) { cancelAnimationFrame(lyRaf); lyRaf = 0; }
+      clearWave();
       el.lyrics.scrollTop = 0;
       const frag = document.createDocumentFragment();
       lines.forEach((l, i) => {
@@ -1787,22 +2366,25 @@
     }
 
     // 逐字模式给个角标，让用户知道现在是逐字歌词
-    el.lyFormat.hidden = format !== 'yrc';
-    if (format === 'yrc') el.lyFormat.textContent = '逐字';
+    if (el.lyFormat.hidden !== (format !== 'yrc')) el.lyFormat.hidden = format !== 'yrc';
+    const wordLabel = Player.state.aiLyric && lines === Player.state.lyric ? 'AI 逐字' : '逐字';
+    if (format === 'yrc' && el.lyFormat.textContent !== wordLabel) el.lyFormat.textContent = wordLabel;
 
-    const prev = el.lyrics.querySelector('.ly.is-active');
+    const prev = activeLyricNode?.parentNode === el.lyrics ? activeLyricNode : null;
+    activeLyricNode = null;
     if (prev && +prev.dataset.i !== active) {
       prev.classList.remove('is-active');
       prev.querySelectorAll('.ly__c.is-sung').forEach((s) => s.classList.remove('is-sung'));
     }
 
     if (active >= 0) {
-      const cur = el.lyrics.querySelector(`.ly[data-i="${active}"]`);
+      const cur = el.lyrics.children[active];
+      activeLyricNode = cur || null;
       if (cur) {
         const wasActive = cur.classList.contains('is-active');
-        cur.classList.add('is-active');
+        if (!wasActive) cur.classList.add('is-active');
         // 逐字点亮：给已经唱过的字加 .is-sung
-        if (charIndex >= 0) {
+        if (charIndex >= 0 || (flowEnabled() && wasActive && cur.querySelector('.ly__c.is-sung'))) {
           const chars = cur.querySelectorAll('.ly__c');
           for (let i = 0; i < chars.length; i++) {
             chars[i].classList.toggle('is-sung', i <= charIndex);
@@ -1810,10 +2392,16 @@
         }
         // 「上浮」模式要知道哪些句子已经唱过，才能把它们压暗留在上方
         if (!wasActive) {
-          el.lyrics.querySelectorAll('.ly.is-sung-line').forEach((n) => n.classList.remove('is-sung-line'));
-          el.lyrics.querySelectorAll('.ly').forEach((n) => {
-            if (+n.dataset.i < active) n.classList.add('is-sung-line');
-          });
+          // 只更新两次定位之间的行，避免每句都移除再重加整段高亮。
+          const from = prev ? Number(prev.dataset.i) : 0;
+          if (prev || builtNow) {
+            for (let i = Math.min(from, active); i < Math.max(from, active); i++) {
+              el.lyrics.children[i]?.classList.toggle('is-sung-line', i < active);
+            }
+          } else {
+            el.lyrics.querySelectorAll('.ly').forEach(n =>
+              n.classList.toggle('is-sung-line', Number(n.dataset.i) < active));
+          }
         }
         // 只在换行时滚动（逐字刷新时不滚，否则歌词会一直抖）。
         // 刚重建的列直接落位（没有"从上一首的位置滑过来"这回事），其余情况走缓动
@@ -1822,10 +2410,16 @@
         }
       }
     }
+    if (glowLine?.row === activeLyricNode) glowLine.index = charIndex ?? -1;
+    paintLyricGlow(Player.audio.currentTime || 0);
   }
 
-  function markCurrent(index) {
-    el.tracks.querySelectorAll('.track').forEach((li, i) => li.classList.toggle('is-current', i === index));
+  function markCurrentTrack(track, index) {
+    // 正在浏览的列表可能与播放队列不同，不能只按行号高亮。
+    const matches = currentList[index] === track;
+    el.tracks.querySelectorAll('.track[data-index]').forEach((li) => {
+      li.classList.toggle('is-current', matches && Number(li.dataset.index) === index);
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2833,22 +3427,60 @@
     /* 2026-12-03：用户点名上架用户版 —— 光栅字境（714）、手写（715）、空间游走之线（716）、暗工业档案（717）。
        按编号升序写在末尾，rest 倒序后实际排在 504、519 之后最前。 */
     '714', '715', '716', '717',
+    '720', '618', '584', '702',
   ];
   const STAGE_RELEASE_IDS = new Set(STAGE_RELEASE_ORDER);
   const STAGE_RELEASE_RANK = new Map(STAGE_RELEASE_ORDER.map((id, i) => [id, i]));
   const STAGE_ORIGINAL_RANK = new Map(STAGES.map((s, i) => [s.id, i]));
   const STAGE_EDITION_KEY = 'lizi.stage.edition';
+  const liteReleaseOnly = !!window.__LIZI_LITE__;
   let stageEdition = 'release';
+  let isRcMode = false;
   try {
-    const q = new URLSearchParams(location.search).get('edition');
+    const params = new URLSearchParams(location.search);
+    const q = 'release'; // This distribution ships only the approved catalog.
+    const rcParam = params.get('rc');
+    if (rcParam === '1' || rcParam === 'true') isRcMode = true;
     if (q === 'dev' || q === 'release') {
       stageEdition = q;
+      if (q === 'dev') isRcMode = false;
       localStorage.setItem(STAGE_EDITION_KEY, q);
+    } else if (isRcMode) {
+      /* 候选版强制以普通用户权限运行，不继承历史 dev 标记 */
+      stageEdition = 'release';
     } else {
       const saved = localStorage.getItem(STAGE_EDITION_KEY);
       if (saved === 'dev' || saved === 'release') stageEdition = saved;
     }
   } catch { /* 隐私模式 / 无 location：用默认发行版 */ }
+  const USER_PREF_KEYS = {
+    lastPlayer: 'lizi.player.last',
+    motionCover: 'lizi.motion.cover',
+    motionHero: 'lizi.motion.hero',
+    nowBackground: 'lizi.now.background',
+    progressStyle: 'lizi.now.progressStyle',
+    lyricMotion: 'lizi.now.lyricMotion',
+  };
+  /* LIZI Lite 同步获得候选版播放页全部新视觉/动效/性能优化/动态封面/静止收起与均衡器，
+     唯独形态选择器保留 Lite 专属的「内置 / 已下 / 下载」按需下载列表（不请求未打包的本地缩略图）。 */
+  const isNextUi = () => true; // Full builds always use the current player, including cold starts.
+  const liziCaps = Object.freeze({
+    edition: () => stageEdition,
+    rc: () => isRcMode && stageEdition !== 'dev',
+    lite: () => !!window.__LIZI_LITE__,
+    ui: () => (isNextUi() ? 'next' : 'legacy'),
+    devTools: () => stageEdition === 'dev' && !window.__LIZI_LITE__,
+    stagePickerB: () => !window.__LIZI_LITE__ && isNextUi(),
+    lastPlayerMemory: () => isNextUi(),
+    nowFlow: () => isNextUi() && !document.body.classList.contains('touch-ui'),
+    motionCover: () => isNextUi() && !document.body.classList.contains('touch-ui'),
+    eqEnhanced: () => isNextUi(),
+    likeImmediate: () => isNextUi(),
+    phoneEnhanced: () => isNextUi(),
+    stagePerf: () => isNextUi(),
+    prefKey: (name) => (stageEdition === 'dev' ? ('lizi.dev.' + name) : (USER_PREF_KEYS[name] || ('lizi.user.' + name))),
+  });
+  window.__liziCaps = liziCaps;
   /* 用户自己做的形态（AI 工坊 user:）与扩展中心安装形态（ext:）：不进发行版白名单也要能选到 */
   const isUserStageId = (id) => /^user:/.test(String(id || ''));
   const isExtStageId = (id) => /^ext:/.test(String(id || ''));
@@ -2894,16 +3526,24 @@
     edition: () => stageEdition,
   };
   function applyStageEditionDom() {
-    try { document.body.dataset.stageEdition = stageEdition; } catch { /* 文档未就绪 */ }
+    try {
+      document.body.dataset.stageEdition = stageEdition;
+      document.body.dataset.liziUi = liziCaps.ui();
+      if (liziCaps.rc()) document.body.dataset.liziRc = '1';
+      else delete document.body.dataset.liziRc;
+    } catch { /* 文档未就绪 */ }
   }
   applyStageEditionDom();
   window.__liziSetEdition = (v) => {
+    if (v !== 'release') return 'release';
     if (v !== 'dev' && v !== 'release') {
       console.warn('[stage] edition 只支持 "dev" 或 "release"');
       return stageEdition;
     }
     stageEdition = v;
+    if (v === 'dev') isRcMode = false;
     try { localStorage.setItem(STAGE_EDITION_KEY, v); } catch { /* 隐私模式 */ }
+    lastPlayer = loadLastPlayer();
     applyStageEditionDom();
     try { document.dispatchEvent(new CustomEvent('lizi:stage-edition', { detail: v })); } catch { /* 老环境 */ }
     return stageEdition;
@@ -2927,6 +3567,31 @@
   const STAGE_CATMAP_KEY = 'lizi.stage.catmap.v1';
   const STAGE_FAVS_KEY = 'lizi.stage.favs.v1';
   const STAGE_HISTORY_KEY = 'lizi.stage.history.v1';
+  // 最近播放界面仅在「本次打开应用期间」记忆（sessionStorage），独立于「我用过的形态」。
+  // 每次重新打开应用首次点击海报或歌曲都默认进入主播放界面（classic）；
+  // 本次打开期间主动切到某个形态后，回大厅找歌再点进来仍回到该形态；切回传统播放器则保持传统页。
+  function sessionStoreGet(key, fallback) {
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return fallback;
+      const v = JSON.parse(raw);
+      return v == null ? fallback : v;
+    } catch { return fallback; }
+  }
+  function sessionStoreSet(key, val) {
+    try { sessionStorage.setItem(key, JSON.stringify(val)); } catch { /* 隐私模式忽略 */ }
+  }
+  function loadLastPlayer() {
+    if (!liziCaps.lastPlayerMemory()) return '';
+    const v = sessionStoreGet(liziCaps.prefKey('lastPlayer'), '');
+    return typeof v === 'string' ? v : '';
+  }
+  let lastPlayer = loadLastPlayer();
+  function rememberPlayer(id) {
+    if (!liziCaps.lastPlayerMemory() || !id || lastPlayer === id) return;
+    lastPlayer = id;
+    sessionStoreSet(liziCaps.prefKey('lastPlayer'), id);
+  }
   const STAGE_USE_COUNT_KEY = 'lizi.stage.useCount.v1';
   const STAGE_SORT_KEY = 'lizi.stage.sort.v1';
   const STAGE_HISTORY_MAX = 60;
@@ -2953,7 +3618,7 @@
     { key: 'rec', name: '推荐' },
     { key: 'fav', name: '收藏' },
   ];
-  const stageIsFixedCat = (key) => STAGE_FIXED_CATS.some((c) => c.key === key);
+  const stageIsFixedCat = (key) => key === 'quick' || STAGE_FIXED_CATS.some((c) => c.key === key);
   /* 「推荐」= 代码里维护的固定手挑清单（用户选定的方案，不给编辑入口）。
      用户可随时改这个数组：写 STAGES 里的形态编号，数组顺序就是「推荐」里的
      展示顺序；当前版本里找不到的 id 会自动忽略，不会留下空洞。 */
@@ -2987,6 +3652,7 @@
      任何一次写入都 +1。打开某一个宿主时发现版本对不上就整份重画，
      否则在抽屉里收藏的形态，形态页下拉里要等下次刷新才出现。 */
   let stageDataRev = 0;
+  let stageHistoryRev = 0;
 
   function stageCatsLoad() {
     if (stageCatsCache) return stageCatsCache;
@@ -3092,7 +3758,8 @@
     if (list.length > STAGE_HISTORY_MAX) list.length = STAGE_HISTORY_MAX;
     stageHistoryCache = list;
     stageUseCountBump(id);
-    stageDataRev++;
+    if (liziCaps.stagePickerB()) stageHistoryRev++;
+    else stageDataRev++;
     stageStoreSet(STAGE_HISTORY_KEY, list);
   }
   /** 收藏开关，返回切换后的状态；新收藏放最前，和「最近收藏」的顺序一致 */
@@ -3138,7 +3805,163 @@
     }, ms || 1600);
   }
 
+  /* 开发版三个选择器共用。标题按词组分大小，保留完整名称给搜索和读屏。 */
+  const stageCardLeads = {
+    '504':'已', '669':'已发送', '558':'98', '680':'FL', '031':'CSS', '717':'暗工业',
+    '675':'手翻书', '604':'百叶窗', '588':'扳机社', '339':'超扁平', '048':'谢尔宾斯基',
+  };
+  const RELEASE_PREVIEW_OVERRIDES = new Set([
+    '558', '564', '568', '570', '581', '620',
+    '701', '714', '715', '716', '717',
+  ]);
+  function safeCustomPreviewUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw || /[\s"'<>\\]/.test(raw)) return '';
+    if (raw.startsWith('/plugins/stages/') && !raw.includes('..')) return raw;
+    if (/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(raw)) return raw;
+    return '';
+  }
+  function stagePreviewPath(idOrStage) {
+    const stageObj = (idOrStage && typeof idOrStage === 'object') ? idOrStage : null;
+    const id = String(stageObj ? stageObj.id : (idOrStage ?? '')).trim();
+    if (!id || id === 'classic') return '';
+    if (isUserStageId(id) || isExtStageId(id)) {
+      return safeCustomPreviewUrl(stageObj?.preview || stageObj?.cover || '');
+    }
+    if (!/^\d{3}$/.test(id) || window.__LIZI_LITE__) return '';
+    const alternate = RELEASE_PREVIEW_OVERRIDES.has(id)
+      || (+id >= 701 && +id <= 727);
+    return (alternate ? '/player-layouts/stage-previews/' : 'forms-labs/previews/') + id + '.jpg';
+  }
+
+  function fillStageCard(btn) {
+    if (btn.firstElementChild) return;
+    const {id, name} = btn.dataset;
+    const lead = stageCardLeads[id] || name.match(/^[A-Za-z]\d{2}[AB]/)?.[0] || Array.from(name).slice(0, 2).join('');
+    const tail = name.slice(lead.length);
+    const weight = text => Array.from(text).reduce((n, ch) => n + (/^[\x00-\x7f·]$/.test(ch) ? 0.56 : 1), 0);
+    const size = Math.min(tail ? 20 : 21, (72 - weight(tail) * 9.4) / weight(lead));
+    const tiny = size < 12;
+    const caption = document.createElement('span');
+    caption.className = 'sc-title' + (id === '504' ? ' sc-prefix' : '') + (tiny ? ' sc-long' : '');
+    caption.style.setProperty('--major', Math.max(12, size).toFixed(1) + 'cqw');
+    const big = document.createElement('b'), small = document.createElement('span');
+    big.textContent = lead;
+    small.textContent = tail;
+    caption.append(big, small);
+    const art = document.createElement('span');
+    art.className = 'sc-art';
+    const stageObj = (isUserStageId(id) || isExtStageId(id)) ? STAGES.find((x) => x.id === id) : null;
+    const src = stagePreviewPath(stageObj || id);
+    if (src) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.draggable = false;
+      img.alt = '';
+      img.onerror = () => img.remove();
+      img.src = src;
+      art.append(img);
+    }
+    const number = /^\d{3}$/.test(id) ? id : id === 'classic' ? 'LIZI' : isUserStageId(id) ? '我的' : '扩展';
+    btn.innerHTML = '<span class="sc-number"></span><span class="stage-item__uses" hidden></span>' +
+      '<span class="sc-star" role="button" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.6 7.2.9-5.3 4.9 1.45 7.15L12 18l-6.35 3.55L7.1 14.4 1.8 9.5 9 8.6Z"/></svg></span>';
+    btn.querySelector('.sc-number').textContent = number;
+    btn.prepend(art, caption);
+    updateStageStar(btn, btn.classList.contains('is-fav'));
+    if (stageSortModeLoad() === 'uses') {
+      const count = stageUseCountLoad()[id];
+      const badge = btn.querySelector('.stage-item__uses');
+      if (count) { badge.textContent = count + '次'; badge.hidden = false; }
+    }
+  }
+
+  function updateStageStar(btn, on) {
+    btn.classList.toggle('is-fav', on);
+    const star = btn.querySelector('.sc-star');
+    if (star) {
+      star.title = on ? '取消收藏' : '收藏';
+      star.setAttribute('aria-label', star.title + btn.dataset.name);
+      star.setAttribute('aria-pressed', String(on));
+    }
+  }
+
   function createStagePicker(root, { searchId, onPick }) {
+    let cards = false, cardObserver;
+    let peek = null, peekTimer;
+    function closePeek() {
+      clearTimeout(peekTimer);
+      peek?.remove();
+      peek = null;
+    }
+    function onCardHover(e) {
+      if (!cards || e.pointerType !== 'mouse' || window.innerWidth < 900) return;
+      const btn = e.target.closest('.stage-item');
+      if (!btn || btn.contains(e.relatedTarget)) return;
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => {
+        if (!btn.matches(':hover') || hold) return;
+        const img = btn.querySelector('.sc-art img');
+        const bounds = root.getBoundingClientRect();
+        const width = Math.min(510, bounds.left - 66);
+        if (width < 260 || !img?.naturalWidth) { closePeek(); return; }
+        if (!peek) {
+          peek = document.createElement('img');
+          peek.className = 'sc-peek';
+          peek.alt = '';
+          document.body.append(peek);
+        }
+        peek.src = img.src;
+        peek.style.width = width + 'px';
+        peek.style.left = Math.max(12, (bounds.left - width - 30) / 2) + 'px';
+        const y = bounds.top + bounds.height / 2 - width * 9 / 32;
+        peek.style.top = Math.max(12, Math.min(y, innerHeight - width * 9 / 16 - 12)) + 'px';
+      }, peek ? 100 : 340);
+    }
+    function watchCards() {
+      closePeek();
+      cardObserver?.disconnect();
+      if (!cards) return;
+      // 先排好空卡片，仅在滚动到附近时创建标题、图片和星标。
+      if (!window.IntersectionObserver) { items.forEach(fillStageCard); return; }
+      cardObserver = new IntersectionObserver((entries, observer) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.target.hidden || !entry.target.isConnected) continue;
+          observer.unobserve(entry.target);
+          fillStageCard(entry.target);
+        }
+      }, { root: root.querySelector('.dstages__pane'), rootMargin: '110px 0px' });
+      items.forEach(btn => cardObserver.observe(btn));
+    }
+
+    // 常用以收藏和最近为主，空位用推荐补足。复用目录中的同一张卡。
+    function quickSections() {
+      const seen = new Set();
+      const groups = [];
+      const add = (title, rows, n) => {
+        const ids = rows.filter(id => itemById.has(id) && !seen.has(id)).slice(0,n);
+        if (ids.length) groups.push({ title, ids });
+        ids.forEach(id => seen.add(id));
+      };
+      const cols = root.clientWidth >= 645 ? 4 : root.clientWidth >= 460 ? 3 : 2;
+      add('收藏', stageFavsLoad(), cols);
+      add('最近使用', stageHistoryLoad(), cols * 2);
+      const target = cols === 4 ? 8 : 6;
+      if (seen.size < target) add('推荐', STAGE_RECOMMENDED, target - seen.size);
+      // 只有一两个收藏时，合并未铺满的行，避免首屏留下大片空位。
+      if (groups.slice(0,-1).some(g => g.ids.length % cols)) {
+        groups.splice(0, groups.length, {title:groups.some(g => g.title === '推荐') ? '常用与推荐' : '收藏与最近使用', ids:[...seen]});
+      }
+      catSets.quick = seen;
+      return groups;
+    }
+    function toggleStar(item) {
+      const id = item.dataset.id;
+      updateStageStar(item, stageFavToggle(id));
+      catSets.fav = new Set(stageFavsLoad());
+      paintedRev = stageDataRev;
+      filter(qInput.value, true);
+    }
+
     let cat = 'all';
     let catNames = {};
     let catOrder = [];
@@ -3163,7 +3986,7 @@
     let sortMenu = null;
     /* 本实例画的是哪个数据版本：另一个宿主改了收藏 / 分类 / 历史后，
        sync() 打开时发现版本变了就先重画，保证两边看到的是同一份数据。 */
-    let paintedRev = -1;
+    let paintedRev = -1, paintedHistoryRev = -1;
     /* 分类页签的 Rubber Segment 实例（2026-11-16）：paint() 每次重建 nav，
        所以这里要留住句柄，重画前先 destroy，避免旧实例的 rAF / 监听泄漏。 */
     let picker = null;
@@ -3289,6 +4112,8 @@
       if (!force && cat === lastFilterCat && needle === lastFilterNeedle && stageDataRev === lastFilterRev && sortMode === lastFilterSort) {
         return;
       }
+      const quick = cards && cat === 'quick' && !needle;
+      const groups = quick ? quickSections() : [];
       const set = needle ? null : catSets[cat];
       const showUses = sortMode === 'uses';
       const useCounts = showUses ? stageUseCountLoad() : null;
@@ -3296,9 +4121,10 @@
       const hits = [];
       /* 有搜索词时跨全部分类搜；清空后回到当前选中的那一类 */
       items.forEach((b) => {
-        const hit = needle
-          ? (b.dataset.search || '').includes(needle)
-          : !!(set && set.has(b.dataset.id));
+        const hit = b.dataset.id !== 'classic' && (needle
+          ? (b.dataset.search || '').includes(needle) ||
+            (cards && !/^\d+$/.test(needle) && b.title.toLowerCase().includes(needle))
+          : !!(set && set.has(b.dataset.id)));
         const wantHidden = !hit;
         if (b.hidden !== wantHidden) b.hidden = wantHidden;
         if (hit) {
@@ -3307,12 +4133,22 @@
           const uEl = b.querySelector('.stage-item__uses');
           if (uEl) {
             const c = showUses ? (useCounts[b.dataset.id] || 0) : 0;
-            uEl.hidden = !(c > 0);
-            if (c > 0) uEl.textContent = `${c}次`;
+            if (uEl.hidden !== (c === 0)) uEl.hidden = c === 0;
+            if (c > 0 && uEl.textContent !== `${c}次`) uEl.textContent = `${c}次`;
           }
         }
       });
-      orderItems(hits, needle ? '' : cat);
+      if (cards) root.querySelectorAll('.sc-section').forEach(el => el.remove());
+      if (quick && sortMode === 'default') {
+        const paneGrid = root.querySelector('.dstages__grid');
+        for (const group of groups) {
+          const label = document.createElement('div');
+          label.className = 'sc-section';
+          label.textContent = group.title;
+          paneGrid.append(label);
+          group.ids.forEach(id => paneGrid.append(itemById.get(id)));
+        }
+      } else orderItems(hits, needle ? '' : cat);
       syncSortBtn();
       lastFilterCat = cat;
       lastFilterNeedle = needle;
@@ -3325,8 +4161,9 @@
       const grid = root.querySelector('.dstages__grid');
       const empty = root.querySelector('.dstages__empty');
       if (grid) grid.hidden = shown === 0;
+      const matchedClassic = needle && 'classic 传统播放器'.includes(needle);
       if (empty) {
-        empty.hidden = shown > 0;
+        empty.hidden = shown > 0 || !!matchedClassic;
         empty.textContent = emptyText(needle);
       }
     }
@@ -3368,10 +4205,17 @@
         try { picker.destroy(); } catch { /* 旧节点可能已脱离文档 */ }
         picker = null;
       }
+      cards = liziCaps.stagePickerB();
+      root.classList.toggle('sc-picker', cards);
       const list = stageMenuList(true);
       /* 页签 = 4 个计算型 + 全部自建分类。
          自建分类即使为空也显示：它是长按拖动的投放目标，藏起来就没法放东西。 */
       const cats = STAGE_FIXED_CATS.map((c) => ({ key: c.key, name: c.name }));
+      if (cards) {
+        const [all, used, rec, fav] = cats;
+        cats.splice(0, cats.length, { key:'quick', name:'常用' }, { ...used, name:'最近' }, fav, all, rec);
+        if (!stageCatChoice) cat = 'quick';
+      }
       stageCatsLoad().forEach((c) => cats.push({ key: c.id, name: c.name }));
       catMeta = cats;
       catNames = {};
@@ -3401,16 +4245,31 @@
       if (stageCatChoice && !catNames[stageCatChoice]) stageCatChoice = null;
       if (stageCatChoice) cat = stageCatChoice;
       else if (!catNames[cat]) cat = 'all';
-      const itemHtml = list.map((s) => `
+      const liteBadgeHtml = (s) => {
+        if (!window.__LIZI_LITE__) return '';
+        if (s.id === 'classic' || !s.url) return '<span class="stage-item__lite-tag stage-item__lite-tag--builtin">内置</span>';
+        const local = window.LIZI_LITE_STAGES && window.LIZI_LITE_STAGES.isDownloaded(s);
+        return local
+          ? '<span class="stage-item__lite-tag stage-item__lite-tag--local">已下</span>'
+          : '<span class="stage-item__lite-tag stage-item__lite-tag--cloud">下载</span>';
+      };
+      const itemHtml = cards ? list.map(s => {
+        const id = toolsEsc(s.id), name = toolsEsc(s.name);
+        return `<button type="button" class="stage-item${favSet.has(s.id) ? ' is-fav' : ''}" data-id="${id}"
+          data-name="${name}" aria-label="${name}" title="${toolsEsc(s.desc || s.name)}"
+          data-search="${toolsEsc((s.id + ' ' + s.name).toLowerCase())}" role="option" aria-selected="false" hidden></button>`;
+      }).join('') : list.map((s) => `
         <button class="stage-item${favSet.has(s.id) ? ' is-fav' : ''}" data-id="${toolsEsc(s.id)}" data-cat="${toolsEsc(stageCatOf(s))}" data-name="${toolsEsc(s.name)}" data-search="${toolsEsc(`${s.id} ${s.name}`.toLowerCase())}" title="${toolsEsc(s.desc || s.name)}" role="option" aria-selected="false">
-          ${stageEdition === 'dev' ? `<span class="stage-item__id">${s.id === 'classic' ? '—' : toolsEsc(s.id)}</span>` : ''}
+          ${isNextUi() ? `<span class="stage-item__id">${s.id === 'classic' ? '—' : toolsEsc(s.id)}</span>` : ''}
           <span class="stage-item__name">${toolsEsc(s.name)}</span>
+          ${liteBadgeHtml(s)}
           <span class="stage-item__uses" hidden></span>
           <span class="stage-item__fav" aria-hidden="true">★</span>
           <svg class="dstages__ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>
         </button>`).join('');
       root.innerHTML = `
         <div class="dstages__top">
+          <button class="sc-classic" type="button" aria-label="传统播放器"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 9v6l5-3zM14 10h4m-4 4h3"/></svg>传统播放器</button>
           <div class="dstages__search">
             <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
             <input id="${searchId}" type="search" placeholder="搜索形态" aria-label="搜索形态" autocomplete="off" spellcheck="false">
@@ -3479,16 +4338,25 @@
         console.warn('[stage-picker] Rubber Segment 模块未加载，分类页签为空');
       }
       paintedRev = stageDataRev;
+      paintedHistoryRev = stageHistoryRev;
       filter('', true);
+      watchCards();
     }
 
     function sync(scrollToActive) {
       /* 另一个宿主改过数据（收藏 / 自建分类 / 历史）：先重画再同步 */
       const repainted = paintedRev !== stageDataRev;
       if (repainted) paint();
+      else if (paintedHistoryRev !== stageHistoryRev) {
+        // 换形态只改变最近记录和使用次数，复用按钮与分类控件。
+        catSets.used = new Set(stageHistoryLoad());
+        paintedHistoryRev = stageHistoryRev;
+        lastFilterRev = -1;
+      }
       const hadQuery = !!(qInput && qInput.value);
       if (hadQuery) qInput.value = '';
       const curId = StageHost.current ? StageHost.current.id : 'classic';
+      root.querySelector('.sc-classic')?.setAttribute('aria-pressed', String(curId === 'classic'));
       const curStage = STAGES.find((s) => s.id === curId);
       const curCat = curStage ? stageCatOf(curStage) : '';
       /* 2026-11-16：共享的手选分类优先。以前这里无条件用当前形态所属分类
@@ -3498,7 +4366,7 @@
       if (stageCatChoice && catNames[stageCatChoice]) cat = stageCatChoice;
       else {
         if (stageCatChoice) stageCatChoice = null;
-        cat = (curCat && catNames[curCat]) ? curCat : 'all';
+        cat = cards ? 'quick' : (curCat && catNames[curCat]) ? curCat : 'all';
       }
       /* 外部同步分类时只在首次或分类实际变化时通知滑块，避免每次悬停触发 offsetWidth 同步重排。 */
       if (picker && (!pickerSyncedOnce || cat !== lastPickerCat || repainted)) {
@@ -3524,7 +4392,8 @@
       if (scrollToActive) {
         const pane = root.querySelector('.dstages__pane');
         const cur = activeItemEl || root.querySelector('.stage-item.is-on');
-        if (pane) pane.scrollTop = cur ? Math.max(0, cur.offsetTop - pane.clientHeight / 2) : 0;
+        if (pane) pane.scrollTop = cur && !cur.hidden && cat !== 'quick'
+          ? Math.max(0, cur.offsetTop - pane.clientHeight / 2) : 0;
       }
     }
 
@@ -3554,7 +4423,7 @@
     }
 
     function onRootPointerDown(e) {
-      if (hold || press) return;
+      if (hold || press || e.target.closest('.sc-star')) return;
       if (e.button !== undefined && e.button !== 0) return;
       const item = e.target && e.target.closest ? e.target.closest('.stage-item') : null;
       if (!item || !root.contains(item)) return;
@@ -4033,7 +4902,30 @@
         /* 2026-11-16：分类页签的点击由 Rubber Segment 自己处理（它有自己的
            pointerdown/up，不能在这里再切一次，否则一次点击会跑两遍）。 */
         const item = e.target.closest('.stage-item');
+        if (cards && e.target.closest('.sc-star')) { toggleStar(item); return; }
+        const classicBtn = e.target.closest('.sc-classic');
+        if (classicBtn) { onPick(classicBtn, 'classic'); return; }
         if (item) onPick(item, item.dataset.id);
+      });
+      root.addEventListener('pointerover', onCardHover);
+      root.addEventListener('pointerout', e => {
+        const btn = e.target.closest('.stage-item');
+        if (btn && !btn.contains(e.relatedTarget)) {
+          clearTimeout(peekTimer);
+          peekTimer = setTimeout(closePeek, 125);
+        }
+      });
+      root.addEventListener('pointerdown', closePeek);
+      root.addEventListener('scroll', closePeek, true);
+      root.addEventListener('click', closePeek, true);
+      window.addEventListener('blur', closePeek);
+      window.addEventListener('keydown', closePeek);
+      root.addEventListener('keydown', e => {
+        if (cards && e.target.matches('.sc-star') && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) toggleStar(e.target.closest('.stage-item'));
+        }
       });
       root.addEventListener('pointerdown', onRootPointerDown);
       /* 手机上长按会弹系统菜单 / 选中文字，形态按钮上要压住 */
@@ -4042,7 +4934,12 @@
       });
     }
 
-    return { paint, sync };
+    // 开发版有七百多个形态，隐藏的三个入口只标记失效，首次展开时再生成。
+    function refresh() {
+      if (liziCaps.stagePickerB()) paintedRev = -1;
+      else paint();
+    }
+    return { refresh, sync };
   }
 
   /* ================= 用户自建形态（AI 自定义工坊，2026-11-15） =================
@@ -4188,7 +5085,7 @@
 
     function hide() {
       lastSig = '';
-      if (root && root.classList) root.classList.remove('is-on');
+      if (root?.classList.contains('is-on')) root.classList.remove('is-on');
     }
 
     /* 换歌时用：清掉上一首的字并收起，避免新歌开头先闪一下旧句子 */
@@ -4315,9 +5212,7 @@
        目的：切横屏进形态时不再先闪一块 #05060a 的黑板。 */
     function showStagePoster(s) {
       if (!poster) return;
-      const id = s && s.id;
-      const img = s && s.url && /^\d+$/.test(String(id))
-        ? `forms-labs/previews/${id}.jpg` : '';
+      const img = s && (s.url || s.user || s.ext) ? stagePreviewPath(s) : '';
       if (img) {
         poster.style.backgroundImage = `url("${img}")`;
         poster.classList.add('is-on');
@@ -4451,7 +5346,7 @@
         tr ? tr.id : 0, ls.length,
         ls.length ? ls[0].t : 0,
         ls.length ? ls[ls.length - 1].t : 0,
-        ls.length && ls[0].chars ? ls[0].chars.length : 0,
+        ls.length && ls[0].chars ? ls[0].chars.length : 0, Player.state.aiLyric ? 1 : 0,
         accentRgb ? accentRgb.join(',') : '',
       ].join('|');
       if (!force && sig === lastInitSig) return;
@@ -5012,7 +5907,7 @@
       list: STAGES,
 
       load(id) {
-        const s = STAGES.find((x) => x.id === id) || STAGES[1];
+        const s = STAGES.find((x) => x.id === id) || (window.__LIZI_LITE__ ? STAGES[0] : STAGES[1]);
         current = s;
         if (window.LIZI_WALLPAPER && typeof window.LIZI_WALLPAPER.notifyStageChange === 'function') window.LIZI_WALLPAPER.notifyStageChange(s);
         showStagePoster(s);
@@ -5049,6 +5944,7 @@
         /* 换/重装 iframe 就是新文档：ready 要重新等，否则新文档永远收不到 init */
         if (!frame.getAttribute('src') && !frame.hasAttribute('srcdoc')) { ready = false; loadIntoFrame(current); }
         if (!ready) showStagePoster(current);
+        if (liziCaps.stagePerf()) StageHost.onTime({ cur: Player.audio.currentTime || 0, total: Player.audio.duration || 0 });
         startTick();
         wake();
         /* 形态背景可能晚于第一帧才画出来：进入后补测一次，之后每 1200ms 轮询 */
@@ -5125,10 +6021,17 @@
         /* 通知外面：新形态已经画上第一帧了（圆形蒙版就等这一下才撤） */
         try { dispatchEvent(new Event('stage:ready')); } catch (_) {}
       },
-      onBeat(b) { post('beat', { index: b.index, level: shakeOff() ? 0 : b.level }); },
+      onBeat(b) {
+        if (liziCaps.stagePerf() && !tickTimer) return;
+        post('beat', { index: b.index, level: shakeOff() ? 0 : b.level });
+      },
       /* 低频专用瞬态：比 beat 更贴底鼓，但不参与拍相位，所以不套 shakeOff */
-      onKick(k) { post('kick', { level: k.level, energy: k.energy, bpm: k.bpm }); },
+      onKick(k) {
+        if (liziCaps.stagePerf() && !tickTimer) return;
+        post('kick', { level: k.level, energy: k.energy, bpm: k.bpm });
+      },
       onLive(st) {
+        if (liziCaps.stagePerf() && !tickTimer) return;
         const t = performance.now();
         if (t - lastLive < 120) return;  // 约 8Hz，省点消息开销
         lastLive = t;
@@ -5140,8 +6043,10 @@
         if (b) setIcon(b, playing ? ICONS.pause : ICONS.play);
       },
       onTime({ cur, total }) {
-        $('stage-t').textContent = fmtTime(cur);
-        $('stage-d').textContent = fmtTime(total);
+        const elapsed = $('stage-t'), duration = $('stage-d');
+        const now = fmtTime(cur), end = fmtTime(total);
+        if (elapsed.textContent !== now) elapsed.textContent = now;
+        if (duration.textContent !== end) duration.textContent = end;
         if (total > 0) $('stage-fill').style.width = (cur / total * 100) + '%';
       },
       wake,
@@ -6141,6 +7046,60 @@
      宿主负责：玻璃按钮的显隐、面板渲染、localStorage 持久化（按形态编号）、
      变化时 postMessage({__c100:1, type:'setting', payload:{key, value}}) 给形态。
      ============================================================ */
+  /* ext（用户自建）形态是不透明源，宿主读不到它 contentWindow.__stagePanel。
+     这类形态可以在加载后主动发 {__c100:1,type:'panel',payload:{title,hint,items}}
+     递一份声明；这里存「最近一份 + 它属于哪个形态」，readSpec() 读不到时兜底。
+     只接形状合法的条目，声明为空就当没发过，宿主照旧只显示「画面」组。 */
+  let extPanelSpec = null;
+  function sanitizeExtPanel(payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const known = { switch: 1, range: 1, segment: 1, select: 1 };
+    const seen = new Set();
+    const items = [];
+    const source = Array.isArray(payload.items) ? payload.items.slice(0, 32) : [];
+    for (const raw of source) {
+      if (!raw || typeof raw !== 'object') continue;
+      const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+      if (!key || key.length > 40 || seen.has(key)) continue;
+      const type = typeof raw.type === 'string' ? raw.type : '';
+      if (!known[type]) continue;
+      const item = {
+        key,
+        type,
+        label: typeof raw.label === 'string' && raw.label ? raw.label.slice(0, 24) : key,
+      };
+      const defType = typeof raw.def;
+      if (defType === 'string' || defType === 'number' || defType === 'boolean') item.def = raw.def;
+      if (type === 'range') {
+        if (Number.isFinite(Number(raw.min))) item.min = Number(raw.min);
+        if (Number.isFinite(Number(raw.max))) item.max = Number(raw.max);
+        if (Number.isFinite(Number(raw.step)) && Number(raw.step) > 0) item.step = Number(raw.step);
+      }
+      if (type === 'segment' || type === 'select') {
+        const options = Array.isArray(raw.options) ? raw.options.slice(0, 8) : [];
+        const opts = [];
+        for (const option of options) {
+          if (!option || typeof option !== 'object') continue;
+          const valueType = typeof option.v;
+          if (valueType !== 'string' && valueType !== 'number') continue;
+          opts.push({
+            v: option.v,
+            t: typeof option.t === 'string' && option.t ? option.t.slice(0, 12) : String(option.v),
+          });
+        }
+        if (!opts.length) continue;
+        item.options = opts;
+      }
+      seen.add(key);
+      items.push(item);
+    }
+    if (!items.length) return null;
+    return {
+      title: typeof payload.title === 'string' ? payload.title.slice(0, 40) : '',
+      hint: typeof payload.hint === 'string' ? payload.hint.slice(0, 120) : '',
+      items,
+    };
+  }
   const StagePanel = (() => {
     /* ⚠️ 必须用 document.getElementById 而不是 $()：
        $() 拿不到元素时会返回一个 Proxy 假元素（所有属性都是函数），
@@ -7445,7 +8404,11 @@
       const f = $('stage-frame');
       if (!f || !f.contentWindow) return null;
       let sp = null;
-      try { sp = f.contentWindow.__stagePanel; } catch { return null; }
+      let opaque = false;
+      try { sp = f.contentWindow.__stagePanel; } catch { opaque = true; }
+      /* ext 形态读 contentWindow 会抛错（不透明源没有这个属性），改用它在加载后
+         主动递过来的那份声明；只用当前形态自己那一份，切形态不会串。 */
+      if ((opaque || !sp) && extPanelSpec && extPanelSpec.id === stageId) sp = extPanelSpec.spec;
       if (sp && Array.isArray(sp.items) && sp.items.length) {
         try {
           // 深拷贝一次，避免读到形态后来改动的对象
@@ -7456,6 +8419,9 @@
           })));
         } catch { return null; }
       }
+      /* 没有声明的 ext 形态保持旧行为：不补震动项，面板只显示宿主「画面」组。
+         （内置形态同源可读，走到这里时按老路补 shake。） */
+      if (opaque) return null;
       return normalizeSpec(null);
     }
 
@@ -7627,6 +8593,23 @@
       StageHost.wake();
       Player.toggle();
     }
+    // ext 形态主动递设置声明：只给当前舞台、只接合法条目，然后重走一次
+    // 和 ready 完全相同的渲染路径。同一份声明重复到达不重渲染，但每次都回 ack，
+    // 形态收到 ack 后撤掉它自己注入的设置面板，避免和宿主面板重复。
+    else if (d.type === 'panel') {
+      const spec2 = sanitizeExtPanel(d.payload);
+      if (spec2) {
+        const id = (StageHost.current && StageHost.current.id) || '';
+        const signature = id + '|' + JSON.stringify(spec2);
+        if (!extPanelSpec || extPanelSpec.signature !== signature) {
+          extPanelSpec = { id, signature, spec: spec2 };
+          try { StagePanel.sync(); } catch (err) { console.warn('[panel] ext sync failed', err); }
+        }
+        try {
+          stageFrame.contentWindow.postMessage({ __c100: 1, type: 'panel:ack', payload: { ok: true } }, '*');
+        } catch { /* 忽略 */ }
+      }
+    }
     else if (d.type === 'error') console.warn('[stage] 作品报错：', d.payload);
   });
 
@@ -7655,14 +8638,14 @@
         irisSwitch(it, () => applyStage(id));
       },
     });
-    popPicker.paint();
+    popPicker.refresh();
     document.addEventListener('lizi:stage-edition', () => {
-      popPicker.paint();
+      popPicker.refresh();
       if (popOpen) popPicker.sync(true);
     });
     /* AI 工坊存/删形态后重排一次，不然新做的形态要重开应用才出现在菜单里 */
     document.addEventListener('lizi:stages-refresh', () => {
-      popPicker.paint();
+      popPicker.refresh();
       if (popOpen) popPicker.sync(true);
     });
 
@@ -7738,28 +8721,63 @@
       const subOn = !!(subSw && subSw.getAttribute('aria-checked') === 'true');
       const timerSum = (window.LIZI_SLEEP_TIMER && typeof window.LIZI_SLEEP_TIMER.getSummary === 'function')
         ? window.LIZI_SLEEP_TIMER.getSummary() : '';
+      const psApi = window.LIZI_PITCH_SPEED;
+      const psOn = !!(psApi && typeof psApi.isActive === 'function' && psApi.isActive());
+      const psSum = (psApi && typeof psApi.getSummary === 'function') ? psApi.getSummary() : '1.0× 原调';
       const hasMini = !!(window.__desktop && window.__desktop.miniPlayer);
       const hasSing = !!(window.LIZI_SING && typeof window.LIZI_SING.open === 'function');
+      const hasVoiceSwap = !!(window.LIZI_VOICE_SWAP && typeof window.LIZI_VOICE_SWAP.open === 'function' && window.__desktop && window.__desktop.voiceSwap);
+      const hasRemix = !!(window.LIZI_REMIX && typeof window.LIZI_REMIX.open === 'function' && window.__desktop && window.__desktop.remix);
+      const hasMixSuite = !!(window.LIZI_MIXSUITE && typeof window.LIZI_MIXSUITE.open === 'function');
       const escT = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+      const isLite = !!window.__LIZI_LITE__;
       const rows = [
         {
           id: 'audio', name: '音质与音效', sub: '无损音质 · 均衡器预设', val: audioTag(), on: false,
           ico: '<path d="M4.5 7h8.5M17 7h2.5M4.5 12h3.5M12 12h7.5M4.5 17h6.5M15 17h4.5"/><circle cx="15" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="13" cy="17" r="2"/>',
         },
         {
-          id: 'videoexport', name: '视频导出', sub: '导出高清 MP4 歌词视频', val: '', on: false,
-          ico: '<rect x="3" y="6.5" width="18" height="13" rx="2.4"/><path d="M3 10.5h18"/><path d="M7.5 6.5 9.5 10.5M13 6.5l2 4"/><path d="m10.5 13 4 2.2-4 2.2z" fill="currentColor" stroke="none"/>',
-        },
-        {
-          id: 'spatial', name: '空间音频', sub: '3D 声场与环绕摆位', val: '', on: false,
-          ico: '<circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="3.2" ry="7.5"/><path d="M4.5 12h15"/>',
+          id: 'pitchspeed', name: '变调与变速', sub: '独立升降半音 · 倍速 · 黑胶联动', val: psSum, on: psOn,
+          ico: '<path d="M5 17a7 7 0 1 1 14 0"/><path d="M12 17l3.2-5.2"/><circle cx="12" cy="17" r="1.4" fill="currentColor" stroke="none"/><path d="M8.5 7.2v-2M15.5 7.2v-2"/>',
         },
       ];
+      if (!isLite) {
+        rows.push(
+          {
+            id: 'videoexport', name: '视频导出', sub: '导出高清 MP4 歌词视频', val: '', on: false,
+            ico: '<rect x="3" y="6.5" width="18" height="13" rx="2.4"/><path d="M3 10.5h18"/><path d="M7.5 6.5 9.5 10.5M13 6.5l2 4"/><path d="m10.5 13 4 2.2-4 2.2z" fill="currentColor" stroke="none"/>',
+          },
+          {
+            id: 'spatial', name: '空间音频', sub: '3D 声场与环绕摆位', val: '', on: false,
+            ico: '<circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="3.2" ry="7.5"/><path d="M4.5 12h15"/>',
+          }
+        );
+      }
       if (hasSing) {
         rows.push({
           id: 'sing', name: '人声跟唱', sub: '实时伴奏分轨与练唱', val: '', on: false,
           ico: '<rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M6 10.5a6 6 0 0 0 12 0M12 16.5v4M9 20.5h6"/>',
+        });
+      }
+      if (hasVoiceSwap) {
+        const swapOn = !!(window.LIZI_VOICE_SWAP.isActive && window.LIZI_VOICE_SWAP.isActive());
+        rows.push({
+          id: 'voiceswap', name: 'AI 换声', sub: '热门音色库与零样本克隆', val: swapOn ? '生效中' : '', on: swapOn,
+          ico: '<rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.5"/><path d="M3.8 6.5l1.6 1.6-1.6 1.6M20.2 6.5l-1.6 1.6 1.6 1.6"/>',
+        });
+      }
+      if (hasRemix) {
+        rows.push({
+          id: 'remix', name: 'AI 混音 Remix', sub: '两首歌自动对拍 · 伴奏人声合体', val: '', on: false,
+          ico: '<circle cx="7" cy="12" r="4.2"/><circle cx="17" cy="12" r="4.2"/><path d="M11.2 12h1.6"/>',
+        });
+      }
+      if (hasMixSuite) {
+        const msOn = !!(window.LIZI_MIXSUITE.isActive && window.LIZI_MIXSUITE.isActive());
+        rows.push({
+          id: 'mixsuite', name: 'LIZI 套混音台', sub: '分轨二次混音 · 自研插件链', val: msOn ? '生效中' : '', on: msOn,
+          ico: '<path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="8" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="10" y="13" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="16" y="6.5" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/>',
         });
       }
       rows.push(
@@ -7772,16 +8790,26 @@
           ico: '<circle cx="12" cy="13" r="7.2"/><path d="M12 9.5V13l2.4 1.6M9.5 3.8h5"/>',
         }
       );
+      if (phoneRemote) rows.push({id:'phoneRemote',name:'手机遥控',sub:'局域网扫码播控',val:'',on:false,ico:remoteIcon});
       if (hasMini) {
         rows.push({
           id: 'mini', name: '桌面迷你窗', sub: '右下角独立悬浮小窗', val: '', on: false,
           ico: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><rect x="11.5" y="11" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>',
         });
       }
-      rows.push({
-        id: 'more', name: '全部更多功能', sub: 'AI 工坊 · 破环解压 · 扩展组件', val: '↗', on: false,
-        ico: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',
-      });
+      if (isLite) {
+        const lSum = (window.LIZI_LITE_STAGES && typeof window.LIZI_LITE_STAGES.getSummary === 'function')
+          ? window.LIZI_LITE_STAGES.getSummary() : '按需下载';
+        rows.push({
+          id: 'litemgr', name: '按需形态库', sub: '管理已下载形态 · 释放本地空间', val: lSum, on: false,
+          ico: '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M4.5 16.5v1.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.5"/>',
+        });
+      } else {
+        rows.push({
+          id: 'more', name: '全部更多功能', sub: 'AI 工坊 · 破环解压 · 扩展组件', val: '↗', on: false,
+          ico: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',
+        });
+      }
 
       list.innerHTML = rows.map((r) => `
         <button class="stoolspop__item" type="button" data-st-act="${r.id}">
@@ -7821,6 +8849,11 @@
           if (act === 'audio') {
             setToolsPop(false);
             if (typeof EqUI !== 'undefined') EqUI.openSheet();
+          } else if (act === 'pitchspeed') {
+            setToolsPop(false);
+            if (window.LIZI_PITCH_SPEED && typeof window.LIZI_PITCH_SPEED.openPopover === 'function') {
+              window.LIZI_PITCH_SPEED.openPopover(btn);
+            }
           } else if (act === 'videoexport') {
             setToolsPop(false);
             if (window.LIZI_VIDEO_EXPORT) window.LIZI_VIDEO_EXPORT.open();
@@ -7830,6 +8863,15 @@
           } else if (act === 'sing') {
             setToolsPop(false);
             if (window.LIZI_SING && typeof window.LIZI_SING.open === 'function') window.LIZI_SING.open();
+          } else if (act === 'voiceswap') {
+            setToolsPop(false);
+            if (window.LIZI_VOICE_SWAP && typeof window.LIZI_VOICE_SWAP.open === 'function') window.LIZI_VOICE_SWAP.open();
+          } else if (act === 'remix') {
+            setToolsPop(false);
+            if (window.LIZI_REMIX && typeof window.LIZI_REMIX.open === 'function') window.LIZI_REMIX.open();
+          } else if (act === 'mixsuite') {
+            setToolsPop(false);
+            if (window.LIZI_MIXSUITE && typeof window.LIZI_MIXSUITE.open === 'function') window.LIZI_MIXSUITE.open();
           } else if (act === 'sub') {
             const subSw = document.getElementById('set-stage-subtitle');
             if (subSw) subSw.click();
@@ -7844,6 +8886,14 @@
             const mb = document.getElementById('imm-play-mini');
             if (mb) mb.click();
             else if (window.__desktop && window.__desktop.miniPlayer) window.__desktop.miniPlayer.toggle();
+          } else if (act === 'litemgr') {
+            setToolsPop(false);
+            if (window.LIZI_LITE_STAGES && typeof window.LIZI_LITE_STAGES.openManager === 'function') {
+              window.LIZI_LITE_STAGES.openManager();
+            }
+          } else if (act === 'phoneRemote') {
+            setToolsPop(false);
+            openPhoneRemote();
           } else if (act === 'more') {
             setToolsPop(false);
             show('tools');
@@ -7867,7 +8917,7 @@
 
   /* ---- 迷你播放器：切歌 + 拖时间轴（和播放页共用一份 Player 状态） ---- */
   $('stage-play').addEventListener('click', () => Player.toggle());
-  $('stage-prev').addEventListener('click', () => Player.prev());
+  $('stage-prev').addEventListener('click', () => playPrevious());
   $('stage-next').addEventListener('click', () => Player.next());
   {
     const tr = $('stage-track');
@@ -9214,7 +10264,7 @@
     hotNavBtn.className = 'setnav__item';
     hotNavBtn.type = 'button';
     hotNavBtn.dataset.sec = 'set-sec-hotupdate';
-    hotNavBtn.innerHTML = '<svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.4 6.3M3 12a9 9 0 0 1 15.4-6.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span class="setnav__label">在线热更新</span>';
+    hotNavBtn.innerHTML = '<svg class="setnav__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.4 6.3M3 12a9 9 0 0 1 15.4-6.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span class="setnav__label">更新</span>';
     const aboutBtn = setNav.querySelector('[data-sec="set-sec-about"]');
     if (aboutBtn && aboutBtn.parentNode === setNav) setNav.insertBefore(hotNavBtn, aboutBtn);
     else setNav.appendChild(hotNavBtn);
@@ -9228,7 +10278,7 @@
 
   const SET_CATEGORIES = [
     { id: 'accounts', label: '账号与音源', ids: ['set-sec-account', 'set-sec-platform'] },
-    { id: 'playback', label: '播放与画面', ids: ['set-sec-audio', 'set-sec-timer', 'set-sec-nowlayout', 'set-sec-picture', 'set-sec-stagelyric'] },
+    { id: 'playback', label: '播放与画面', ids: ['set-sec-audio', 'set-sec-timer', 'set-sec-nowlayout', 'set-sec-ring', 'set-sec-picture', 'set-sec-stagelyric'] },
     { id: 'appearance', label: '外观与界面', ids: ['set-sec-look', 'set-sec-lookpanel'] },
     { id: 'support', label: '引导与关于', ids: ['set-sec-guide', 'set-sec-help', 'set-sec-hotupdate', 'set-sec-about'] },
   ];
@@ -9296,6 +10346,11 @@
       });
       moveNodes(dCapi.body, [capiRow, capiBox]);
       inner.appendChild(dCapi.sec);
+    }
+    if (window.LIZI_JS_SOURCES?.mount) {
+      const drawer = createSubDrawer('plat-sub-js', '自定义 JS 音源');
+      inner.appendChild(drawer.sec);
+      window.LIZI_JS_SOURCES.mount(drawer.body);
     }
   }
 
@@ -9439,7 +10494,7 @@
     if (cardId === 'set-sec-lookpanel') return 'L1–L5 合成层精调';
     if (cardId === 'set-sec-guide') return '上手引导 · 登录引导';
     if (cardId === 'set-sec-help') return '快捷键与常见说明';
-    if (cardId === 'set-sec-about') return '版本与运行环境';
+    if (cardId === 'set-sec-about') return '运行环境与诊断';
     return '';
   }
 
@@ -9653,6 +10708,17 @@
   document.querySelectorAll('[data-lyric-blur]').forEach((sw) =>
     sw.addEventListener('click', () => setLyricBlur(!lyricBlurOn())));
   paintLyricBlurSwitches();
+
+  const aiLyricsSwitch = $('set-ai-lyrics');
+  if (aiLyricsSwitch && Player.aiLyrics) {
+    const paint = () => aiLyricsSwitch.setAttribute('aria-checked', String(Player.aiLyrics.enabled));
+    paint();
+    $('set-ai-lyrics-row').hidden = false;
+    aiLyricsSwitch.addEventListener('click', () => {
+      Player.aiLyrics.setEnabled(!Player.aiLyrics.enabled);
+      paint();
+    });
+  }
 
   /* ---- VIP 提示（lizi.playbackTip）----
      默认开；'0' 才是关。关掉后 vip-notice.js 不再弹右下角
@@ -10892,10 +11958,14 @@
         if (box) box.innerHTML = '<span>已确认</span>';
         setStatus('已确认，正在保存登录态…', 'is-ok');
         let h;
-        try { h = await API.harvest(key); }
+        try {
+          h = d.loggedIn === true && d.profile
+            ? {ok:true,profile:d.profile}
+            : await API.harvest(key);
+        }
         catch (e) { h = { ok: false, message: (e && e.message) || String(e) }; }
         if (!h || h.ok !== true) {
-          setStatus((h && h.message) || '登录态收尾失败，请改用「粘贴 Cookie」', 'is-error');
+          setStatus(h?.reason === 'not-authorized' ? '确认结果已失效，请刷新二维码后重新扫码' : '未能完成登录，请检查网络后刷新二维码', 'is-error');
           return;
         }
         setStatus('登录成功', 'is-ok');
@@ -11749,12 +12819,18 @@
     const bq = $('btn-queue');
     qb.hidden = !on;
     lb.hidden = on;
+    if (!on && flowEnabled() && lb.querySelector('.ly.is-active')) jumpLyricToActive();
     bq.setAttribute('aria-pressed', String(on));
     if (on) renderQueue();          // 队列会随播放变化，每次打开都重排
     updateQueueCount();
   }
   if (btnQueue && btnQueue.addEventListener) {
     btnQueue.addEventListener('click', () => {
+      if (flowEnabled() && document.body.classList.contains('phone-single') && $('ntr-queue')) {
+        setDrawer(false);
+        $('ntr-queue').click();
+        return;
+      }
       const open = $('queue').hidden;       // 当前收起 → 这次是打开
       setDrawer(false);                     // 抽屉先收回去，别和面板叠着
       setQueuePane(open);
@@ -11793,911 +12869,10 @@
     });
   });
 
-  /* ---- 形态长廊：球面画廊 ----
-     626 个形态铺在一颗球面上，不是平面墙：
-       · 经度 33 列（11 组 × 3 格，组内 2:1 + 1:1 + 1:1 / 1:1 + 1:1 + 2:1 交替，
-         组间留白），纬度 19 行，共 627 个槽位
-       · (lon, lat) → 单位球坐标 → yaw/pitch → 透视投影 → 屏幕上的
-         translate3d(...) scale(...) rotateY(...)
-       · 横向无限转（经度取模），纵向夹在 ±80°
-       · 每格一个实时 iframe，只给朝前、在视口内、靠近镜头的一小撮挂载
-     切换形态仍然藏在圆形蒙版后面。 */
-  const pick = $('stage-pick');
-  const pickGrid = $('stage-pick-grid');
-  const pickScroll = $('stage-pick-scroll');
-  const pickSub = $('stage-pick-sub');
-  const pickTabs = $('stage-pick-tabs');
-  const pickEmpty = $('stage-pick-empty');
-  const pickEmptyT = $('stage-pick-empty-t');
-  const pickEmptyD = $('stage-pick-empty-d');
-  const pickSearch = $('stage-pick-search');
-  const pickSearchBtn = $('stage-pick-search-btn');
-  const pickQ = $('stage-pick-q');
-  const pickClear = $('stage-pick-clear');
-  const pickPreview = $('stage-pick-preview');
-  const pickPreviewStage = $('stage-pick-preview-stage');
-  const pickPreviewFrame = $('stage-pick-preview-frame');
-  const pickPreviewNum = $('stage-pick-preview-num');
-  const pickPreviewId = $('stage-pick-preview-id');
-  const pickPreviewName = $('stage-pick-preview-name');
-  const pickPreviewDesc = $('stage-pick-preview-desc');
-  const pickPreviewSong = $('stage-pick-preview-song');
-  const pickPreviewFail = $('stage-pick-preview-fail');
+  /* 形态菜单和舞台转场。形态长廊由 forms-labs 承载。 */
   const menuBtn = $('btn-stage-menu');
   const menuVal = $('stage-current');
   const iris = $('stage-iris');
-
-  /* 传统播放器没有 canvas，不是「形态」，不放进球面；
-     它仍然留在播放页抽屉的「进入形态」下拉里。 */
-  /* 发行版白名单 / 开发者版全集，顺序按 STAGE_RELEASE_ORDER（见文件上方）。
-     切换 edition 时重建球面；已保存的形态仍由 StageHost 按 id 加载。 */
-  let PICK_STAGES = stageMenuList(false);
-  let pickedStage = new Map(PICK_STAGES.map((s) => [s.id, s]));
-  document.addEventListener('lizi:stage-edition', () => {
-    PICK_STAGES = stageMenuList(false);
-    pickedStage = new Map(PICK_STAGES.map((s) => [s.id, s]));
-    if (typeof updatePickSub === 'function') updatePickSub(PICK_STAGES.length);
-    if (pickOpen) applyPickFilter();
-  });
-  /* AI 工坊存/删形态：球面也要重排（新形态排在最前几格，一进来就看得到） */
-  document.addEventListener('lizi:stages-refresh', () => {
-    PICK_STAGES = stageMenuList(false);
-    pickedStage = new Map(PICK_STAGES.map((s) => [s.id, s]));
-    if (typeof updatePickSub === 'function') updatePickSub(PICK_STAGES.length);
-    if (pickOpen) applyPickFilter();
-  });
-
-  /* 球面参数：33 × 19 = 627 槽位（当前 626 个形态，留一个空位）。
-     每组 3 格的经度总宽 = 4A，组间再留 0.55A。 */
-  const PICK_ROWS = 19;
-  const PICK_GROUPS = 11;
-  const PICK_COLS = PICK_GROUPS * 3;
-  const PICK_A = (Math.PI * 2) / (PICK_GROUPS * 4.55);
-  const PICK_LAT_STEP = Math.PI / PICK_ROWS;
-  const PICK_ROW_PATTERNS = [[2, 1, 1], [1, 1, 2]];
-  const PICK_GROUP_GAP = PICK_A * 0.55;
-  const PICK_H_RATIO = 0.84;
-  const PICK_TAU = Math.PI * 2;
-  const PICK_PITCH_MAX = (80 * Math.PI) / 180;
-  const PICK_MAX_ANGLE = 0.34;          // 只给 cos(离镜头角) > 0.34 的格子挂载（约 70°）
-  const PICK_RECONCILE_MS = 120;
-  const PICK_VIRTUAL_W = 1280;
-  const PICK_VIRTUAL_H = 800;
-  const PICK_BASE_SQ_W = 160;
-  const PICK_BASE_H = 176;
-  const PICK_BASE_WIDE = 320;
-  const PICK_TIMEOUT = 9000;
-  /* DOM 由浏览器按设备像素渲染；保留 2 的上限，避免以后接 canvas 兜底时忘记 */
-  const PICK_DPR = Math.min(2, window.devicePixelRatio || 1);
-  const PICK_REDUCED = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-
-  let pickCards = new Map();             // id -> cell
-  let pickCells = [];                    // 按槽位顺序
-  let pickYaw = 0;
-  let pickPitch = 0;
-  let pickVelYaw = 0;
-  let pickVelPitch = 0;
-  let pickDragging = false;
-  let pickDragged = false;
-  let pickCaptured = false;
-  let pickDragId = 0;
-  let pickDragStartX = 0;
-  let pickDragStartY = 0;
-  let pickDragLastX = 0;
-  let pickDragLastY = 0;
-  let pickLastMoveT = 0;
-  let pickRaf = 0;
-  let pickLastT = 0;
-  let pickNeedsRender = true;
-  let pickLastVisAt = 0;
-  let pickSuppressClick = 0;
-  let pickViewportW = 0;
-  let pickViewportH = 0;
-  let pickSphereR = 0;
-  let pickSphereCx = 0;
-  let pickSphereCy = 0;
-
-  pickGrid.style.setProperty('--pick-dpr', String(PICK_DPR));
-
-  /* 建球：list 已经过 tab / 搜索过滤。从赤道、正面开始向两极 / 两侧铺，
-     这样搜索只剩几个结果时它们也在镜头正前方，而不是缩在极点的细缝里。
-     全量 626 个时所有槽位都会填满，视觉上仍是完整的球。
-     奇数行和偶数行的 2:1 位置左右交替，保持参考站 2:1 + 1:1 的混排。 */
-  const PICK_ROW_ORDER = (() => {
-    const mid = (PICK_ROWS - 1) / 2;
-    const out = [mid];
-    for (let d = 1; d < PICK_ROWS; d++) {
-      if (mid + d < PICK_ROWS) out.push(mid + d);
-      if (mid - d >= 0) out.push(mid - d);
-    }
-    return out;
-  })();
-  const PICK_GROUP_ORDER = [5, 6, 4, 7, 3, 8, 2, 9, 1, 10, 0];
-
-  function buildSphere(list) {
-    pickGrid.innerHTML = '';
-    pickCards = new Map();
-    pickCells = [];
-    let idx = 0;
-    for (let r = 0; r < PICK_ROW_ORDER.length && idx < list.length; r++) {
-      const row = PICK_ROW_ORDER[r];
-      const lat = Math.PI / 2 - (row + 0.5) * PICK_LAT_STEP;
-      const cosLat = Math.cos(lat);
-      const sinLat = Math.sin(lat);
-      const pattern = PICK_ROW_PATTERNS[row % 2];
-      for (let gi = 0; gi < PICK_GROUP_ORDER.length && idx < list.length; gi++) {
-        const g = PICK_GROUP_ORDER[gi];
-        let cellStart = -Math.PI + g * (4 * PICK_A + PICK_GROUP_GAP);
-        for (let k = 0; k < 3 && idx < list.length; k++) {
-          const wide = pattern[k] === 2;
-          const widthAng = (wide ? 2 : 1) * PICK_A;
-          const lon = cellStart + widthAng / 2;
-          cellStart += widthAng;
-          const s = list[idx++];
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.className = 'pickcell' + (wide ? ' pickcell--wide' : '');
-          el.dataset.id = s.id;
-          el.setAttribute('aria-label', s.id + ' · ' + s.name);
-          el.innerHTML =
-            '<span class="pickcell__art">' +
-              '<span class="pickcell__on">' + '</span>' +
-              '<span class="pickcell__fail">' + s.id + '</span>' +
-              '<span class="pickcell__meta"><b>' + s.name + '</b><i>' + s.id + '</i></span>' +
-            '</span>';
-          pickGrid.appendChild(el);
-          const cell = {
-            id: s.id, stage: s, el, art: el.querySelector('.pickcell__art'),
-            wide, widthAng, lon, lat,
-            x: cosLat * Math.sin(lon), y: sinLat, z: cosLat * Math.cos(lon),
-            cosLat, z2: -1, sx: 0, sy: 0, w: 0, h: 0,
-            onScreen: false, failed: false,
-          };
-          pickCards.set(s.id, cell);
-          pickCells.push(cell);
-        }
-      }
-    }
-  }
-
-  function markCurrent(id) {
-    for (const [cid, cell] of pickCards) {
-      const on = cid === id;
-      cell.el.classList.toggle('is-on', on);
-      if (on) cell.el.setAttribute('aria-current', 'true');
-      else cell.el.removeAttribute('aria-current');
-    }
-  }
-
-  /* ---- 筛选 / 搜索 ----
-     以后接元数据：在 STAGES 项上补 meta.featured / meta.category / meta.tags，
-     这里就是唯一的筛选入口；球面、计数、空态都不用再改。
-     搜索 / 切 tab 后重建整颗球并卸载全部预览。 */
-  const TAB_FILTER = {
-    all: () => true,
-    featured: (s) => !!(s.meta && s.meta.featured),
-    category: (s) => !!(s.meta && (s.meta.category || (s.meta.tags && s.meta.tags.length))),
-  };
-
-  let pickOpen = false;
-  let pickTab = 'all';
-  let pickQuery = '';
-  let pickSearchOpen = false;
-  let pickSearchTimer = 0;
-  let pickReturnFocus = null;
-
-  function stageMatches(s) {
-    if (!s || !TAB_FILTER[pickTab](s)) return false;
-    const q = pickQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (s.id + ' ' + s.name + ' ' + s.desc).toLowerCase().includes(q);
-  }
-
-  function emptyCopy() {
-    if (pickTab === 'featured') return ['精选还在整理，先留空', '以后会按编辑推荐和形态元数据筛选。'];
-    if (pickTab === 'category') return ['分类还在整理，先留空', '以后会按构图、配色、节奏等形态元数据分组。'];
-    return ['没有匹配的形态', '换个关键词试试，或者切回「全部」。'];
-  }
-
-  function updatePickSub(n) {
-    if (pickTab === 'all' && !pickQuery.trim()) pickSub.textContent = PICK_STAGES.length + ' 个形态 · 拖动旋转';
-    else pickSub.textContent = '共 ' + PICK_STAGES.length + ' 个 · 匹配 ' + n + ' 个';
-  }
-
-  function centerOnCell(cell) {
-    if (!cell) return;
-    pickYaw = cell.lon;
-    pickPitch = Math.max(-PICK_PITCH_MAX, Math.min(PICK_PITCH_MAX, cell.lat));
-    pickVelYaw = 0;
-    pickVelPitch = 0;
-  }
-
-  function applyPickFilter(opts) {
-    const o = opts || {};
-    const list = PICK_STAGES.filter(stageMatches);
-    buildSphere(list);
-    unmountAllGrid();
-    const empty = list.length === 0;
-    pickEmpty.hidden = !empty;
-    if (empty) {
-      const copy = emptyCopy();
-      pickEmptyT.textContent = copy[0];
-      pickEmptyD.textContent = copy[1];
-    }
-    updatePickSub(list.length);
-    if (!empty && o.center !== false) {
-      const curId = StageHost.current ? StageHost.current.id : '';
-      centerOnCell(pickCards.get(curId) || pickCards.get(list[0].id));
-    }
-    markCurrent(StageHost.current ? StageHost.current.id : 'classic');
-    pickNeedsRender = true;
-    kickPick();
-    requestAnimationFrame(() => {
-      if (!pickOpen || previewing) return;
-      renderSphere();
-      updateVisibleSet();
-    });
-  }
-
-  function setPickTab(tab) {
-    if (!TAB_FILTER[tab]) tab = 'all';
-    pickTab = tab;
-    pickTabs.querySelectorAll('.stagepick__tab').forEach((b) => {
-      const on = b.dataset.tab === tab;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on ? 0 : -1;
-    });
-    applyPickFilter({ center: true });
-  }
-
-  function setPickSearchOpen(open) {
-    pickSearchOpen = open;
-    pickSearch.hidden = !open;
-    pickSearchBtn.classList.toggle('is-on', open);
-    pickSearchBtn.setAttribute('aria-expanded', String(open));
-    if (open) {
-      requestAnimationFrame(() => {
-        pickQ.focus({ preventScroll: true });
-        pickQ.select();
-      });
-      return;
-    }
-    clearTimeout(pickSearchTimer);
-    if (pickQ.value) {
-      pickQ.value = '';
-      pickQuery = '';
-      applyPickFilter({ center: true });
-    }
-    pickSearchBtn.focus({ preventScroll: true });
-  }
-
-  function resetPickUI() {
-    pickTab = 'all';
-    pickTabs.querySelectorAll('.stagepick__tab').forEach((b) => {
-      const on = b.dataset.tab === 'all';
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on ? 0 : -1;
-    });
-    pickQuery = '';
-    pickQ.value = '';
-    pickSearchOpen = false;
-    pickSearch.hidden = true;
-    pickSearchBtn.classList.remove('is-on');
-    pickSearchBtn.setAttribute('aria-expanded', 'false');
-  }
-
-  function openPick() {
-    if (pickOpen) return;
-    pickOpen = true;
-    pickReturnFocus = document.activeElement && document.activeElement.focus ? document.activeElement : null;
-    resetPickUI();
-    pick.hidden = false;
-    pickPreview.hidden = true;
-    pickPreview.classList.remove('is-open');
-    pickPreview.setAttribute('aria-hidden', 'true');
-    /* 锁住底下的滚动，否则滚轮穿过面板把歌单滚走了 */
-    document.documentElement.classList.add('is-picking');
-    pickYaw = 0;
-    pickPitch = 0;
-    pickVelYaw = 0;
-    pickVelPitch = 0;
-    applyPickFilter({ center: true });
-    startPreviewTicker();
-    requestAnimationFrame(() => {
-      pick.classList.add('is-open');
-      renderSphere();
-      updateVisibleSet();
-      const x = $('stage-pick-x');
-      if (x && x.focus) x.focus({ preventScroll: true });
-    });
-  }
-
-  function closePick() {
-    if (!pickOpen) return;
-    if (previewing) closePreview({ silent: true });
-    pickOpen = false;
-    clearTimeout(pickSearchTimer);
-    stopPreviewTicker();
-    stopPickLoop();
-    pickDragging = false;
-    pickDragId = 0;
-    pickScroll.classList.remove('is-dragging');
-    unmountAllGrid();
-    unmountHero();
-    pick.classList.remove('is-open');
-    document.documentElement.classList.remove('is-picking');
-    clearTimeout(pick.__hideT);
-    pick.__hideT = setTimeout(() => { if (!pickOpen) pick.hidden = true; }, 280);
-    const back = pickReturnFocus;
-    pickReturnFocus = null;
-    if (back && document.contains(back) && back.focus) {
-      try { back.focus({ preventScroll: true }); } catch { /* 忽略 */ }
-    } else if (menuBtn) {
-      menuBtn.focus({ preventScroll: true });
-    }
-  }
-
-  /* ======================= 球面预览管理器 =======================
-     每格 = 一个 iframe：固定 1280×800 虚拟视口，外层固定基座 + overflow:hidden，
-     JS 用 max(基座宽/1280, 基座高/800) 的 scale 做 cover 居中裁切，2:1 / 1:1 都不拉伸。
-     iframe pointer-events:none，点击一律由外层格子接。
-     协议与真正舞台一致：只认自己 iframe 的 ready；ready 后发 init，共享 100ms 定时器发 tick。
-     预览从不发音频 / beat / live，也不碰 #stage-frame。 */
-  const previewSources = new WeakMap();
-  const mounted = new Map();            // 已挂载的球面预览：id -> entry
-  let previewing = null;                // 当前整屏预览的形态
-  let heroEntry = null;
-  let previewHideT = 0;
-  let previewTick = 0;
-  let lastPreviewSig = '';
-
-  /** 和 StageHost.pushInit 完全同构：当前歌曲 / 主色 / 带时长的歌词行 */
-  function initPayload() {
-    const tr = Player.state.queue[Player.state.index];
-    const ls = Player.state.lyric || [];
-    return {
-      song: tr ? { id: tr.id, name: tr.name, album: tr.album || '', artists: tr.artists, cover: tr.cover } : null,
-      accent: accentRgb || [150, 165, 255],
-      lines: ls.map((l, i) => ({
-        t: l.t,
-        dur: l.dur || (ls[i + 1] ? Math.max(0.4, ls[i + 1].t - l.t) : 6),
-        text: l.text,
-        chars: l.chars ? l.chars.map((c) => ({ c: c.c, t: c.t })) : null,
-      })),
-      duration: Player.audio.duration || 0,
-    };
-  }
-
-  /** 轻量签名：tick 每秒 10 次，不能每次都把整份歌词 + 逐字时间建一遍。
-      和 StageHost.pushInit 用的是同一组判据，只在真正需要时再建完整 payload。 */
-  function currentInitSig() {
-    const tr = Player.state.queue[Player.state.index];
-    const ls = Player.state.lyric || [];
-    return [
-      tr ? tr.id : 0,
-      ls.length,
-      ls.length ? ls[0].t : 0,
-      ls.length ? ls[ls.length - 1].t : 0,
-      ls.length && ls[0].chars ? ls[0].chars.length : 0,
-      accentRgb ? accentRgb.join(',') : '',
-    ].join('|');
-  }
-
-  function send(entry, type, payload) {
-    if (!entry || !entry.iframe || !entry.iframe.contentWindow) return;
-    try { entry.iframe.contentWindow.postMessage({ __c100: 1, type, payload }, '*'); } catch { /* 忽略 */ }
-  }
-
-  /** 固定虚拟视口 → 基座的 cover 变换（居中裁切，绝不拉伸） */
-  function fitEntry(entry) {
-    if (!entry || !entry.wrap) return;
-    const w = entry.wrap.offsetWidth || 1;
-    const h = entry.wrap.offsetHeight || 1;
-    const s = Math.max(w / PICK_VIRTUAL_W, h / PICK_VIRTUAL_H);
-    entry.iframe.style.transform =
-      'translate(' + ((w - PICK_VIRTUAL_W * s) / 2).toFixed(2) + 'px,' +
-      ((h - PICK_VIRTUAL_H * s) / 2).toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
-  }
-
-  function previewMax() {
-    const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-    return innerWidth <= 760 || coarse ? 5 : 10;
-  }
-
-  function mountGrid(id) {
-    if (!pickOpen || previewing || document.hidden) return;
-    const cell = pickCards.get(id);
-    if (!cell || cell.failed || mounted.has(id) || mounted.size >= previewMax()) return;
-    const s = cell.stage;
-    if (!s || !s.url) return;
-
-    const art = cell.art;
-    const iframe = document.createElement('iframe');
-    iframe.className = 'pickcell__frame';
-    iframe.title = s.name;
-    iframe.tabIndex = -1;
-    iframe.setAttribute('aria-hidden', 'true');
-    art.classList.remove('is-live', 'is-failed');
-    art.classList.add('is-loading');
-    art.appendChild(iframe);
-
-    const entry = { key: id, id, iframe, wrap: art, cell, ready: false, failed: false, hero: false, timeout: 0 };
-    mounted.set(id, entry);
-    const win = iframe.contentWindow;
-    if (win) previewSources.set(win, entry);
-    iframe.src = s.url;                  // 每次挂载只加载一次；卸载重进会重新加载
-    fitEntry(entry);
-    entry.timeout = setTimeout(() => {
-      if (entry.ready || mounted.get(id) !== entry) return;
-      /* 单个 iframe 失败只留编号空壳，不占并发位、不阻塞整颗球 */
-      entry.failed = true;
-      cell.failed = true;
-      clearTimeout(entry.timeout);
-      try { previewSources.delete(iframe.contentWindow); } catch { /* 忽略 */ }
-      try { iframe.removeAttribute('src'); } catch { /* 忽略 */ }
-      iframe.remove();
-      if (mounted.get(id) === entry) mounted.delete(id);
-      art.classList.remove('is-loading', 'is-live');
-      art.classList.add('is-failed');
-    }, PICK_TIMEOUT);
-  }
-
-  function unmountEntry(entry) {
-    if (!entry) return;
-    if (mounted.get(entry.key) === entry) mounted.delete(entry.key);
-    clearTimeout(entry.timeout);
-    entry.ready = false;
-    try { previewSources.delete(entry.iframe.contentWindow); } catch { /* 忽略 */ }
-    try { entry.iframe.removeAttribute('src'); } catch { /* 忽略 */ }
-    entry.iframe.remove();
-    entry.wrap.classList.remove('is-live', 'is-loading');
-  }
-
-  function unmountAllGrid() {
-    for (const entry of Array.from(mounted.values())) unmountEntry(entry);
-  }
-
-  function onPreviewReady(entry) {
-    if (!entry || entry.ready) return;
-    if (entry.hero) {
-      if (!previewing || previewing.id !== entry.id) return;
-    } else if (!pickOpen || previewing || mounted.get(entry.id) !== entry) {
-      return;
-    }
-    entry.ready = true;
-    clearTimeout(entry.timeout);
-    entry.wrap.classList.remove('is-loading', 'is-failed');
-    entry.wrap.classList.add('is-live');
-    if (entry.hero) pickPreviewFail.hidden = true;
-
-    lastPreviewSig = currentInitSig();
-    send(entry, 'init', initPayload());
-    send(entry, 'tick', { time: Player.audio.currentTime || 0, playing: !Player.audio.paused });
-  }
-
-  window.addEventListener('message', (e) => {
-    const d = e.data;
-    if (!d || d.__c100 !== 1 || d.type !== 'ready') return;
-    const entry = previewSources.get(e.source);
-    if (entry) onPreviewReady(entry);
-  });
-
-  function previewFrameTick() {
-    if (!pickOpen || document.hidden) return;
-    const sig = currentInitSig();
-    if (sig !== lastPreviewSig) {
-      lastPreviewSig = sig;
-      const p = initPayload();
-      mounted.forEach((entry) => { if (entry.ready) send(entry, 'init', p); });
-      if (heroEntry && heroEntry.ready) send(heroEntry, 'init', p);
-      if (previewing) fillPreviewSong();
-    }
-    const time = Player.audio.currentTime || 0;
-    const playing = !Player.audio.paused;
-    mounted.forEach((entry) => { if (entry.ready) send(entry, 'tick', { time, playing }); });
-    if (heroEntry && heroEntry.ready) send(heroEntry, 'tick', { time, playing });
-  }
-
-  function startPreviewTicker() {
-    if (previewTick) return;
-    lastPreviewSig = '';
-    previewTick = setInterval(previewFrameTick, 100);
-  }
-
-  function stopPreviewTicker() {
-    if (previewTick) clearInterval(previewTick);
-    previewTick = 0;
-    lastPreviewSig = '';
-  }
-
-  /* ---- 球面投影 ----
-     相机在 z = 2.4R，焦距 1.4R，正面格子的透视比例正好是 1，越靠边越小。
-     赤道最宽、两极变窄；水平方向再随朝向收窄一次。 */
-  function pickViewport() {
-    const vw = innerWidth;
-    const vh = innerHeight;
-    const mobile = vw <= 760;
-    const R = mobile ? Math.max(vw * 0.95, vh * 0.62) : Math.max(vw * 0.62, vh * 0.86);
-    /* 球心放在 header 以下的剩余区域中间，不让顶部 180 / 90px 的细线 header 白占 */
-    const headerH = mobile ? 90 : 180;
-    return { vw, vh, mobile, R, cx: vw / 2, cy: headerH + (vh - headerH) * 0.5 };
-  }
-
-  function renderSphere() {
-    const vp = pickViewport();
-    pickViewportW = vp.vw;
-    pickViewportH = vp.vh;
-    pickSphereR = vp.R;
-    pickSphereCx = vp.cx;
-    pickSphereCy = vp.cy;
-    const D = vp.R * 2.4;
-    const F = vp.R * 1.4;
-    const cyaw = Math.cos(pickYaw);
-    const syaw = Math.sin(pickYaw);
-    const cp = Math.cos(pickPitch);
-    const sp = Math.sin(pickPitch);
-    const rowH = vp.R * PICK_LAT_STEP * PICK_H_RATIO;
-
-    for (let i = 0; i < pickCells.length; i++) {
-      const c = pickCells[i];
-      const x1 = c.x * cyaw - c.z * syaw;
-      const z1 = c.x * syaw + c.z * cyaw;
-      const y2 = c.y * cp - z1 * sp;
-      const z2 = c.y * sp + z1 * cp;
-      c.z2 = z2;
-
-      if (z2 <= 0.02) {
-        if (c.onScreen) { c.onScreen = false; c.el.style.display = 'none'; }
-        continue;
-      }
-
-      const p = F / (D - z2 * vp.R);
-      const sx = vp.cx + x1 * vp.R * p;
-      const sy = vp.cy - y2 * vp.R * p;
-      /* 经度切向在屏幕上的长度 ∝ cos(lat)·cos(dLon)：
-         赤道最宽、两极变窄、转到侧面再收窄一次。 */
-      const dLon = ((c.lon - pickYaw + Math.PI) % PICK_TAU + PICK_TAU) % PICK_TAU - Math.PI;
-      const cosDLon = Math.max(0.04, Math.cos(dLon));
-      const w = (c.wide ? 2 : 1) * vp.R * PICK_A * Math.max(0.1, c.cosLat) * cosDLon * p;
-      /* 纬向切向 ∝ |cos(lat - pitch)|，所以从赤道看两极会压扁，转到两极附近又恢复 */
-      const h = rowH * Math.max(0.12, Math.abs(Math.cos(c.lat - pickPitch))) * p;
-      const halfW = w * 0.5;
-      const halfH = h * 0.5;
-      c.sx = sx; c.sy = sy; c.w = w; c.h = h;
-
-      if (sx < -halfW || sx > vp.vw + halfW || sy < -halfH || sy > vp.vh + halfH) {
-        if (c.onScreen) { c.onScreen = false; c.el.style.display = 'none'; }
-        continue;
-      }
-
-      if (!c.onScreen) { c.onScreen = true; c.el.style.display = 'block'; }
-
-      /* 经度差决定绕 Y 的倾角，像球面上的格子侧过去 */
-      const ry = Math.max(-48, Math.min(48, dLon * (180 / Math.PI) * 0.5));
-      const baseW = c.wide ? PICK_BASE_WIDE : PICK_BASE_SQ_W;
-      const scaleX = w / baseW;
-      const scaleY = h / PICK_BASE_H;
-      const tx = sx - baseW / 2;
-      const ty = sy - PICK_BASE_H / 2;
-      c.el.style.opacity = String(Math.min(1, Math.max(0.1, (z2 - 0.02) / 0.22)));
-      c.el.style.zIndex = String(1000 + Math.round(z2 * 1000));
-      c.el.style.transform =
-        'translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0) ' +
-        'scale(' + scaleX.toFixed(4) + ',' + scaleY.toFixed(4) + ') ' +
-        'rotateY(' + ry.toFixed(2) + 'deg)';
-    }
-  }
-
-  /* ---- 可见集合：只给正面、在视口内、离球心不远的一小撮挂 iframe ----
-     旋转时每 120ms 重算一次，不每帧重建；背面 / 远处只留空壳。 */
-  function updateVisibleSet() {
-    if (!pickOpen || previewing || document.hidden) return;
-    const max = previewMax();
-    const vw = pickViewportW || innerWidth;
-    const vh = pickViewportH || innerHeight;
-    const cand = [];
-    for (let i = 0; i < pickCells.length; i++) {
-      const c = pickCells[i];
-      if (!c.onScreen || c.z2 < PICK_MAX_ANGLE) continue;
-      if (c.sx < -c.w * 0.25 || c.sx > vw + c.w * 0.25) continue;
-      if (c.sy < -c.h * 0.25 || c.sy > vh + c.h * 0.25) continue;
-      if (Math.hypot(c.sx - pickSphereCx, c.sy - pickSphereCy) > pickSphereR * 1.05) continue;
-      cand.push(c);
-    }
-    cand.sort((a, b) => b.z2 - a.z2);
-
-    /* 多留 3 个缓冲，避免拖动时轻微换序导致反复卸载 / 重挂 */
-    const keep = new Set();
-    for (let i = 0; i < cand.length && i < max + 3; i++) keep.add(cand[i].id);
-    for (const entry of Array.from(mounted.values())) {
-      if (!keep.has(entry.id)) unmountEntry(entry);
-    }
-    for (let i = 0; i < cand.length && mounted.size < max; i++) {
-      const id = cand[i].id;
-      if (!mounted.has(id)) mountGrid(id);
-    }
-  }
-
-  /* ---- 拖动 / 惯性 ----
-     yaw 无限取模，pitch 夹在 ±80°；松手后按最后速度缓慢衰减。
-     pointer 事件同时覆盖鼠标 / 触屏 / 笔。 */
-  function pickYawSens() {
-    return PICK_TAU / Math.max(420, Math.min(innerWidth, 1600) * 1.7);
-  }
-  function pickPitchSens() {
-    return Math.PI / Math.max(520, innerHeight * 1.6);
-  }
-  function normalizeYaw() {
-    pickYaw = ((pickYaw + Math.PI) % PICK_TAU + PICK_TAU) % PICK_TAU - Math.PI;
-  }
-  function clampPitch() {
-    if (pickPitch > PICK_PITCH_MAX) { pickPitch = PICK_PITCH_MAX; if (pickVelPitch > 0) pickVelPitch = 0; }
-    else if (pickPitch < -PICK_PITCH_MAX) { pickPitch = -PICK_PITCH_MAX; if (pickVelPitch < 0) pickVelPitch = 0; }
-  }
-
-  function kickPick() {
-    if (!pickOpen) return;
-    pickNeedsRender = true;
-    if (pickRaf) return;
-    pickLastT = performance.now();
-    pickRaf = requestAnimationFrame(pickStep);
-  }
-
-  function pickStep(t) {
-    pickRaf = 0;
-    if (!pickOpen) return;
-    const dt = Math.min(48, Math.max(0, t - pickLastT)) || 16.7;
-    pickLastT = t;
-    let moved = false;
-
-    if (!pickDragging && (Math.abs(pickVelYaw) > 0.00002 || Math.abs(pickVelPitch) > 0.00002)) {
-      pickYaw += pickVelYaw * dt;
-      pickPitch += pickVelPitch * dt;
-      const decay = Math.pow(0.9, dt / 16.7);
-      pickVelYaw *= decay;
-      pickVelPitch *= decay;
-      if (Math.abs(pickVelYaw) < 0.00002) pickVelYaw = 0;
-      if (Math.abs(pickVelPitch) < 0.00002) pickVelPitch = 0;
-      normalizeYaw();
-      clampPitch();
-      moved = true;
-    }
-
-    if (pickDragging || moved || pickNeedsRender) {
-      pickNeedsRender = false;
-      renderSphere();
-      const now = performance.now();
-      if (now - pickLastVisAt >= PICK_RECONCILE_MS) {
-        pickLastVisAt = now;
-        updateVisibleSet();
-      }
-    }
-
-    if (pickDragging || moved) {
-      pickRaf = requestAnimationFrame(pickStep);
-    } else {
-      pickVelYaw = 0;
-      pickVelPitch = 0;
-      updateVisibleSet();
-    }
-  }
-
-  function stopPickLoop() {
-    if (pickRaf) cancelAnimationFrame(pickRaf);
-    pickRaf = 0;
-    pickVelYaw = 0;
-    pickVelPitch = 0;
-  }
-
-  function onPickPointerDown(e) {
-    if (!pickOpen || previewing || (e.button != null && e.button !== 0)) return;
-    pickDragId = e.pointerId;
-    pickDragging = true;
-    pickDragged = false;
-    pickCaptured = false;
-    pickDragStartX = e.clientX;
-    pickDragStartY = e.clientY;
-    pickDragLastX = e.clientX;
-    pickDragLastY = e.clientY;
-    pickLastMoveT = performance.now();
-    pickVelYaw = 0;
-    pickVelPitch = 0;
-    pickScroll.classList.add('is-dragging');
-    /* 先不 capture：普通点击必须在格子上正常派发 click；超过阈值再 capture */
-    kickPick();
-  }
-
-  function onPickPointerMove(e) {
-    if (!pickDragging || e.pointerId !== pickDragId) return;
-    const now = performance.now();
-    const dx = e.clientX - pickDragLastX;
-    const dy = e.clientY - pickDragLastY;
-    if (!pickDragged && Math.hypot(e.clientX - pickDragStartX, e.clientY - pickDragStartY) > 6) {
-      pickDragged = true;
-      pickCaptured = true;
-      try { pickScroll.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
-    }
-    if (!dx && !dy) return;
-    pickDragLastX = e.clientX;
-    pickDragLastY = e.clientY;
-    const ys = pickYawSens();
-    const ps = pickPitchSens();
-    pickYaw += dx * ys;
-    pickPitch += dy * ps;
-    normalizeYaw();
-    clampPitch();
-    const dt = Math.max(8, now - pickLastMoveT) || 16.7;
-    pickLastMoveT = now;
-    const vy = (dx * ys) / dt;
-    const vp = (dy * ps) / dt;
-    pickVelYaw = Math.max(-0.008, Math.min(0.008, pickVelYaw * 0.6 + vy * 0.4));
-    pickVelPitch = Math.max(-0.008, Math.min(0.008, pickVelPitch * 0.6 + vp * 0.4));
-    kickPick();
-  }
-
-  function onPickPointerUp(e) {
-    if (!pickDragging) return;
-    if (e && e.pointerId != null && e.pointerId !== pickDragId) return;
-    pickDragging = false;
-    pickDragId = 0;
-    pickScroll.classList.remove('is-dragging');
-    if (pickDragged) pickSuppressClick = performance.now() + 360;
-    if (PICK_REDUCED) { pickVelYaw = 0; pickVelPitch = 0; }
-    if (pickCaptured) {
-      pickCaptured = false;
-      try { if (e && e.pointerId != null) pickScroll.releasePointerCapture(e.pointerId); } catch { /* 忽略 */ }
-    }
-    kickPick();
-  }
-
-  function fillPreviewSong() {
-    const tr = Player.state.queue[Player.state.index];
-    pickPreviewSong.textContent = tr
-      ? '正在播放：' + tr.name + (tr.artists ? ' · ' + tr.artists : '')
-      : '还没有歌曲，预览使用默认配色';
-  }
-
-  function fillPreviewMeta(s) {
-    pickPreviewNum.textContent = s.user ? '我的' : s.id;
-    pickPreviewId.textContent = s.user ? '我的形态' : s.id;
-    pickPreviewName.textContent = s.name;
-    pickPreviewDesc.textContent = s.desc;
-    fillPreviewSong();
-  }
-
-  function mountHero(s) {
-    /* 用户自建形态（AI 工坊）也要能大预览：它没有 url，内容走 srcdoc。
-       ready 信号仍然只认 postMessage（previewSources 按 e.source 路由），
-       沙箱跨域不影响这套 —— 只有 contentDocument 读不到，这里也不读。 */
-    if (!previewing || !s || (!s.url && !s.user)) return;
-    unmountHero();
-    pickPreviewStage.classList.remove('is-live', 'is-failed');
-    pickPreviewFail.hidden = true;
-    pickPreviewFrame.title = s.name;
-
-    const entry = {
-      key: '__hero__', id: s.id, iframe: pickPreviewFrame, wrap: pickPreviewStage,
-      cell: null, ready: false, failed: false, hero: true, timeout: 0,
-    };
-    heroEntry = entry;
-    const win = pickPreviewFrame.contentWindow;
-    if (win) previewSources.set(win, entry);
-    if (s.user) {
-      const S = window.LIZI_STUDIO;
-      pickPreviewFrame.setAttribute('sandbox', 'allow-scripts');
-      pickPreviewFrame.removeAttribute('src');
-      pickPreviewFrame.srcdoc = (S && typeof S.srcdoc === 'function') ? S.srcdoc(s.html) : String(s.html || '');
-    } else if (s.ext) {
-      pickPreviewFrame.setAttribute('sandbox', 'allow-scripts');
-      pickPreviewFrame.removeAttribute('srcdoc');
-      pickPreviewFrame.src = s.url;
-    } else {
-      pickPreviewFrame.removeAttribute('sandbox');
-      pickPreviewFrame.removeAttribute('srcdoc');
-      pickPreviewFrame.src = s.url;
-    }
-    fitEntry(entry);
-    entry.timeout = setTimeout(() => {
-      if (!heroEntry || heroEntry !== entry || entry.ready) return;
-      entry.failed = true;
-      pickPreviewStage.classList.add('is-failed');
-      pickPreviewFail.hidden = false;
-    }, PICK_TIMEOUT);
-  }
-
-  function unmountHero() {
-    const entry = heroEntry;
-    if (!entry) return;
-    heroEntry = null;
-    clearTimeout(entry.timeout);
-    entry.ready = false;
-    try { previewSources.delete(entry.iframe.contentWindow); } catch { /* 忽略 */ }
-    try { entry.iframe.removeAttribute('src'); } catch { /* 忽略 */ }
-    try { entry.iframe.removeAttribute('srcdoc'); } catch { /* 忽略 */ }
-    try { entry.iframe.removeAttribute('sandbox'); } catch { /* 忽略 */ }
-    pickPreviewStage.classList.remove('is-live', 'is-failed', 'is-loading');
-    pickPreviewFail.hidden = true;
-  }
-
-  function openPreview(s) {
-    if (!pickOpen || !s || (!s.url && !s.user)) return;
-    if (previewing && previewing.id === s.id) { enterPreviewed(); return; }
-    previewing = s;
-    /* 大预览盖住球面时把格子里的预览全部卸掉：省 CPU，也让 hero 独占并发 */
-    unmountAllGrid();
-    fillPreviewMeta(s);
-    pickPreview.hidden = false;
-    pickPreview.setAttribute('aria-hidden', 'false');
-    pickPreview.classList.remove('is-open');
-    pickPreviewStage.classList.remove('is-live', 'is-failed');
-    pickPreviewFail.hidden = true;
-    startPreviewTicker();
-    mountHero(s);
-    requestAnimationFrame(() => pickPreview.classList.add('is-open'));
-    const enter = $('stage-pick-preview-enter');
-    if (enter && enter.focus) enter.focus({ preventScroll: true });
-  }
-
-  function closePreview(opts) {
-    const o = opts || {};
-    if (!previewing) return;
-    const lastId = previewing.id;
-    previewing = null;
-    unmountHero();
-    pickPreview.classList.remove('is-open');
-    pickPreview.setAttribute('aria-hidden', 'true');
-    clearTimeout(previewHideT);
-    previewHideT = setTimeout(() => { if (!previewing) pickPreview.hidden = true; }, 240);
-    if (!o.silent) {
-      pickNeedsRender = true;
-      kickPick();
-      updateVisibleSet();
-      const cell = pickCards.get(lastId);
-      if (cell) cell.el.focus({ preventScroll: true });
-    }
-  }
-
-  /** 第二次确认：走原来的圆形蒙版转场 + applyStage，带上当前歌曲 */
-  function enterPreviewed() {
-    const s = previewing;
-    if (!s) return;
-    if (irisBusy) return;             // 上一段圆形转场还在跑，别把画廊提前关掉
-    const origin = pickPreviewStage;
-    irisSwitch(origin, () => applyStage(s.id));
-    closePreview({ silent: true });
-    closePick();
-  }
-
-  /* 画廊关闭、标签页隐藏时停表 / 停 rAF 并卸载；回来再按当前朝向重新加载 */
-  document.addEventListener('visibilitychange', () => {
-    if (!pickOpen) return;
-    if (document.hidden) {
-      stopPreviewTicker();
-      stopPickLoop();
-      pickDragging = false;
-      pickDragId = 0;
-      pickScroll.classList.remove('is-dragging');
-      unmountAllGrid();
-      unmountHero();
-      return;
-    }
-    startPreviewTicker();
-    if (previewing) mountHero(previewing);
-    pickNeedsRender = true;
-    kickPick();
-  });
-
-  addEventListener('resize', () => {
-    if (!pickOpen) return;
-    pickNeedsRender = true;
-    kickPick();
-    /* 大预览的 16:9 舞台尺寸随窗口变，虚拟视口的 cover 也要重算 */
-    requestAnimationFrame(() => {
-      if (heroEntry) fitEntry(heroEntry);
-    });
-  });
 
   /* ---- 圆形蒙版转场：把"换形态"藏在圆后面 ----
      时序（三步，每一步都有兜底超时，任何一步被后台标签页打断都不会卡死）：
@@ -12783,84 +12958,71 @@
       .finally(() => { irisBusy = false; });
   }
 
+  /* 大厅封面尊重 Lite 手动选择的传统播放器；沉浸入口可回到上次下载的舞台。 */
+  function preferredStageId(fromHero) {
+    const lite = !!window.__LIZI_LITE__;
+    const current = StageHost && StageHost.current;
+    const byId = (id) => STAGES.find((s) => s.id === id);
+    const available = (s) => s && s.id && s.id !== 'classic' && stageAllows(s.id)
+      && (!lite || !window.LIZI_LITE_STAGES || window.LIZI_LITE_STAGES.isDownloaded(s));
+    if (liziCaps.lastPlayerMemory()) {
+      if (lastPlayer) {
+        if (lastPlayer === 'classic') return 'classic';
+        return available(byId(lastPlayer)) ? lastPlayer : 'classic';
+      }
+      /* 每次新打开应用、尚未在本次会话切入形态前，点首页海报默认先进入主播放界面（classic）。 */
+      if (fromHero) return 'classic';
+    }
+    if (fromHero && lite && current && current.id === 'classic') return 'classic';
+    if (current && current.id && current.id !== 'classic'
+        && available(fromHero ? byId(current.id) : current)) return current.id;
+    const history = typeof stageHistoryLoad === 'function' ? stageHistoryLoad() : [];
+    const last = history && history.find((id) => id && id !== 'classic' && available(byId(id)));
+    return last || (lite ? 'classic' : '504');
+  }
+
   function applyStage(id, fromHall) {
+    if (id !== 'classic' && !stageAllows(id)) return;
+    if (window.__LIZI_LITE__ && window.LIZI_LITE_STAGES && id && id !== 'classic') {
+      const target = STAGES.find((x) => x.id === id);
+      if (target && target.url && !window.LIZI_LITE_STAGES.isDownloaded(target)) {
+        window.LIZI_LITE_STAGES.ensureAndRun(target, () => applyStage(id, fromHall));
+        return;
+      }
+    }
     /* 「我用过的」= 用户真正进入过的形态（2026-11-16）：所有换形态入口最后都走
        这里，统一在这一处记一笔，避免每个入口各记一份、口径不一致。
        classic（传统播放器）不是形态，不记。 */
     stageHistoryPush(id);
     /* 记来源：形态长廊面传 true，舞台操作条的返回键据此决定回大厅还是回播放器；
        其余入口（播放器里的形态菜单 / 整页画廊）不传，保持原路回播放器。 */
-    stageFromHall = !!fromHall;
+    // 在舞台上换另一种形态，保留原来的返回路径。
+    if (!liziCaps.lastPlayerMemory() || view !== 'stage' || fromHall !== undefined) {
+      stageFromHall = !!fromHall;
+    }
     const s = StageHost.load(id);
     if (menuVal) menuVal.textContent = s.name;
-    markCurrent(s.id);
     if (s.id !== 'classic') show('stage');
-    else if (view === 'stage') show('now');
+    else if (view === 'stage' || (liziCaps.lastPlayerMemory() && view !== 'now')) show('now');
+  }
+  if (window.__LIZI_LITE__ && window.LIZI_LITE_STAGES) {
+    window.LIZI_LITE_STAGES.setCatalogProvider(() =>
+      stageMenuList(true).filter(s => s.id === 'classic' || STAGE_RELEASE_IDS.has(s.id)));
+    window.LIZI_LITE_STAGES.setApplyHandler((id) => {
+      if (id === 'classic') {
+        applyStage('classic', false);
+        show('now');
+      } else {
+        applyStage(id, true);
+      }
+    });
+    document.addEventListener('lizi:lite-stages-changed', () => {
+      document.dispatchEvent(new CustomEvent('lizi:stages-refresh'));
+    });
   }
   document.addEventListener('lizi:apply-stage', (e) => {
     const id = e && e.detail && e.detail.id;
     if (id && STAGES.some((x) => x.id === id)) applyStage(id);
-  });
-
-  /* 搜索 / 标签栏 */
-  pickTabs.addEventListener('click', (e) => {
-    const b = e.target.closest('.stagepick__tab');
-    if (b) setPickTab(b.dataset.tab);
-  });
-  pickSearchBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setPickSearchOpen(!pickSearchOpen);
-  });
-  pickClear.addEventListener('click', () => {
-    pickQ.value = '';
-    pickQuery = '';
-    clearTimeout(pickSearchTimer);
-    applyPickFilter();
-    pickQ.focus({ preventScroll: true });
-  });
-  pickQ.addEventListener('input', () => {
-    clearTimeout(pickSearchTimer);
-    pickSearchTimer = setTimeout(() => {
-      const q = pickQ.value;
-      if (q === pickQuery) return;
-      pickQuery = q;
-      applyPickFilter();
-    }, 140);
-  });
-  pickQ.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); setPickSearchOpen(false); }
-  });
-
-  /* 拖动：整颗球面都是拖动面，pointer 事件统一鼠标 / 触屏 / 笔 */
-  pickScroll.addEventListener('pointerdown', onPickPointerDown);
-  pickScroll.addEventListener('pointermove', onPickPointerMove);
-  pickScroll.addEventListener('pointerup', onPickPointerUp);
-  pickScroll.addEventListener('pointercancel', onPickPointerUp);
-  pickScroll.addEventListener('lostpointercapture', (e) => { if (pickDragging) onPickPointerUp(e); });
-
-  /* 第一次点格子：整屏大预览（不是直接换形态）；拖动超过阈值不算点击 */
-  pickGrid.addEventListener('click', (e) => {
-    if (performance.now() < pickSuppressClick) {
-      pickDragged = false;
-      e.preventDefault();
-      return;
-    }
-    const el = e.target.closest('.pickcell');
-    if (!el) return;
-    const s = pickedStage.get(el.dataset.id);
-    if (s) openPreview(s);
-  });
-
-  $('stage-pick-x').addEventListener('click', closePick);
-
-  /* 第二次点（大预览上任意处 / 「进入」按钮）：才真正换形态 */
-  pickPreview.addEventListener('click', (e) => {
-    if (e.target.closest('[data-no-enter]')) return;
-    enterPreviewed();
-  });
-  $('stage-pick-preview-back').addEventListener('click', (e) => {
-    e.stopPropagation();
-    closePreview();
   });
 
   /* ---- DIY 下拉：点「调整参数」展开/收起滑杆 ---- */
@@ -12880,10 +13042,22 @@
   const stageMenu = $('stage-menu');
   const stageList = $('stage-menu-list');
   function paintStageMenuList() {
-    stageList.innerHTML = stageMenuList(true).map((s) => `
+    // 旧菜单隐藏时仅工坊需要按 ID 查找已保存的自建形态。
+    const entries = liziCaps.stagePickerB() && stageMenu.hidden
+      ? STAGES.filter(s => s.user) : stageMenuList(true);
+    const liteTag = (s) => {
+      if (!window.__LIZI_LITE__) return '';
+      if (s.id === 'classic' || !s.url) return '<span class="stage-item__lite-tag stage-item__lite-tag--builtin">内置</span>';
+      const local = window.LIZI_LITE_STAGES && window.LIZI_LITE_STAGES.isDownloaded(s);
+      return local
+        ? '<span class="stage-item__lite-tag stage-item__lite-tag--local">已下</span>'
+        : '<span class="stage-item__lite-tag stage-item__lite-tag--cloud">下载</span>';
+    };
+    stageList.innerHTML = entries.map((s) => `
       <button class="stage-item" data-id="${s.id}" role="option" aria-selected="false">
-        ${stageEdition === 'dev' ? `<span class="stage-item__id">${s.user ? '我的' : (s.id === 'classic' ? '—' : s.id)}</span>` : ''}
+        ${isNextUi() ? `<span class="stage-item__id">${s.user ? '我的' : (s.id === 'classic' ? '—' : s.id)}</span>` : ''}
         <span class="stage-item__name">${s.name}</span>
+        ${liteTag(s)}
       </button>`).join('');
   }
   paintStageMenuList();
@@ -12902,6 +13076,7 @@
     stageMenu.hidden = !open;
     menuBtn.setAttribute('aria-expanded', String(open));
     if (!open) return;
+    if (liziCaps.stagePickerB()) paintStageMenuList();
     const curId = StageHost.current ? StageHost.current.id : 'classic';
     stageList.querySelectorAll('.stage-item').forEach((b) => {
       const on = b.dataset.id === curId;
@@ -12924,31 +13099,6 @@
   });
   document.addEventListener('click', (e) => {
     if (!stageMenu.hidden && !e.target.closest('#stage-menu') && !e.target.closest('#btn-stage-menu')) setStageMenu(false);
-  });
-
-  /* Esc：先退出整屏预览 → 再收搜索 → 最后关画廊；方向键也可以转球 */
-  document.addEventListener('keydown', (e) => {
-    if (!pickOpen) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (previewing) { closePreview(); return; }
-      if (pickSearchOpen) { setPickSearchOpen(false); return; }
-      closePick();
-      return;
-    }
-    if (previewing || pickSearchOpen) return;
-    const tag = e.target && e.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    const step = ((e.shiftKey ? 12 : 4) * Math.PI) / 180;
-    if (e.key === 'ArrowLeft') pickYaw -= step;
-    else if (e.key === 'ArrowRight') pickYaw += step;
-    else if (e.key === 'ArrowUp') pickPitch -= step;
-    else if (e.key === 'ArrowDown') pickPitch += step;
-    else return;
-    e.preventDefault();
-    normalizeYaw();
-    clampPitch();
-    kickPick();
   });
 
   /* ---- 顶栏滚动态统一由下面那个带滞回的处理器管 ---- */
@@ -12977,7 +13127,145 @@
     /* 收起时整块 inert：抽屉只是 translate 出视口，里面的行仍然 Tab 得到、
        读屏也会读到 aria-hidden 里的内容。打开时顺手刷新队列计数（N 首）。 */
     drawer.inert = !open;
-    if (open) updateQueueCount();
+    if (open) {
+      updateQueueCount();
+      paintDrawerQuickTools();
+    }
+  }
+
+  /* ---- 传统播放页控制抽屉：补齐视觉形态播控/功能菜单里的音频与实用工具 ---- */
+  const drawerQuickTiles = $('drawer-quick-tiles');
+  function paintDrawerQuickTools() {
+    if (!drawerQuickTiles) return;
+    const isLite = !!window.__LIZI_LITE__;
+    const psApi = window.LIZI_PITCH_SPEED;
+    const psOn = !!(psApi && typeof psApi.isActive === 'function' && psApi.isActive());
+    const psSum = (psApi && typeof psApi.getSummary === 'function') ? psApi.getSummary() : '';
+    const timerSum = (window.LIZI_SLEEP_TIMER && typeof window.LIZI_SLEEP_TIMER.getSummary === 'function')
+      ? window.LIZI_SLEEP_TIMER.getSummary() : '';
+    const hasSing = !!(window.LIZI_SING && typeof window.LIZI_SING.open === 'function');
+    const singOn = !!(hasSing && typeof window.LIZI_SING.getState === 'function' && window.LIZI_SING.getState()?.enabled);
+    const hasVoiceSwap = !isLite && !!(window.LIZI_VOICE_SWAP && typeof window.LIZI_VOICE_SWAP.open === 'function' && window.__desktop && window.__desktop.voiceSwap);
+    const swapOn = !!(hasVoiceSwap && typeof window.LIZI_VOICE_SWAP.isActive === 'function' && window.LIZI_VOICE_SWAP.isActive());
+    const hasRemix = !isLite && !!(window.LIZI_REMIX && typeof window.LIZI_REMIX.open === 'function' && window.__desktop && window.__desktop.remix);
+    const hasMixSuite = !isLite && !!(window.LIZI_MIXSUITE && typeof window.LIZI_MIXSUITE.open === 'function');
+    const msOn = !!(hasMixSuite && typeof window.LIZI_MIXSUITE.isActive === 'function' && window.LIZI_MIXSUITE.isActive());
+    const hasMini = !!(window.__desktop && window.__desktop.miniPlayer);
+    const escD = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const items = [
+      {
+        id: 'pitchspeed', label: '变调变速', val: psOn ? psSum : '', on: psOn,
+        ico: '<path d="M5 17a7 7 0 1 1 14 0"/><path d="M12 17l3.2-5.2"/><circle cx="12" cy="17" r="1.4" fill="currentColor" stroke="none"/><path d="M8.5 7.2v-2M15.5 7.2v-2"/>',
+      },
+    ];
+    if (hasSing) {
+      items.push({
+        id: 'sing', label: '人声跟唱', val: singOn ? '已开' : '', on: singOn,
+        ico: '<rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M6 10.5a6 6 0 0 0 12 0M12 16.5v4M9 20.5h6"/>',
+      });
+    }
+    items.push({
+      id: 'timer', label: '定时播放', val: timerSum || '', on: !!timerSum,
+      ico: '<circle cx="12" cy="13" r="7.2"/><path d="M12 9.5V13l2.4 1.6M9.5 3.8h5"/>',
+    });
+    if (!isLite) {
+      items.push(
+        {
+          id: 'spatial', label: '空间音频', val: '', on: false,
+          ico: '<circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="3.2" ry="7.5"/><path d="M4.5 12h15"/>',
+        },
+        {
+          id: 'videoexport', label: '视频导出', val: '', on: false,
+          ico: '<rect x="3" y="6.5" width="18" height="13" rx="2.4"/><path d="M3 10.5h18"/><path d="M7.5 6.5 9.5 10.5M13 6.5l2 4"/><path d="m10.5 13 4 2.2-4 2.2z" fill="currentColor" stroke="none"/>',
+        }
+      );
+    }
+    if (hasVoiceSwap) {
+      items.push({
+        id: 'voiceswap', label: 'AI 换声', val: swapOn ? '生效' : '', on: swapOn,
+        ico: '<rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.5"/><path d="M3.8 6.5l1.6 1.6-1.6 1.6M20.2 6.5l-1.6 1.6 1.6 1.6"/>',
+      });
+    }
+    if (hasRemix) {
+      items.push({
+        id: 'remix', label: 'AI 混音', val: '', on: false,
+        ico: '<circle cx="7" cy="12" r="4.2"/><circle cx="17" cy="12" r="4.2"/><path d="M11.2 12h1.6"/>',
+      });
+    }
+    if (hasMixSuite) {
+      items.push({
+        id: 'mixsuite', label: 'LIZI 套', val: msOn ? '生效' : '', on: msOn,
+        ico: '<path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="8" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="10" y="13" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="16" y="6.5" width="4" height="3.2" rx="1" fill="currentColor" stroke="none"/>',
+      });
+    }
+    if (phoneRemote) items.push({id:'phoneRemote',label:'手机遥控',val:'',on:false,ico:remoteIcon});
+    if (hasMini) {
+      items.push({
+        id: 'mini', label: '迷你窗', val: '', on: false,
+        ico: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><rect x="11.5" y="11" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>',
+      });
+    }
+    if (isLite) {
+      items.push({
+        id: 'litemgr', label: '按需形态库', val: '', on: false,
+        ico: '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M4.5 16.5v1.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.5"/>',
+      });
+    } else {
+      items.push({
+        id: 'more', label: '更多工具', val: '↗', on: false,
+        ico: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',
+      });
+    }
+
+    drawerQuickTiles.innerHTML = items.map((it) => `
+      <button class="drawer__row drawer__tile${it.on ? ' is-on' : ''}" type="button" data-drawer-act="${it.id}">
+        <span class="drawer__ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${it.ico}</svg></span>
+        <span class="drawer__label">${escD(it.label)}</span>
+        ${it.val ? `<span class="drawer__val">${escD(it.val)}</span>` : ''}
+      </button>
+    `).join('');
+  }
+
+  if (drawerQuickTiles) {
+    drawerQuickTiles.addEventListener('click', (e) => {
+      const item = e.target && e.target.closest ? e.target.closest('[data-drawer-act]') : null;
+      if (!item) return;
+      e.stopPropagation();
+      const act = item.getAttribute('data-drawer-act');
+      setDrawer(false);
+      if (act === 'pitchspeed') {
+        if (window.LIZI_PITCH_SPEED && typeof window.LIZI_PITCH_SPEED.openPopover === 'function') {
+          window.LIZI_PITCH_SPEED.openPopover(drawerBtn);
+        }
+      } else if (act === 'sing') {
+        if (window.LIZI_SING && typeof window.LIZI_SING.open === 'function') window.LIZI_SING.open();
+      } else if (act === 'timer') {
+        if (window.LIZI_SLEEP_TIMER && typeof window.LIZI_SLEEP_TIMER.openPopover === 'function') {
+          window.LIZI_SLEEP_TIMER.openPopover(drawerBtn);
+        }
+      } else if (act === 'spatial') {
+        if (window.LIZI_SPATIAL && typeof window.LIZI_SPATIAL.open === 'function') window.LIZI_SPATIAL.open();
+      } else if (act === 'videoexport') {
+        if (window.LIZI_VIDEO_EXPORT && typeof window.LIZI_VIDEO_EXPORT.open === 'function') window.LIZI_VIDEO_EXPORT.open();
+      } else if (act === 'voiceswap') {
+        if (window.LIZI_VOICE_SWAP && typeof window.LIZI_VOICE_SWAP.open === 'function') window.LIZI_VOICE_SWAP.open();
+      } else if (act === 'remix') {
+        if (window.LIZI_REMIX && typeof window.LIZI_REMIX.open === 'function') window.LIZI_REMIX.open();
+      } else if (act === 'mixsuite') {
+        if (window.LIZI_MIXSUITE && typeof window.LIZI_MIXSUITE.open === 'function') window.LIZI_MIXSUITE.open();
+      } else if (act === 'mini') {
+        if (window.__desktop && window.__desktop.miniPlayer) window.__desktop.miniPlayer.toggle();
+      } else if (act === 'litemgr') {
+        if (window.LIZI_LITE_STAGES && typeof window.LIZI_LITE_STAGES.openManager === 'function') {
+          window.LIZI_LITE_STAGES.openManager();
+        }
+      } else if (act === 'phoneRemote') {
+        openPhoneRemote();
+      } else if (act === 'more') {
+        show('tools');
+      }
+    });
   }
   drawerBtn.addEventListener('click', () => setDrawer(!drawer.classList.contains('is-open')));
   drawerScrim.addEventListener('click', () => setDrawer(false));
@@ -13016,14 +13304,14 @@
       irisSwitch(item, () => applyStage(id));
     },
   });
-  drawerPicker.paint();
+  drawerPicker.refresh();
   document.addEventListener('lizi:stage-edition', () => {
-    drawerPicker.paint();
+    drawerPicker.refresh();
     if (!drawerStageList.hidden) drawerPicker.sync(true);
   });
   /* AI 工坊存/删形态：抽屉里这份列表也是 init 时画一次的，要跟着重画 */
   document.addEventListener('lizi:stages-refresh', () => {
-    drawerPicker.paint();
+    drawerPicker.refresh();
     if (!drawerStageList.hidden) drawerPicker.sync(true);
   });
   function setDrawerStages(open) {
@@ -13048,17 +13336,19 @@
     const base = active < 0 ? 0 : active;
     const texts = [base - 1, base, base + 1].map((i) => (lines[i] ? lines[i].text : ''));
 
+    const changed = [];
     el.peek.forEach((node, k) => {
       const next = texts[k] || '';
-      const changed = node.textContent !== next;
+      if (node.textContent === next) return;
       node.textContent = next;
-      if (changed) {
-        // 重放一次上浮动画，读起来像歌词在滚
-        node.classList.remove('is-swap');
-        void node.offsetWidth;          // 强制回流，动画才会重播
-        node.classList.add('is-swap');
-      }
+      node.classList.remove('is-swap');
+      changed.push(node);
     });
+    if (changed.length) {
+      // 三行共用一次布局刷新，随后一起重播上浮动画。
+      void changed[0].offsetWidth;
+      changed.forEach(node => node.classList.add('is-swap'));
+    }
   }
 
   /* ================================================================== *
@@ -13228,6 +13518,7 @@
 
     const H = {
       hero: $('hall-hero'), art: $('hall-hero-art'), when: $('hall-hero-when'),
+      badge: document.querySelector('#hall-hero .hall-hero__badge b'),
       title: $('hall-hero-title'), sub: $('hall-hero-sub'),
       play: $('hall-hero-play'), open: $('hall-hero-open'),
       cover: $('hall-hero-cover'), coverImg: $('hall-hero-cover-img'),
@@ -13272,12 +13563,26 @@
     function heroPlaySame() {
       const s = Player.state;
       const cur = s.queue[s.index];
-      return !!(last && last.id && cur && String(cur.id) === String(last.id));
+      return !!(last && last.id && cur && String(cur.id) === String(last.id)
+        && (!flowEnabled() || (cur.source || 'netease') === (last.source || 'netease')));
     }
+    function syncHeroBadge() {
+      if (!H.badge || view !== 'hall') return;
+      const playing = flowEnabled() && heroPlaySame() && Player.state.playing;
+      const label = playing ? '正在播放' : '上次听到';
+      const remaining = Player.audio.duration - Player.audio.currentTime;
+      const when = playing
+        ? (Number.isFinite(remaining) && remaining > 0 ? '还剩 ' + fmtTime(Math.ceil(remaining)) : '已播 ' + fmtTime(Player.audio.currentTime || 0))
+        : ago(last?.at);
+      if (H.badge.textContent !== label) H.badge.textContent = label;
+      if (H.when.textContent !== when) H.when.textContent = when;
+    }
+    document.addEventListener('lizi:stage-edition', syncHeroBadge);
     function syncHeroPlay() {
       const b = H.play;
       if (!b) return;
       const playing = heroPlaySame() && !!Player.state.playing;
+      if (flowEnabled()) syncHeroBadge();
       b.classList.toggle('is-playing', playing);
       b.setAttribute('aria-label', playing ? '暂停' : '播放');
       b.title = playing ? '暂停' : '继续播放';
@@ -13288,6 +13593,8 @@
       if (!has) heroLocked = false;      // 没歌就没得锁，别留一个锁着的空海报
       paintHeroLock(has);
       H.hero.classList.toggle('has-art', has && !!last.cover);
+      // 刷新队列和上次听到可能不是同一首，动态海报必须和当前展示曲目一致。
+      H.hero.dataset.song = has ? (last.source || 'netease') + ':' + last.id : '';
       if (!has) {
         H.art.classList.remove('is-on');
         H.art.style.backgroundImage = '';
@@ -13358,7 +13665,11 @@
       if (String(hLyric.id) !== String(last.id)
           || (hLyric.src || 'netease') !== (last.source || 'netease')) {
         hLyric = { id: '', lines: [], active: 0, state: 'idle' };
-        if (hovering) loadHeroLyrics();
+        // trackchange 先于清空前一首歌词，下一轮微任务再读当前歌曲。
+        if (hovering) {
+          if (flowEnabled()) queueMicrotask(() => { if (hovering && view === 'hall') loadHeroLyrics(); });
+          else loadHeroLyrics();
+        }
       }
       paintHero();
       /* 正在放的就是这首（比如刚点了海报上的播放键）→ 跟随要立刻接上 */
@@ -13427,9 +13738,9 @@
       H.hero.classList.toggle('is-hover', on);
       if (on) {
         heroGeom();
-        loadHeroLyrics();                // 已缓存时同步返回
         /* 正在放这首歌：每次悬停都按播放头对齐到"现在这句"，别停在上次悬停时那句 */
         if (hLyric.state === 'ok') heroSnap();
+        else loadHeroLyrics();
       } else {
         if (lv.raf) heroSettle();        // 缓动到一半移开：先落位，别定在两行之间
         heroArm(false);                  // 监听 + rAF 一次摘干净
@@ -13725,7 +14036,17 @@
       const src = t.source || 'netease';
       /* 缓存键带平台：酷我 / 网易云都是数字 id，只比 id 会撞号复用错歌的歌词 */
       const key = `${src}:${id}`;
-      if (hLyric.key === key && (hLyric.state === 'ok' || hLyric.state === 'none')) return;
+      if (hLyric.key === key && hLyric.state === 'ok') return;
+      // 播放器已经有词时，直接显示当前句，省掉悬停时的第二次网络请求。
+      const cached = flowEnabled() && heroPlaySame() && Player.state.lyric;
+      if (cached?.length && !/^(暂无歌词|纯音乐)/.test((cached[0].text || '').trim())) {
+        ++hLyricReq;
+        hLyric = { id, src, key, lines: cached, active: 0, state: 'ok' };
+        heroSnap();
+        syncHeroLive();
+        return;
+      }
+      if (hLyric.key === key && (hLyric.state === 'none' || hLyric.state === 'loading')) return;
       const token = ++hLyricReq;
       hLyric = { id, src, key, lines: [], active: 0, state: 'loading' };
       paintHeroLyrics();
@@ -13767,9 +14088,7 @@
     /* ---------------- 点击 → 播放页（FLIP） ---------------- */
     /** 播放页要显示的就是海报这首。冷启动没队列时把它装进 Player，但**不自动播** */
     function ensureHeroTrack() {
-      const s = Player.state;
-      const cur = s.queue[s.index];
-      if (cur && String(cur.id) === String(last.id)) return;
+      if (heroPlaySame()) return;
       Player.playQueue([last], 0, false);
     }
 
@@ -13789,23 +14108,16 @@
       renderLyric({ lines: hLyric.lines, active: hLyric.active, charIndex: -1, format: '' });
     }
 
-    function lastUsedStageId() {
-      const cur = StageHost && StageHost.current;
-      if (cur && cur.id && cur.id !== 'classic' && STAGES.some((x) => x.id === cur.id)) {
-        return cur.id;
-      }
-      const hist = typeof stageHistoryLoad === 'function' ? stageHistoryLoad() : [];
-      const hit = hist && hist.find((id) => id && id !== 'classic' && STAGES.some((x) => x.id === id));
-      return hit || '504';
-    }
-
     function openHero() {
       if (flying || !last || !last.id) return;
+      const targetStage = preferredStageId(true);
+      if (targetStage === 'classic') {
+        openHeroNowLegacy();
+        return;
+      }
       ensureHeroTrack();
-      hoverPtr = false;
-      hoverFocus = false;
+      hoverPtr = hoverFocus = false;
       syncHover();
-      const targetStage = lastUsedStageId();
       if (typeof irisSwitch === 'function') {
         irisSwitch(H.hero, () => applyStage(targetStage, true));
       } else {
@@ -13817,12 +14129,16 @@
       if (flying || !last || !last.id) return;
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const a0 = heroCoverRect();
+      const coverOpacity = Number(getComputedStyle(H.cover).opacity);
+      const showRows = hovering && H.rows.children.length && Number(getComputedStyle(H.lyrics).opacity) > .5;
       const l0 = H.lyrics.getBoundingClientRect();
       const act0 = H.rows.querySelector('.ly.is-active');
       const ar0 = act0 ? act0.getBoundingClientRect() : null;
       const anchorY = ar0 ? ar0.top + ar0.height / 2 : l0.top + l0.height / 2;
       const img = H.coverImg.getAttribute('src') || '';
 
+      hoverPtr = hoverFocus = false;
+      syncHover();
       ensureHeroTrack();
 
       /* 减少动态 / 没有封面：直接切，不做飞行（但歌词照样先铺好） */
@@ -13851,7 +14167,7 @@
 
       let fLyr = null;
       /* 只有"此刻真的亮着歌词"才带上它飞；在静止态直接点（指针已经移开）就只飞封面 */
-      if (hovering && H.rows.children.length) {
+      if (showRows) {
         fLyr = document.createElement('div');
         fLyr.className = 'hero-fly__lyrics';
         fLyr.style.left = l0.left + 'px';
@@ -13877,35 +14193,43 @@
       document.body.classList.add('is-hero-flying');
       el.viewNow.classList.add('from-hero', 'no-layout-anim');
       show('now');
-      void el.viewNow.offsetWidth;               // 强制重排，让上面的类先生效
       alignArtToLyrics();                        // 封面列下移到歌词中线，再量终点
       const disc = el.viewNow.querySelector('.disc');
       const a1 = disc ? disc.getBoundingClientRect() : null;
       const l1 = el.lyrics ? el.lyrics.getBoundingClientRect() : null;
       el.viewNow.classList.remove('no-layout-anim');
-      /* 歌词先欠着：这会儿铺 41 行 52px 大字会让切页的第一帧多背一次文字排版。
-         飞行层已经在合成器上跑，等它起飞后再铺，落地前一定到齐。 */
-      setTimeout(() => { if (el.lyrics && !el.lyrics.querySelector('.ly')) seedNowLyric(); }, 200);
+      // 先启动封面动画再补歌词，快速离开时取消这次补画。
+      requestAnimationFrame(() => {
+        if (token === flyToken && view === 'now' && !el.lyrics.querySelector('.ly')) seedNowLyric();
+      });
 
       /* 3) 飞行：封面 translate + 等比 scale（正方形 → 正方形，图不变形）；
             歌词只 translate —— 两边字号本来就一模一样，缩放文字反而会糊/会抖。
             关键帧里只有 transform（圆角/投影不参与）→ 能整条丢给合成器，掉不了帧。 */
-      const DUR = 420;
-      const ease = 'cubic-bezier(0.65, 0, 0.35, 1)';   /* --ease-inout：起飞和落位都柔和 */
+      const DUR = 440;
+      const ease = 'cubic-bezier(.22,.68,.24,1)';
+      // 文字和按钮在封面仍在滑行时接上，不等落地后再整排弹出。
+      el.viewNow.querySelectorAll('.now__meta,.now__transport,.now__bar,.lyrics').forEach(node=>{
+        const from = node.classList.contains('lyrics') ? 24 : 12;
+        node.animate([{opacity:0,translate:from+'px 0'}, {opacity:1,translate:'0px 0'}],
+          {duration:330,delay:110,easing:ease,fill:'backwards'});
+      });
       const anims = [];
       if (a1 && a1.width > 8) {
         const sx = a1.width / a0.width;
         anims.push(fArt.animate([
-          { transform: 'translate(0px, 0px) scale(1)' },
-          { transform: `translate(${(a1.left - a0.left).toFixed(2)}px, ${(a1.top - a0.top).toFixed(2)}px) scale(${sx.toFixed(4)})` },
+          { transform: 'translate(0px, 0px) scale(1)',opacity:coverOpacity },
+          { opacity:1,offset:.32 },
+          { transform: `translate(${(a1.left - a0.left).toFixed(2)}px, ${(a1.top - a0.top).toFixed(2)}px) scale(${sx.toFixed(4)})`,opacity:1 },
         ], { duration: DUR, easing: ease, fill: 'both', composite: 'replace' }));
       } else {
         fArt.style.display = 'none';
       }
       if (fLyr && l1) {
         anims.push(fLyr.animate([
-          { transform: 'translate(0px, 0px)' },
-          { transform: `translate(${(l1.left - l0.left).toFixed(2)}px, ${((l1.top + l1.height / 2) - anchorY).toFixed(2)}px)` },
+          { transform: 'translate(0px, 0px)', opacity:1 },
+          { opacity:0,offset:.66 },
+          { opacity:0,transform: `translate(${(l1.left - l0.left).toFixed(2)}px, ${((l1.top + l1.height / 2) - anchorY).toFixed(2)}px)` },
         ], { duration: DUR, easing: ease, fill: 'both' }));
       }
 
@@ -13917,18 +14241,16 @@
         /* 落地前歌词一定先到齐，免得替身淡出后露出一块空面板 */
         if (el.lyrics && !el.lyrics.querySelector('.ly')) seedNowLyric();
         document.body.classList.remove('is-hero-flying');
+        H.hero.classList.remove('is-flying');
+        flying = false;
         const fade = fly.animate([{ opacity: 1 }, { opacity: 0 }],
           { duration: 100, easing: 'linear', fill: 'forwards' });
-        fade.onfinish = () => fly.remove();
         setTimeout(() => fly.remove(), 150);     // 兜底：后台标签页 onfinish 可能不来
-        setTimeout(() => {
-          if (token === flyToken) flying = false;
-          H.hero.classList.remove('is-flying');
-        }, 90);
-        heroFlightCleanup = null;
+        heroFlightCleanup = () => { fly.remove(); heroFlightCleanup = null; };
+        fade.onfinish = () => { fly.remove(); if (token === flyToken) heroFlightCleanup = null; };
       };
       Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(land);
-      setTimeout(land, 560);                     // 兜底：被取消/卡住也要收场
+      setTimeout(land, 1400); // 首帧忙时仍等合成器真正完成位移
 
       /* 还没落地就被切走：立刻回收，不留残骸 */
       heroFlightCleanup = () => {
@@ -13938,6 +14260,7 @@
         document.body.classList.remove('is-hero-flying');
         H.hero.classList.remove('is-flying');
         if (token === flyToken) flying = false;
+        heroFlightCleanup = null;
       };
     }
 
@@ -14055,17 +14378,7 @@
       }, true);
     }
 
-    /* ---------- 大厅入口行：四个平级按钮 ----------
-       原来是「一个 cell 里塞四行」，现在四项同级排一行：
-         形态长廊 / 我的专辑 / 音乐实验室 / 工具箱
-       「工具箱」不再是这一块的标题，而是第四项：点开**独立整页** #view-tools
-       （以前这里挂一个白底下拉浮层，已彻底删掉）。
-       整页卡片和这里共用文件上方同一份 TOOLBOX 数组 —— 加一项只改数组。 */
-    /* ---------- 大厅四个入口：形态长廊 / 我的专辑 / 音乐实验室 / 工具箱 ----------
-       2026-11-08：普通态不再摆入口卡（那块 DOM 已隐藏）。入口定义和点击动作
-       只留这一份 —— paintTools（旧入口行，已隐藏）从这里取，加一项只改 hallEntries()。
-       2026-11-08 晚：铺色态底部那条工具带整条删掉，四个入口改到面板左侧留白里的
-       竖向 Rubber Segment 页签（见 paintSideRail）；顺序是 歌曲 / 形态长廊 / 我的专辑 / 工具箱。 */
+    /* 大厅工具面保留原有顺序、描述及入口条件，通用动作取自 TOOLBOX。 */
     const HALL_ICONS = {
       /* 2026-11-08：铺色态左侧「歌曲」键的音符图标（动作接「我的喜欢」来源） */
       song: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -14089,7 +14402,6 @@
       sing: TOOL_ICONS.sing,
       wallpaper: TOOL_ICONS.wallpaper,
       videoexport: TOOL_ICONS.videoexport,
-      lizigame: TOOL_ICONS.lizigame,
       ringescape: TOOL_ICONS.ringescape,
       worldcup: TOOL_ICONS.worldcup,
       migrate: TOOL_ICONS.migrate,
@@ -14119,31 +14431,31 @@
 
       const P = window.LIZI_PLUGINS;
       const extTools = (P && typeof P.getActiveToolEntries === 'function') ? P.getActiveToolEntries() : [];
+      const box = { id: 'box', name: '工具箱', desc: visibleToolbox().length + ' 项', act: () => show('tools') };
+      if (window.__LIZI_LITE__) {
+        return visibleBuiltins().map((t) => t.id === 'myalbums'
+          ? { ...t, need: 'view-myalbums', act: openMyAlbums } : t).concat(box);
+      }
+      const entry = (id, overrides) => ({ ...TOOLBOX.find((t) => t.id === id), ...overrides });
       return [
-        { id: 'plugins', name: '扩展中心', desc: '插件 · 形态按需添', act: () => window.LIZI_PLUGINS && window.LIZI_PLUGINS.open() },
-        /* 2026-11-18：两个新工具放最前。铺色态左侧第 4 个键点开的「工具箱面」
-           只列这份数组（buildToolsFace / activateToolsFace），不会去读 TOOLBOX；
-           只写进 TOOLBOX 的整页数组，用户在这一面永远看不到。
-           2026-11-21：歌单世界杯也放最前；2026-11-27：视频导出放最前。 */
-        { id: 'sing', name: '人声跟唱', desc: 'AI 伴奏 · 原唱滑块', act: () => window.LIZI_SING && window.LIZI_SING.open() },
-        { id: 'wallpaper', name: '电脑壁纸', desc: '动态桌面壁纸', act: () => window.LIZI_WALLPAPER && window.LIZI_WALLPAPER.open() },
-        { id: 'videoexport', name: '视频导出', desc: '形态片段 · MP4', act: () => window.LIZI_VIDEO_EXPORT && window.LIZI_VIDEO_EXPORT.open() },
-        { id: 'ringescape', name: '破环解压', desc: '同心破环 · 潜声互动', act: () => window.LIZI_RING_ESCAPE && window.LIZI_RING_ESCAPE.open() },
-        { id: 'worldcup', name: '歌单世界杯', desc: '淘汰赛选出最爱', act: () => window.LIZI_WORLDCUP && window.LIZI_WORLDCUP.open() },
-        { id: 'migrate', name: '歌单搬运', desc: '跨平台迁移', devOnly: true, act: () => window.MIGRATE && window.MIGRATE.open() },
-        { id: 'spatial', name: '空间音频', desc: '360° 声场', act: () => window.LIZI_SPATIAL && window.LIZI_SPATIAL.open() },
-        { id: 'stage', name: '形态长廊', desc: PICK_STAGES.length + ' 种', act: openStages },
+        entry('plugins', { desc: '插件 · 形态按需添' }),
+        entry('sing'),
+        ...(phoneRemote ? [entry('phoneRemote')] : []),
+        ...(window.__desktop && window.__desktop.voiceSwap ? [entry('voiceswap')] : []),
+        ...(window.__desktop && window.__desktop.remix ? [entry('remix')] : []),
+        entry('mixsuite', { desc: '分轨二次混音' }),
+        entry('wallpaper'),
+        entry('videoexport', { act: () => window.LIZI_VIDEO_EXPORT && window.LIZI_VIDEO_EXPORT.open() }),
+        entry('ringescape'),
+        entry('worldcup'),
+        entry('migrate'),
+        entry('spatial'),
+        { id: 'stage', name: '形态长廊', desc: stageMenuList(false).length + ' 种', act: openStages },
         { id: 'myalbums', name: '我的专辑', desc: '收藏', need: 'view-myalbums', act: openMyAlbums },
-        { id: 'lab', name: '音乐实验室', desc: '双 deck · 混音台', act: () => Lab.open('dj') },
-        /* 2026-11-15：AI 自定义工坊。
-           为什么摆在这一面：铺色态左侧第 4 个键点开的就是「工具箱面」，
-           而这一面只列 hallEntries 里除 box 以外的条目 —— 之前工坊只挂在
-           TOOLBOX 数组里（那是 #view-tools 整页，从这一面已经进不去了），
-           结果用户点开工具箱只能看到三张卡。摆在同一条数组里，
-           桌面和手机都能直接点到。 */
-        { id: 'studio', name: 'AI 工坊', desc: '自己做形态', devOnly: true, act: () => window.LIZI_STUDIO && window.LIZI_STUDIO.open() },
+        entry('lab'),
+        entry('studio'),
         ...extTools,
-        { id: 'box', name: '工具箱', desc: visibleToolbox().length + ' 项', act: () => show('tools') },
+        box,
       ].filter((x) => !x.devOnly || stageEdition === 'dev');
     }
 
@@ -14252,12 +14564,6 @@
           && typeof v.url === 'string' && v.url) return v;
       } catch { /* 解析失败 → 没设置 */ }
       return null;
-    }
-    function meBgSet(v) {
-      try {
-        if (v) localStorage.setItem(ME_BG_KEY, JSON.stringify({ kind: v.kind, url: v.url }));
-        else localStorage.removeItem(ME_BG_KEY);
-      } catch { /* 写不进去只影响下次启动 */ }
     }
     /** 地址像不像视频（设置页贴 URL 时用；扩展名 / data: / 常见视频 CDN 后缀都认） */
     const meIsVideoUrl = (u) => /^data:video\//i.test(String(u))
@@ -14561,12 +14867,6 @@
         try { localStorage.setItem(ME_CACHE, JSON.stringify({ ...obj, at: Date.now() })); } catch {}
       },
     };
-
-    /** 只有登录态、没有详情时的兜底卡（不编等级/统计） */
-    const meMinimal = (st) => ({
-      nickname: st.nickname || '', avatar: st.avatar || '', banner: '',
-      level: 0, vip: !!st.vip, stats: [], sign: '', meta: [],
-    });
 
     /** 按「记住的 id」落位；id 不在了就退到 fallback（默认第 1 张） */
     function mePaintCards(cards, fallback) {
@@ -15170,7 +15470,7 @@
              没带就再走一次 harvest（和登录弹窗同一条路）。 */
           if (!(d && d.loggedIn === true && d.profile)) {
             const h = await API.harvest(cardQrKey);
-            if (!h || h.ok !== true) throw new Error((h && h.message) || '没拿到登录态');
+            if (!h || h.ok !== true) throw new Error(h?.reason === 'not-authorized' ? '确认结果已失效' : '未能获取账号信息');
           }
         } catch (e) {
           if (seq !== cardQrSeq) return;
@@ -16182,342 +16482,8 @@
       marqMeasure();
     }
 
-    /* ---------- 铺色态左侧留白：竖向 Rubber Segment（2026-11-08） ----------
-       移植 ReactBits RubberSegment 的物理（.scratch/rubber/RubberSegment.tsx）：
-       高亮块是一个绝对定位 div，clip-path: inset(T 0 B 0 round r)，竖向版本把
-       原版的 edgeL / edgeR 换成 edgeT / edgeB，四条边只补间上/下两条。
-       原版用 motion 的 duration/bounce；这里没有依赖，用 rAF 积分：
-         ζ = max(0.1, 1 - bounce)，ω = 4πζ / duration（bounce=0 即临界阻尼），
-         a = -ω²(x - target) - 2ζω·v，按 1/240s 子步积分；
-         指针速度取最近 100ms 采样。travel 的拉伸段用 EASE_OUT 贝塞尔补间。
-       轨道：28px 宽、四段 28×28、段距 8（内高 136），滑块 inset 2、圆角 7（9-2）。
-       顺序：歌曲（我的喜欢）/ 形态长廊 / 我的专辑 / 工具箱。 */
-    const SRAIL_INSET = 2;
-    const SRAIL_DILATE = 0.19, SRAIL_HANDOFF = 0.15, SRAIL_FLICK = 110;
-    const SRAIL_MAX_V = 2000, SRAIL_DEADZONE = 4, SRAIL_SLOP = 10, SRAIL_RUBBER = 0.55;
-    const SRAIL_STRETCH = 100, SRAIL_SQUASH = 3, SRAIL_GLIDE = 75;
-
-    const srailClamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    const srailRubber = (over, dim) => (over * dim * SRAIL_RUBBER) / (dim + SRAIL_RUBBER * Math.abs(over));
-    const srailProject = (v, glide) => {
-      const d = 1 - 0.1 * Math.pow(0.05, glide / 100);
-      return ((v / 1000) * d) / (1 - d);
-    };
-
-    /** cubic-bezier(x1,y1,x2,y2) → 按 x 求 y（travel 拉伸段用 EASE_OUT） */
-    function srailBezier(x1, y1, x2, y2) {
-      const ax = 3 * x1 - 3 * x2 + 1, bx = 3 * x2 - 6 * x1, cx = 3 * x1;
-      const ay = 3 * y1 - 3 * y2 + 1, by = 3 * y2 - 6 * y1, cy = 3 * y1;
-      const sx = (t) => ((ax * t + bx) * t + cx) * t;
-      const sy = (t) => ((ay * t + by) * t + cy) * t;
-      const dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
-      return (x) => {
-        if (!(x > 0)) return 0;
-        if (x >= 1) return 1;
-        let t = x;
-        for (let i = 0; i < 6; i++) {
-          const e = sx(t) - x;
-          if (Math.abs(e) < 1e-5) return sy(t);
-          const d = dx(t);
-          if (Math.abs(d) < 1e-6) break;
-          t -= e / d;
-        }
-        let lo = 0, hi = 1;
-        t = x;
-        for (let i = 0; i < 14; i++) {
-          const e = sx(t);
-          if (Math.abs(e - x) < 1e-5) break;
-          if (e < x) lo = t; else hi = t;
-          t = (lo + hi) / 2;
-        }
-        return sy(t);
-      };
-    }
-    const srailEaseOut = srailBezier(0.23, 1, 0.32, 1);
-
-    const srail = {
-      track: null, thumb: null, items: [], slots: [], innerH: 0, box: null,
-      index: 0, committed: 0,
-      edgeT: { x: 0, v: 0, mode: null, target: 0, from: 0, t0: 0, dur: 0, ease: null, w: 0, zeta: 1, done: null },
-      edgeB: { x: 0, v: 0, mode: null, target: 0, from: 0, t0: 0, dur: 0, ease: null, w: 0, zeta: 1, done: null },
-      drag: null, gen: 0, handoff: 0, raf: 0, last: 0,
-    };
-
     /* 非歌曲面都盖住了跑马带：rAF 停掉 */
     const srailSidePane = () => sideTab !== 'song';
-
-    function srailJumpEdge(e, to) {
-      e.mode = null; e.done = null; e.x = to; e.v = 0; e.target = to;
-    }
-    function srailPaint() {
-      const th = srail.thumb;
-      if (!th) return;
-      const inner = Math.max(1, srail.innerH);
-      const top = Math.max(0, srail.edgeT.x);
-      const bottom = Math.max(0, inner - srail.edgeB.x);
-      th.style.clipPath = `inset(${top}px 0 ${bottom}px 0 round 7px)`;
-    }
-    /** 弹簧补间：duration/bounce 按 motion 的 duration 弹簧换算成 ω 和阻尼比 */
-    function srailSpring(e, to, dur, bounce, velocity, done) {
-      const zeta = Math.max(0.1, 1 - bounce);
-      e.mode = 'spring';
-      e.target = to;
-      e.zeta = zeta;
-      e.w = (4 * Math.PI * zeta) / Math.max(0.01, dur);
-      if (velocity != null) e.v = srailClamp(velocity, -SRAIL_MAX_V, SRAIL_MAX_V);
-      e.done = done || null;
-      srailWake();
-    }
-    function srailTween(e, to, durMs, ease, now) {
-      e.mode = 'tween';
-      e.from = e.x;
-      e.target = to;
-      e.t0 = now;
-      e.dur = durMs;
-      e.ease = ease;
-      e.done = null;
-      srailWake();
-    }
-    function srailFinish(e) {
-      e.x = e.target;
-      e.v = 0;
-      const done = e.done;
-      e.mode = null;
-      e.done = null;
-      if (done) done();
-    }
-    function srailStepEdge(e, now, dt) {
-      if (e.mode === 'tween') {
-        const p = e.dur > 0 ? Math.min(1, (now - e.t0) / e.dur) : 1;
-        e.x = e.from + (e.target - e.from) * e.ease(p);
-        e.v = 0;
-        if (p >= 1) srailFinish(e);
-        return;
-      }
-      if (e.mode !== 'spring') return;
-      let remain = dt;
-      while (remain > 0) {
-        const h = Math.min(1 / 240, remain);
-        const a = -(e.w * e.w) * (e.x - e.target) - 2 * e.zeta * e.w * e.v;
-        e.v += a * h;
-        e.x += e.v * h;
-        remain -= h;
-      }
-      if (Math.abs(e.x - e.target) < 0.25 && Math.abs(e.v) < 5) srailFinish(e);
-    }
-    function srailFrame(now) {
-      srail.raf = 0;
-      const dt = srail.last ? Math.min(0.05, (now - srail.last) / 1000) : 1 / 60;
-      srail.last = now;
-      srailStepEdge(srail.edgeT, now, dt);
-      srailStepEdge(srail.edgeB, now, dt);
-      srailPaint();
-      if (srail.edgeT.mode || srail.edgeB.mode) srail.raf = requestAnimationFrame(srailFrame);
-      else srail.last = 0;
-    }
-    function srailWake() {
-      if (srail.raf || reduceMotion) return;
-      srail.last = 0;
-      srail.raf = requestAnimationFrame(srailFrame);
-    }
-    function srailJumpTo(i) {
-      clearTimeout(srail.handoff);
-      srail.gen++;
-      const s = srail.slots[i];
-      if (!s) return;
-      srailJumpEdge(srail.edgeT, s.t);
-      srailJumpEdge(srail.edgeB, s.b);
-      srailPaint();
-    }
-    function srailMeasure() {
-      const track = srail.track;
-      if (!track || !track.isConnected || srail.drag) return;
-      const rect = track.getBoundingClientRect();
-      srail.box = rect;
-      srail.slots = srail.items.map((el) => {
-        const r = el.getBoundingClientRect();
-        return { t: r.top - rect.top - SRAIL_INSET, b: r.bottom - rect.top - SRAIL_INSET };
-      });
-      srail.innerH = rect.height - SRAIL_INSET * 2;
-      srailJumpTo(srail.committed);
-    }
-    /** 松手落段：先让前缘弹到目标，拖尾过冲 squash 后退回（原版 land） */
-    function srailLand(to, v, flick, withSquash) {
-      const b = srail.slots[to];
-      if (!b) return;
-      const g = ++srail.gen;
-      const et = srail.edgeT, eb = srail.edgeB;
-      const dir = Math.sign((b.t + b.b) / 2 - (et.x + eb.x) / 2) || 1;
-      const [lead, leadTo, trail, trailTo] = dir > 0
-        ? [eb, b.b, et, b.t]
-        : [et, b.t, eb, b.b];
-      const velOf = (e) => srailClamp(v == null ? e.v : v, -SRAIL_MAX_V, SRAIL_MAX_V);
-      srailSpring(lead, leadTo, flick ? 0.4 : 0.3, flick ? 0.2 : 0, velOf(lead));
-      const tv = velOf(trail);
-      if (!withSquash || SRAIL_SQUASH <= 0) {
-        srailSpring(trail, trailTo, 0.3, 0, tv);
-        return;
-      }
-      srailSpring(trail, trailTo + dir * SRAIL_SQUASH, 0.3, 0, tv, () => {
-        if (srail.gen === g) srailSpring(trail, trailTo, 0.16, 0, null);
-      });
-    }
-    /** 点选换段：先用 DILATE 把滑块拉长覆盖两段，HANDOFF 后再落到目标 */
-    function srailTravel(from, to) {
-      const a = srail.slots[from], b = srail.slots[to];
-      if (!a || !b) return;
-      clearTimeout(srail.handoff);
-      srail.gen++;
-      if (reduceMotion) { srailJumpTo(to); return; }
-      const u = SRAIL_STRETCH / 100;
-      const now = performance.now();
-      srailTween(srail.edgeT, b.t + (Math.min(a.t, b.t) - b.t) * u, SRAIL_DILATE * 1000, srailEaseOut, now);
-      srailTween(srail.edgeB, b.b + (Math.max(a.b, b.b) - b.b) * u, SRAIL_DILATE * 1000, srailEaseOut, now);
-      srail.handoff = setTimeout(() => srailLand(to, null, false, true), SRAIL_HANDOFF * 1000);
-    }
-    function srailVelocity(hist, now) {
-      const recent = hist.filter(([t]) => now - t <= 100);
-      if (recent.length < 2) return 0;
-      const [t0, x0] = recent[0];
-      const [t1, x1] = recent[recent.length - 1];
-      return t1 - t0 >= 8 ? ((x1 - x0) / (t1 - t0)) * 1000 : 0;
-    }
-    function srailNearest(y) {
-      let best = 0;
-      for (let i = 1; i < srail.slots.length; i++) {
-        const s = srail.slots[i], b = srail.slots[best];
-        if (Math.abs((s.t + s.b) / 2 - y) < Math.abs((b.t + b.b) / 2 - y)) best = i;
-      }
-      return best;
-    }
-    function srailSyncUI() {
-      const idx = Math.max(0, SIDE_TABS.indexOf(sideTab));
-      srail.index = idx;
-      srail.committed = idx;
-      srail.items.forEach((b, i) => {
-        b.setAttribute('aria-checked', String(i === idx));
-        b.tabIndex = i === idx ? 0 : -1;
-      });
-    }
-    function srailCommit(i) {
-      srail.committed = i;
-      if (i === srail.index) return;
-      applySideTab(SIDE_TABS[i], true);
-    }
-    function srailLocalY(e) {
-      return e.clientY - (srail.box ? srail.box.top : 0) - SRAIL_INSET;
-    }
-    function srailRelease() {
-      const d = srail.drag;
-      srail.drag = null;
-      if (srail.track) delete srail.track.dataset.held;
-      if (d) {
-        const el = srail.items[d.slot];
-        if (el) delete el.dataset.pressed;
-      }
-      return d;
-    }
-    function srailDown(e, el) {
-      if (srail.drag || e.button !== 0) return;
-      srail.box = srail.track ? srail.track.getBoundingClientRect() : null;
-      try { el.setPointerCapture(e.pointerId); } catch { /* 某些环境不支持 */ }
-      const y = srailLocalY(e);
-      const onThumb = y >= srail.edgeT.x && y <= srail.edgeB.x;
-      srail.drag = {
-        id: e.pointerId, y0: y, slot: srail.items.indexOf(el), onThumb,
-        live: false, offset: 0, w: 0, hist: [[e.timeStamp, y]],
-      };
-      if (onThumb) {
-        clearTimeout(srail.handoff);
-        srail.gen++;
-        srail.edgeT.mode = null; srail.edgeT.done = null;
-        srail.edgeB.mode = null; srail.edgeB.done = null;
-      } else if (!reduceMotion) {
-        el.dataset.pressed = '';
-      }
-    }
-    function srailMove(e) {
-      const d = srail.drag;
-      if (!d || e.pointerId !== d.id || !d.onThumb) return;
-      const y = srailLocalY(e);
-      d.hist.push([e.timeStamp, y]);
-      if (d.hist.length > 8) d.hist.shift();
-      if (!d.live) {
-        if (Math.abs(y - d.y0) < SRAIL_DEADZONE) return;
-        d.live = true;
-        d.offset = y - srail.edgeT.x;
-        d.w = srail.edgeB.x - srail.edgeT.x;
-        if (srail.track) srail.track.dataset.held = '';
-      }
-      const inner = srail.innerH;
-      const l = y - d.offset;
-      const maxL = inner - d.w;
-      if (reduceMotion) {
-        const c = srailClamp(l, 0, maxL);
-        srail.edgeT.x = c;
-        srail.edgeB.x = c + d.w;
-      } else if (l < 0) {
-        srail.edgeT.x = 0;
-        srail.edgeB.x = d.w - srailRubber(-l, d.w);
-      } else if (l > maxL) {
-        srail.edgeB.x = inner;
-        srail.edgeT.x = maxL + srailRubber(l - maxL, d.w);
-      } else {
-        srail.edgeT.x = l;
-        srail.edgeB.x = l + d.w;
-      }
-      srailPaint();
-    }
-    function srailUp(e) {
-      const d = srail.drag;
-      if (!d || e.pointerId !== d.id) return;
-      srailRelease();
-      const y = srailLocalY(e);
-      if (!d.live) {
-        if (Math.abs(y - d.y0) <= SRAIL_SLOP) {
-          if (d.slot !== srail.committed) {
-            const from = srail.committed;
-            srailCommit(d.slot);
-            if (reduceMotion) srailJumpTo(d.slot);
-            else srailTravel(from, d.slot);
-          } else {
-            /* 2026-11-13 用户要求：再点一次已选中的页签 = 重新加载当前面。
-               以前这里直接 return，点了没反应，用户会以为「我的喜欢」这种入口不存在。 */
-            reloadSideTab(SIDE_TABS[d.slot]);
-          }
-        }
-        return;
-      }
-      const v = srailVelocity(d.hist, e.timeStamp);
-      const flick = Math.abs(v) > SRAIL_FLICK;
-      let to = srailNearest((srail.edgeT.x + srail.edgeB.x) / 2 + srailProject(v, SRAIL_GLIDE));
-      if (flick && to === srail.committed) to = srailClamp(to + Math.sign(v), 0, srail.items.length - 1);
-      srailCommit(to);
-      if (reduceMotion) srailJumpTo(to);
-      else srailLand(to, v, flick, flick);
-    }
-    function srailCancel(e) {
-      const d = srail.drag;
-      if (!d || e.pointerId !== d.id) return;
-      srailRelease();
-      if (!d.live) return;
-      if (reduceMotion) srailJumpTo(srail.committed);
-      else srailLand(srail.committed, null, false, false);
-    }
-    function srailKey(e) {
-      const last = srail.items.length - 1;
-      let next = null;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = Math.min(last, srail.index + 1);
-      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = Math.max(0, srail.index - 1);
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = last;
-      if (next === null) return;
-      e.preventDefault();
-      if (next === srail.index) return;
-      srailCommit(next);
-      srailJumpTo(next);
-      if (srail.items[next]) srail.items[next].focus();
-    }
 
     /** 侧键页签 → 长方体面。animate 只给用户主动切换用；首次进入 / 平台切换直接落位 */
     function applySideTab(key, animate) {
@@ -16525,7 +16491,6 @@
       const prev = sideTab;
       sideTab = key;
       try { localStorage.setItem(SIDE_KEY_STORE, key); } catch { /* 隐私模式 */ }
-      srailSyncUI();
       if (!platMode || !H.plat) return;
       ensurePrism();
       /* 切页签 = 全屏先收：closeAlbumsFs 会把节点放回 myalbums 面。
@@ -16566,37 +16531,6 @@
       movePrismTo(idx, rolling);
       syncFaceState();
       layoutPrism();
-      /* 轨道从 display:none 变回可见后要重量一次，否则滑块坐标还是隐藏态的 0 */
-      requestAnimationFrame(srailMeasure);
-    }
-
-    /** 我的专辑页签：railEnterAlbums 只接受「我收藏的歌单」根层，不是就先切过去 */
-    function sideShowAlbums() {
-      if (railRootKind() !== 'playlists') {
-        railPath = [{ kind: 'playlists', name: RAIL_SOURCE_NAME.playlists }];
-      }
-      railEnterAlbums();
-    }
-
-    /* 2026-11-13：再点一次已选中的页签 = 重新加载当前面。
-       起因：用户点「我的喜欢」页签没反应（同槽位直接 return），以为酷狗没有这个入口。
-       只重取歌曲面；形态 / 我的专辑 / 工具箱三面各有幂等入口，重挂 iframe 代价太大，这里不动。
-       连点按 400ms 去抖，避免又打出一次重画风暴（和平台 dock 那条治理同一个原因）。 */
-    let sideReloadAt = 0;
-    function reloadSideTab(key) {
-      if (!platMode || !H.plat) return;
-      if (key !== 'song') return;
-      const now = Date.now();
-      if (now - sideReloadAt < 400) return;
-      sideReloadAt = now;
-      clearMarqSearch(false);
-      if (!railPath.length) railReset();
-      /* 每日推荐那层有缓存，重进会直接画旧的；用户点「重载」就是要新数据，这里清掉 */
-      if (railPath[0] && railPath[0].kind === 'daily') { try { delete marqCache[platMode]; } catch { /* 忽略 */ } }
-      marqSeq++;
-      paintPlatBar();
-      renderMarq();
-      if (!marqPaused && document.body.dataset.view === 'hall') marqStart();
     }
 
     /* ---------------- 长方体：DOM / 翻滚 ---------------- */
@@ -16751,9 +16685,6 @@
           }
         }
       }
-      /* 面板高度一变，左侧轨道和四个按键的 rect 也跟着变；滑块
-         （clip-path / 上下缘）必须按新 rect 重量，否则停在旧高度。 */
-      requestAnimationFrame(srailMeasure);
     }
 
     function deactivateStageFace() {
@@ -16857,13 +16788,15 @@
       const list = stageMenuList(false);
       grid.innerHTML = list.map((s) => {
         const fav = stageFavs.has(s.id);
-        const dev = stageEdition === 'dev';
+        const dev = isNextUi();
         const title = dev ? `${s.id} · ${s.name}` : s.name;
-        /* 用户自建形态没有预览图（forms-labs/previews/ 里那 600 多张是内置形态的
-           构建产物，而且 id 里带冒号），直接给一块「我做的」占位，别让它去 404 */
+        /* 用户自建与扩展形态没有内置缩略图，走安全自定义封面或占位，禁止拼接不受信任路径 */
+        const previewSrc = stagePreviewPath(s);
         const art = s.user
           ? '<span class="hall-stage__img hall-stage__img--mine">我做的</span>'
-          : `<img class="hall-stage__img" data-src="forms-labs/previews/${esc(s.id)}.jpg" alt="" loading="lazy" decoding="async" draggable="false">`;
+          : (!previewSrc
+            ? `<span class="hall-stage__img hall-stage__img--mine">${s.ext ? '扩展' : esc(s.name)}</span>`
+            : `<img class="hall-stage__img" data-src="${esc(previewSrc)}" alt="" loading="lazy" decoding="async" draggable="false">`);
         return `<div class="hall-stage__cell" data-stage-id="${esc(s.id)}" data-search="${esc((s.name + ' ' + (s.desc || '') + ' ' + s.id).toLowerCase())}">
           <button class="hall-stage__i" type="button" data-stage="${esc(s.id)}" title="${esc(title)}" aria-label="${esc(s.name)}">
             <span class="hall-stage__art">
@@ -17224,9 +17157,6 @@
       if (!railEl) return;
       const old = railEl.querySelector('.hall-sidekeys');
       if (old && old.parentNode) old.parentNode.removeChild(old);
-      srail.track = null;
-      srail.thumb = null;
-      srail.items = [];
     }
 
     /** 手机铺色态才走「折叠海报」分支：viewport 1280 + 触屏，和 sync.js 注入
@@ -17490,19 +17420,6 @@
       el.viewHall.classList.toggle('is-hero-folded', heroFolded);
       clearHeroInline();
       syncFoldBtn();
-      relayoutPlatSoon(true);
-    }
-
-    /** 下三角在手机上的动作：折叠 / 展开海报（不碰面板可见性）。 */
-    function setHeroFolded(on) {
-      if (heroDrag) endHeroDrag(true, true);
-      stopHeroSnap();
-      ensureHeroGrip();                 // 兜底：入口那次没建成就这里补上
-      heroFolded = !!on;
-      el.viewHall.classList.toggle('is-hero-folded', heroFolded);
-      clearHeroInline();
-      syncFoldBtn();
-      /* 面板一直在：不 marqStop、不 setPaused；只把尺寸/棱柱/跑马带重量一次 */
       relayoutPlatSoon(true);
     }
 
@@ -18295,6 +18212,7 @@
     let railShownType = 'tracks';       // 'tracks' | 'collections' | 'albums'
     let railMore = false;
     let railNote = '';                  // 收藏夹为空时的说明（空态不整块顶掉「我的专辑」入口）
+    let marqWindow = null;
     let marqShownCount = 0;             // 曲目层每份 seg 已画到全量数组的哪个下标（分批追加用）
     let railPath = [];
     let marqSeq = 0;                    // 所有跑马带请求共用的序号：慢请求不许覆盖新层级
@@ -18852,6 +18770,7 @@
       marqPaused = false;
       marqX = 0;
       marqMoved = false;
+      marqWindow = null;
       marqTracks = [];
       railReset();                        // 公开流只走根层「每日推荐」
       railShown = [];
@@ -18895,6 +18814,7 @@
       marqPaused = srailSidePane();
       marqX = 0;
       marqMoved = false;
+      marqWindow = null;
       marqTracks = [];
       railShown = [];
       marqShownCount = 0;
@@ -19035,17 +18955,16 @@
       railShownType = type || 'tracks';
       railMore = !!more;
       railNote = note || '';
-      /* 曲目层分批：先只画 MARQ_BATCH 张，滚到接近末尾再追加（见 marqAppendBatch）。
-         每日推荐保持原样一次画全量；歌单/专辑层本来最多 30 张，也一次画完。 */
-      marqShownCount = (railShownType === 'tracks' && railNode().kind !== 'daily')
-        ? Math.min(railShown.length, MARQ_BATCH)
-        : railShown.length;
+      // Keep only the nearby part of a long playlist in the composited strip.
+      marqWindow = railShownType === 'tracks' && railShown.length > MARQ_BATCH && !railMore
+        ? {first:0, pitch:0, width:0, items:railShown} : null;
+      marqShownCount = marqWindow ? MARQ_BATCH : railShown.length;
       marqSeek = null;                       // 卡片集重画，旧的对齐缓动作废
       marqX = 0;
       marqHalf = 0;                          // 新内容等 marqMeasure 重新量，别拿上一层的宽度回卷/补批
       H.marq.classList.remove('is-empty');
       const seg = `<div class="marq__seg">${marqItemsHtml()}</div>`;
-      H.marq.innerHTML = `<div class="hall-marq__track">${seg}${seg}</div>`;
+      H.marq.innerHTML = `<div class="hall-marq__track">${seg}${marqWindow ? '' : seg}</div>`;
       requestAnimationFrame(marqMeasure);
     }
 
@@ -19057,6 +18976,19 @@
         return;
       }
       const seg = track.firstElementChild;
+      if (marqWindow && seg.children.length >= 2) {
+        const w = marqWindow;
+        const style=getComputedStyle(seg.children[0]);
+        const a={width:parseFloat(style.width)};
+        const pitch=seg.offsetWidth ? a.width+parseFloat(style.marginRight) : 0;
+        if (pitch > 0) {
+          if (w.pitch) marqX *= pitch / w.pitch;
+          w.pitch = pitch; w.width = a.width;
+          marqHalf = pitch * w.items.length;
+          marqWrap(); writeMarqPosition(track); marqStart(); return;
+        }
+        marqHalf=0;return;
+      }
       const segW = seg.offsetWidth;
       if (!segW) { marqHalf = 0; return; }
       /* 歌少（兜底的 3 首 / 收藏夹只有几个歌单）时补几份，至少铺满一屏，循环才不露白。
@@ -19068,7 +19000,7 @@
       }
       marqHalf = segW;
       marqWrap();
-      track.style.transform = `translate3d(${marqX}px,0,0)`;
+      writeMarqPosition(track);
       marqStart();
     }
 
@@ -19088,89 +19020,49 @@
       marqX = -m;
     }
 
-    /**
-     * 曲目层分批追加：把下一批 MARQ_BATCH 张同时写进每一份 .marq__seg 的末尾。
-     * 只在「视口右缘还没越过第一份 seg 末尾」时调用（见 marqMaybeAppend），
-     * 这时 seg 变长、后面的复制份整体右移都发生在视口外，当前可见卡片不会跳。
-     * 追加后 marqX 保持不动，只把 marqHalf 换成第一份 seg 的新宽度（回卷点随之后移）；
-     * 全部追加完就停在原地，之后按全量内容无缝循环。
-     * 注意：不做卡片回收，DOM 只增不减 —— 上千首滚完时轨道里会有全量卡片。
-     */
-    function marqAppendBatch() {
-      if (railShownType !== 'tracks') return;
-      if (marqShownCount >= railShown.length) return;
-      if (!marqShownCount) return;         // 首批还没画（空态/未渲染），不插
-      const track = H.marq.firstElementChild;
-      if (!track) return;
-      const segs = track.querySelectorAll('.marq__seg');
-      if (!segs.length) return;
-      const start = marqShownCount;
-      const end = Math.min(start + MARQ_BATCH, railShown.length);
-      let html = '';
-      for (let i = start; i < end; i++) html += marqCardHtml(railShown[i], i);
-      if (!html) return;
-      /* 每一份 seg 都追加同一批：它们必须保持完全一致，回卷接缝才对得上 */
-      for (let i = 0; i < segs.length; i++) segs[i].insertAdjacentHTML('beforeend', html);
-      marqShownCount = end;
-      const w = marqSegWidth();
-      if (w) marqHalf = w;
-    }
-
-    /** 自动滚动 / 拖拽时检查：快走到已渲染末尾就补下一批。 */
-    function marqMaybeAppend() {
-      if (railShownType !== 'tracks') return;
-      if (marqShownCount >= railShown.length) return;
-      if (!marqHalf) return;
-      const view = H.marq.clientWidth;
-      const right = -marqX + view;         // 视口右缘在轨道里的位置
-      /* 视口跨过接缝（right > marqHalf）时不能补：复制份整体右移会被看见。
-         安全区在 [0, marqHalf]；至少提前一屏（且不小于 MARQ_APPEND_AHEAD）补，
-         这样快速拖动 / 掉帧时也不容易错过这一窗口。 */
-      if (right > marqHalf && marqHalf > view) return;
-      if (marqHalf - right > Math.max(MARQ_APPEND_AHEAD, view)) return;
-      marqAppendBatch();
-    }
-
-    /**
-     * 开环前把当前来源的分批一次性补齐。
-     * 环形组件的 uniqueCards() 只从 DOM 收集卡片：曲目层如果还停在首批
-     * MARQ_BATCH 张，环里再虚拟化也只能在这 30 张里循环。这里复用
-     * marqShownCount 游标，循环调用 marqAppendBatch() 直到全量；
-     * 不另建状态，追加的卡片仍保持 loading="lazy"，只有进环的克隆由
-     * prepareCloneImages() 接管。
-     * 补的时候环还没展开，后面的跑马带变宽用户看不见；收起时
-     * __liziMarqueeSeek 会按新的 marqHalf 对齐。
-     * 循环次数由剩余张数算出，只多留 2 次防死循环；没有人为截断，
-     * 398 首会补到 398 张，不会停在 30。
-     */
-    window.__liziMarqueeFillAll = () => {
-      if (railShownType !== 'tracks') return marqShownCount;
-      let guard = Math.ceil(Math.max(0, railShown.length - marqShownCount) / MARQ_BATCH) + 2;
-      while (marqShownCount < railShown.length && guard-- > 0) {
-        const before = marqShownCount;
-        marqAppendBatch();
-        if (marqShownCount === before) break;   // 空态 / 首批还没画：别死循环
+    function writeMarqPosition(track) {
+      const w=marqWindow;
+      let x=marqX;
+      if(w && w.pitch>0){
+        const seg=track.firstElementChild, len=w.items.length;
+        const wrap=i=>(i%len+len)%len;
+        const left=Math.floor(-x/w.pitch);
+        const first=left-3, count=marqShownCount;
+        let shift=wrap(first-w.first);
+        if(shift>len/2)shift-=len;
+        if(shift){
+          // Only create entering cards. A distant seek costs at most one window.
+          const n=Math.min(count,Math.abs(shift));
+          const start=shift>0?first+count-n:first;
+          let html='';
+          for(let k=0;k<n;k++){
+            const i=wrap(start+k);html+=marqCardHtml(w.items[i],i);
+          }
+          if(n===count)seg.innerHTML=html;
+          else{
+            for(let k=0;k<n;k++)(shift>0?seg.firstElementChild:seg.lastElementChild).remove();
+            seg.insertAdjacentHTML(shift>0?'beforeend':'afterbegin',html);
+          }
+          w.first=first;
+        }
+        x+=first*w.pitch;
       }
-      const w = marqSegWidth();
-      if (w) marqHalf = w;
-      return marqShownCount;
+      track.style.transform='translate3d('+x+'px,0,0)';
+    }
+    // Cards in the ring are detached templates. No image downloads until a slot uses one.
+    window.__liziRingTracks=()=>{
+      const w=marqWindow;
+      if(!w || !w.pitch || !w.items.length)return null;
+      const cache=new Map(), template=document.createElement('template');
+      return {length:w.items.length, get(i){
+        if(cache.has(i))return cache.get(i);
+        if(!Number.isInteger(i)||i<0||i>=w.items.length)return null;
+        template.innerHTML=marqCardHtml(w.items[i],i);
+        const node=template.content.firstElementChild;
+        if(cache.size>=72)cache.delete(cache.keys().next().value);
+        cache.set(i,node);return node;
+      }};
     };
-
-    /**
-     * 2026-11-09：环形开环不再在拖动首帧同步补满（398 首会卡一下）。
-     * 这两个入口给 hall/circular-carousel.js 做逐帧预填：
-     *   __liziMarqueeFillStep()  → 只补一批（MARQ_BATCH 张），调用方放在 rAF 里；
-     *   __liziMarqueeFillState() → { shown, total }，调用方据此决定还补不补。
-     * 复用 marqShownCount 游标，没有新增状态；marqAppendBatch 自己会更新 marqHalf。
-     */
-    window.__liziMarqueeFillStep = () => {
-      marqAppendBatch();
-      return marqShownCount;
-    };
-    window.__liziMarqueeFillState = () => ({
-      shown: marqShownCount,
-      total: railShownType === 'tracks' ? railShown.length : marqShownCount,
-    });
 
     /**
      * 大厅环形推荐收起时调用的对齐入口：在跑马带自己的 rAF 里缓动改 marqX。
@@ -19181,13 +19073,21 @@
      * 缓动期间不叠加自动滚动；结束后 marqX 已在 [-marqHalf, 0) 内，按原速度继续。
      */
     window.__liziMarqueeSeek = (dataI, viewportX, opts) => {
-      if (!platMode || !marqHalf || !H.marq || H.marq.classList.contains('is-empty')) return false;
+      if (!marqLive() || !marqHalf || !H.marq || H.marq.classList.contains('is-empty')) return false;
       const want = String(dataI);
       const cut = want.indexOf(':');
       const kind = cut >= 0 ? want.slice(0, cut) : 'i';
       const val = cut >= 0 ? want.slice(cut + 1) : want;
       const attr = kind === 'i' ? 'data-i' : kind === 'coll' ? 'data-coll' : kind === 'malb' ? 'data-malb' : null;
       if (!attr) return false;
+      if(kind==='i' && marqWindow?.pitch){
+        const w=marqWindow,i=Number(val);
+        if(!Number.isInteger(i)||i<0||i>=w.items.length)return false;
+        const rect=H.marq.getBoundingClientRect();
+        const target=Number.isFinite(viewportX)?viewportX-rect.left:rect.width/2;
+        marqSeek=null;marqX=target-i*w.pitch-w.width/2;
+        marqWrap();writeMarqPosition(H.marq.firstElementChild);return true;
+      }
       const all = H.marq.querySelectorAll(`.marq__card[${attr}]`);
       let card = null;
       for (let i = 0; i < all.length; i++) {
@@ -19205,13 +19105,13 @@
       let delta = tx - (cr.left + cr.width / 2);
       delta = ((delta + marqHalf / 2) % marqHalf + marqHalf) % marqHalf - marqHalf / 2;
 
-      /* 减少动态：不滑，直接落在目标位置（自动滚动本来也是关的）。 */
-      if (reduceMotion) {
+      /* 减少动态或收环即刻对齐：直接一步落到目标位置，杜绝中途被鼠标微晃打断回到开头。 */
+      if (reduceMotion || (opts && opts.immediate)) {
         marqSeek = null;
         marqX += delta;
         marqWrap();
         const track = H.marq.firstElementChild;
-        if (track) track.style.transform = `translate3d(${marqX}px,0,0)`;
+        if (track) writeMarqPosition(track);
         return true;
       }
 
@@ -19301,13 +19201,15 @@
     };
 
     function marqStart(force) {
+      if (view !== 'hall') return;
       if (reduceMotion) return;             // 尊重「减少动态效果」：不自动走，仍可拖
       if (marqRaf || !marqLive() || H.marq.classList.contains('is-empty')) return;
       /* 工具箱 / 形态长廊页签面板开着：带子被盖住，任何路径都别再开帧。
          普通大厅的公开流没有页签面板，不受这条限制。 */
       if (platMode && srailSidePane()) return;
       if (marqPaused && !force) return;     // seek 需要压过 hover 暂停
-      const tick = () => {
+      let lastFrame, elapsed = 0;
+      const tick = (now) => {
         marqRaf = 0;
         if (!marqLive()) return;
 
@@ -19321,18 +19223,24 @@
           marqX = s.from + (s.to - s.from) * e;
           marqWrap();
           const track = H.marq.firstElementChild;
-          if (track) track.style.transform = `translate3d(${marqX}px,0,0)`;
-          if (p >= 1) marqSeek = null;
+          if (track) writeMarqPosition(track);
+          if (p >= 1) { marqSeek = null; lastFrame = undefined; elapsed = 0; }
           marqRaf = requestAnimationFrame(tick);
           return;
         }
 
         if (marqPaused) return;
-        marqX -= marqSpeedPx;                 // 默认 ≈ 21px/s：一张 172px 的卡约 8 秒走完
+        // 速度设置以 60Hz 为基准。移开指针后柔和起步，切回窗口时不追赶后台时间。
+        if (flowEnabled()) {
+          const dt = lastFrame == null ? 0 : Math.min(48, now - lastFrame);
+          lastFrame = now;
+          elapsed += dt;
+          const k = Math.min(1, elapsed / 240);
+          marqX -= marqSpeedPx * dt * .06 * k * (2 - k);
+        } else marqX -= marqSpeedPx;
         if (marqHalf && -marqX >= marqHalf) marqX += marqHalf;
-        marqMaybeAppend();                    // 快滚到已渲染末尾：往两份 seg 末尾补下一批
         const track = H.marq.firstElementChild;
-        if (track) track.style.transform = `translate3d(${marqX}px,0,0)`;
+        if (track) writeMarqPosition(track);
         marqRaf = requestAnimationFrame(tick);
       };
       marqRaf = requestAnimationFrame(tick);
@@ -19348,10 +19256,8 @@
          卡片本身不做任何 hover 放大 / 替身 / 滤镜。 */
       H.marq.addEventListener('pointerenter', () => { marqPaused = true; });
       H.marq.addEventListener('pointerleave', () => { marqPaused = false; marqStart(); });
-      /* 用户真的在带上移动（鼠标/笔进入、或触控拖动）时，立刻停掉对齐缓动，
-         把当前 marqX 交还给拖拽/悬停。覆盖层被移除时浏览器可能补一个
-         pointerenter，但不会补 pointermove，所以不会误杀 seek。 */
-      H.marq.addEventListener('pointermove', () => { marqSeek = null; }, { passive: true });
+      /* 不再在 pointermove 时中断 marqSeek：覆盖层收起时鼠标轻晃会误杀正在对齐的 seek，
+         导致跑马带停在最初起点；仅在真正按下（pointerdown）时交还拖动控制权。 */
 
       /* 拖动：不用 setPointerCapture —— 捕获会把 click 重定向到捕获元素，
          跑马带里的歌就点不进去了（旧的 bindStrip 踩过同一个坑）。
@@ -19390,7 +19296,7 @@
           if (marqX === writtenX) return;   // 位置没变就不写，别制造无意义的合成层变更
           writtenX = marqX;
           const track = H.marq.firstElementChild;
-          if (track) track.style.transform = `translate3d(${marqX}px,0,0)`;
+          if (track) writeMarqPosition(track);
         };
         /* 只在拖拽这段里常驻一条 rAF：每帧最多写一次 transform；
            同时把帧间隔交给 window.__liziDragStats（常态零开销）。 */
@@ -19428,7 +19334,6 @@
           if (!fromLeave) {
             if (window.__liziHallDragGuard) window.__liziHallDragGuard(false);
             marqPaused = false;
-            marqMaybeAppend();          // 拖拽期间没补卡：松手后按落点补一次
             if (document.body.dataset.view === 'hall') marqStart();
           }
           /* 帧率汇总：正常拖动只在 window.__liziDragStats.last 留数字（median/p95/max/fps）；
@@ -19612,35 +19517,6 @@
       setTimeout(() => {
         if (token === meToken) meRefreshGrid(token, accounts);
       }, wait);
-    }
-
-    /** 并发查 6 家：每家独立超时/失败，全部结束才重画一次（避免轮播一路跳） */
-    async function meRunLoad(token, fallback) {
-      const accounts = (window.LIZI_ACCOUNTS || []).slice();
-      const checked = await Promise.all(accounts.map(async (a) => {
-        const r = await meSettle(a.check());
-        if (r.timeout || r.e || !r.v || !r.v.loggedIn) return null;
-        return { a, st: r.v };
-      }));
-      if (token !== meToken) return;
-      const live = checked.filter(Boolean);
-      if (!live.length) { meCards = []; return paintMeDemo(token, true); }
-
-      const got = await Promise.all(live.map(async ({ a, st }) => {
-        const r = await meSettle(a.detail(st.key));
-        if (r.e && /HTTP 40[13]/.test(String((r.e && r.e.message) || ''))) return null;  // 凭证失效 → 摘牌
-        if (r.timeout || r.e || !r.v) {
-          return { id: a.id, name: a.name, accent: a.accent, model: meMinimal(st) };     // 详情缺失 → 用登录态兜一张
-        }
-        return { id: a.id, name: a.name, accent: a.accent, model: r.v };
-      }));
-      if (token !== meToken) return;
-      const cards = got.filter(Boolean);
-      if (!cards.length) { meCards = []; return paintMeDemo(token, true); }
-
-      const keep = meIdx;                       // 当前显示第几张：当前平台消失时退到这张
-      mePaintCards(cards, keep);
-      meCache.write({ cards, idx: meIdx });
     }
 
     /* ---------- 吸底 + 轮播（滚动回调只写 CSS 变量，不写 height） ---------- */
@@ -20269,7 +20145,7 @@
         bind();
         paintHero();
         paintTools();
-        paintSideRail();                 // 铺色态左侧竖向 Rubber Segment（幂等，只建一次）
+        paintSideRail();                 // 清除旧布局遗留的侧栏
         /* 大厅第一次挂载前收到过登录/退出通知：直接强制重查，别先用 meCache 画一遍旧态。
            没有待办时保持原来的「缓存秒出 + 空闲校正」。 */
         {
@@ -20321,6 +20197,7 @@
       saveTrack,
       /** 播放状态变了刷新海报播放键（playstate 订阅里调，只订阅一次） */
       syncPlayButton: syncHeroPlay,
+      syncHeroBadge,
       /** 登录状态变了要把「我的」重画一遍。
        *  mode='keep'（登录）先用本次会话最后一次真实结果占位；'clear'（退出）
        *  立即按未登录重画并退出铺色态。两种模式都会作废 meCache 并强制重查五家。 */
@@ -20344,6 +20221,7 @@
       },
       /** 设置页拖速度滑杆时调；下一帧 tick 就用新速度，不用切视图 */
       setMarqSpeed(v) { marqSpeedPx = marqSpeedOf(v); },
+      getMarqSpeedPx() { return marqSpeedPx; },
       /** 平台品牌底色：设置页平台行的小色块复用大厅这套 PLAT_BG，别另抄 hex */
       platColor(id) { const b = PLAT_BG[id]; return b ? b.bg : ''; },
       /** 平台 logo 路径：设置页「平台管理」的小图标也走这张表（2026-11-16） */
@@ -21078,7 +20956,7 @@
     if (r === 'not-authorized') {
       const c = (h && h.code) != null ? h.code : '?';
       return {
-        text: `二维码凭证已经废了（key 一次性，再查回 ${c}）—— 正在自动换一张新码`,
+        text: `登录确认已失效，正在刷新二维码，请重新扫码`,
         highlightCookie: true, rekey: true,
       };
     }
@@ -21350,7 +21228,10 @@
   /* 品牌锁形和播放页的「返回」都回大厅（大厅现在是入口） */
   el.brand.addEventListener('click', (e) => { e.preventDefault(); show('hall'); });
   el.btnBack.addEventListener('click', () => show('hall'));
-  el.btnOpenNow.addEventListener('click', () => show(view === 'now' ? 'browse' : 'now'));
+  el.btnOpenNow.addEventListener('click', () => {
+    if (view === 'now') show('browse');
+    else if (!resumeSavedStage()) show('now');
+  });
 
   // 歌词面板常开（"收起歌词"功能已按用户要求删除）
   el.peekWrap.addEventListener('click', (e) => {
@@ -21689,7 +21570,7 @@
       /* Ctrl / Cmd + ← →：上一首 / 下一首；同时挡掉浏览器后退 / 前进 */
       if (mod && !e.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
         e.preventDefault();
-        if (key === 'ArrowLeft') Player.prev(); else Player.next();
+        if (key === 'ArrowLeft') playPrevious(); else Player.next();
         return;
       }
 
@@ -21785,7 +21666,10 @@
     /* 2026-11-10：Spotify 整块下线（和设置页那边同一决定），搜索栏不再露出。
        OAuth 回调在本机回不来，留着只会让用户以为能搜。 */
   ];
-  let SEARCH_SOURCES = SEARCH_ALL.filter((s) => PlatVis.has(s.id));
+  const availableSources = () => SEARCH_ALL.filter(s => s.id === 'js'
+    ? window.LIZI_JS_SOURCES?.active : PlatVis.has(s.id));
+  SEARCH_ALL.push({ id: 'js', label: 'JS 音源', hint: 'JS 音源' });
+  let SEARCH_SOURCES = availableSources();
   /* 老用户 localStorage 里可能还存着 'spotify' / 已隐藏的平台：表里没有就回落到
      第一个可见音源，否则搜索栏一个按钮都不高亮、hint 还会显示那家的名字。 */
   if (!SEARCH_SOURCES.some((s) => s.id === searchSource)) {
@@ -21857,7 +21741,7 @@
 
   /* 平台管理开关变了：重排音源按钮；当前选中的被关掉就换第一个可见的 */
   function rebuildSearchSources() {
-    SEARCH_SOURCES = SEARCH_ALL.filter((s) => PlatVis.has(s.id));
+    SEARCH_SOURCES = availableSources();
     if (!isAll() && !SEARCH_SOURCES.some((s) => s.id === searchSource)) {
       searchSource = SEARCH_SOURCES.length ? SEARCH_SOURCES[0].id : 'all';
       try { localStorage.setItem('lizi.searchSource', searchSource); } catch { /* ignore */ }
@@ -21866,6 +21750,10 @@
     paintSource();
   }
   document.addEventListener('lizi:platforms', rebuildSearchSources);
+  document.addEventListener('lizi:js-sources', () => {
+    if (window.LIZI_JS_SOURCES.active && localStorage.getItem('lizi.searchSource') === 'js') searchSource = 'js';
+    rebuildSearchSources();
+  });
 
   async function runSearch(q) {
     lastQuery = q;
@@ -21976,17 +21864,49 @@
     }
   });
   el.btnPlay.addEventListener('click', () => Player.toggle());
-  el.btnPrev.addEventListener('click', () => Player.prev());
+  // prev 在同一调用内通知曲目变化。若只是回到本曲开头，不把方向带到下一次。
+  let switchingBack = false;
+  function playPrevious() {
+    switchingBack = true;
+    try { return Player.prev(); } finally { switchingBack = false; }
+  }
+  el.btnPrev.addEventListener('click', playPrevious);
   el.btnNext.addEventListener('click', () => Player.next());
 
   /* 桌面壳（Electron）的全局媒体键 / 托盘 → 转给 Player。
      浏览器里没有 window.__desktop，这里自动跳过。 */
   if (window.__desktop && window.__desktop.isDesktop) {
     document.body.classList.add('is-desktop');
+    if (phoneRemote) phoneRemote.onControl(async (action,value)=>{
+      if (!phoneSync) {
+        phoneSync = import('./phone-sync.js').then(({createSync})=>createSync({
+          player:Player, art:el.nowArt, getLibrary:()=>phoneLibrary,
+          getStage:()=>view==='now'?'classic':StageHost.current?.id,
+          getStages:()=>stageMenuList(true).filter(s=>s.id==='classic' ||
+            (!s.user && !s.ext && s.url && (!window.__LIZI_LITE__ || window.LIZI_LITE_STAGES?.isDownloaded(s)))),
+          switchStage:id=>{
+            window.__liziImmersiveHome?.closeSheet();
+            applyStage(id,false);
+            if(id==='classic' && view!=='now')show('now');
+          }
+        })).catch(e=>{phoneSync=null;throw e});
+      }
+      const sync=await phoneSync;
+      if (action==='toggle') Player.toggle();
+      else if (action==='next') Player.next();
+      else if (action==='prev') playPrevious();
+      else if (action==='seek' && Number.isFinite(Player.audio.duration)) Player.seek(value*Player.audio.duration);
+      else if (action==='volume') {
+        if (Player.audio.muted && value>0) el.btnMute.click();
+        Player.setVolume(value);
+        if (el.volFill) el.volFill.style.width=value*100+'%';
+      }
+      return sync(action,value);
+    });
     window.__desktop.onMedia((action) => {
       if (action === 'toggle') Player.toggle();
       else if (action === 'next') Player.next();
-      else if (action === 'prev') Player.prev();
+      else if (action === 'prev') playPrevious();
       else if (action === 'stop') Player.pause();
     });
 
@@ -22205,18 +22125,27 @@
       barEl.setPointerCapture(e.pointerId);
       let lastR = ratioAt(e);
       let moved = false;
-      onRatio(lastR);                     // 单击直接跳过去
+      // 开发版的底栏拖动只预览，松开再提交，避免按下和松开各触发一次跳转。
+      const scrub = barEl === el.dockBar && flowEnabled();
+      if (scrub) {
+        barEl.classList.add('is-scrubbing');
+        preview(lastR);
+      } else onRatio(lastR);
       const move = (ev) => {
         moved = true;
         lastR = ratioAt(ev);
         if (commitOnRelease) { if (preview) preview(lastR); return; }
         onRatio(lastR);
       };
-      const up = () => {
+      const up = (ev) => {
         barEl.removeEventListener('pointermove', move);
         barEl.removeEventListener('pointerup', up);
         barEl.removeEventListener('pointercancel', up);
-        if (commitOnRelease && moved) onRatio(lastR);
+        if (scrub) {
+          barEl.classList.remove('is-scrubbing');
+          if (ev.type === 'pointerup') onRatio(ratioAt(ev));
+          else syncDock();
+        } else if (commitOnRelease && moved) onRatio(lastR);
       };
       barEl.addEventListener('pointermove', move);
       barEl.addEventListener('pointerup', up);
@@ -22225,7 +22154,7 @@
     // 键盘可达：拖动条也要能用方向键（竖条用上下）
     barEl.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 0.1 : 0.02;
-      const cur = barEl === el.bar
+      const cur = barEl === el.bar || (barEl === el.dockBar && flowEnabled())
         ? (Player.audio.duration ? Player.audio.currentTime / Player.audio.duration : 0)
         : Player.volume;
       const inc = vertical ? 'ArrowUp' : 'ArrowRight';
@@ -22329,14 +22258,33 @@
   /* ---- 播放页底部那条渐变进度 ----
      没有槽、没有把手、没有时间数字：只有"走过的那一段"被 clip-path 揭开。
      拖拽/点击/键盘都还能用，只是看不见控件。 */
+  // 播放头自身的半宽由 CSS 百分比处理，只有轨道宽度改变时才重新测量。
+  const dockHead = el.dockBar?.querySelector('.dock__head');
+  let dockWidth = 0, dockPosition = 0;
+  if (el.dockBar && window.ResizeObserver) {
+    const observer = new ResizeObserver(([entry]) => {
+      dockWidth = entry.contentRect.width;
+      if (dockWidth && view === 'now') paintDock(dockPosition);
+    });
+    observer.observe(el.dockBar);
+  }
+
   function paintDock(r) {
     const p = Math.max(0, Math.min(1, Number(r) || 0));
+    const dev = flowEnabled();
+    dockPosition = p;
     if (el.dockPaint) el.dockPaint.style.clipPath = `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0)`;
-    if (el.dockBar) {
-      el.dockBar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      el.dockBar.classList.toggle('is-on', p > 0.002);
-      const head = el.dockBar.querySelector('.dock__head');
-      if (head) head.style.transform = 'translateX(' + (p * el.dockBar.clientWidth - head.offsetWidth / 2).toFixed(1) + 'px)';
+    if (!el.dockBar) return;
+    const percent = String(Math.round(p * 100));
+    if (el.dockBar.getAttribute('aria-valuenow') !== percent) el.dockBar.setAttribute('aria-valuenow', percent);
+    el.dockBar.classList.toggle('is-on', p > .002);
+    if (!dockHead) return;
+    if (dev) {
+      const width = window.ResizeObserver ? dockWidth : el.dockBar.clientWidth;
+      if (width) dockHead.style.setProperty('--dock-x', (p * width).toFixed(1) + 'px');
+    } else {
+      const width = window.ResizeObserver ? dockWidth : el.dockBar.clientWidth;
+      dockHead.style.transform = 'translateX(' + (p * width).toFixed(1) + 'px) translateX(-50%)';
     }
   }
   function syncDock() {
@@ -22358,21 +22306,36 @@
      这里用 rAF 读 audio.currentTime（它本身连续），再叠一个很轻的阻尼，
      seek / 切歌的跳变也会被抹平；顺带每帧同步音量滑杆。
      -------------------------------------------------------------------------- */
-  var dockRaf = 0, dockShown = 0, volShown = -1;
-  function tickNow() {
+  var dockRaf = 0, dockShown = 0, dockPainted = -1, dockTickAt = 0, volShown = -1;
+  function tickNow(now) {
     if (document.hidden) { dockRaf = 0; return; }
+    if (el.dockBar?.classList.contains('is-scrubbing')) {
+      dockRaf = requestAnimationFrame(tickNow);
+      return;
+    }
     const dur = Player.audio.duration || 0;
+    paintLyricGlow(Player.audio.currentTime || 0);
     const target = dur > 0 ? Math.min(1, Math.max(0, (Player.audio.currentTime || 0) / dur)) : 0;
-    if (Math.abs(target - dockShown) < 0.0005) dockShown = target;
-    else dockShown += (target - dockShown) * 0.32;
-    paintDock(dockShown);
+    const jump = Math.abs(target - dockShown) > 0.005;
+    if (jump || !dockTickAt || (now - dockTickAt) >= 32) {
+      dockTickAt = now || performance.now();
+      if (Math.abs(target - dockShown) < 0.0005) dockShown = target;
+      else dockShown += (target - dockShown) * 0.36;
+      if (Math.abs(dockShown - dockPainted) >= 0.0002 || dockPainted < 0) {
+        dockPainted = dockShown;
+        paintDock(dockShown);
+      }
+    }
 
     dockRaf = requestAnimationFrame(tickNow);
   }
   function startNowLoop() {
     if (dockRaf || document.hidden) return;
-    dockShown = 0;
     syncDock();
+    dockShown = dockPosition;
+    dockPainted = -1;
+    dockTickAt = 0;
+    if (!document.body.classList.contains('is-playing')) return;
     dockRaf = requestAnimationFrame(tickNow);
   }
   function stopNowLoop() {
@@ -22433,6 +22396,9 @@
       : artistLinks(track.artists, track.artistIds);
 
     const art = track.cover ? API.img(track.cover, 500) : null;
+    if (flowEnabled() && el.nowArt.getAttribute('src') !== art) {
+      el.nowArt.dispatchEvent(new CustomEvent('lizi:before-art', { detail: { back: switchingBack } }));
+    }
     if (art) {
       el.npCover.src = API.img(track.cover, 120);
       el.npCover.hidden = false;
@@ -22473,7 +22439,7 @@
     /* 大厅巨幅封面 = 上一首播放的歌，换歌就记一笔 */
     Hall.saveTrack(track);
     paintTrackUI(track);
-    markCurrent(index);
+    markCurrentTrack(track, index);
     updateQueueCount();                     // 队列长度 / 当前曲目变了，抽屉里的计数要跟上
     if (queueBox && !queueBox.hidden) renderQueue();
     applyArtwork(track);
@@ -22534,16 +22500,27 @@
     if (el.disc) el.disc.classList.toggle('is-playing', playing);
     document.body.classList.toggle('is-playing', playing);
     /* 播放键不再换图标：三角/双条由 CSS 的 d 形变完成（见 app.css） */
+    if (view === 'now') {
+      if (playing) startNowLoop();
+      else {
+        stopNowLoop();
+        if (!el.dockBar?.classList.contains('is-scrubbing')) syncDock();
+      }
+    }
     StageHost.onPlaying(playing);
   });
 
   Player.on('time', ({ cur, total }) => {
-    el.tCur.textContent = fmtTime(cur);
-    el.tTotal.textContent = fmtTime(total);
+    const elapsed = fmtTime(cur), duration = fmtTime(total);
+    if (el.tCur.textContent !== elapsed) el.tCur.textContent = elapsed;
+    if (el.tTotal.textContent !== duration) el.tTotal.textContent = duration;
     if (total > 0) el.barFill.style.width = (cur / total) * 100 + '%';
-    paintDock(total > 0 ? cur / total : 0);
+    if (view === 'now' && !dockRaf && !el.dockBar?.classList.contains('is-scrubbing')) {
+      paintDock(total > 0 ? cur / total : 0);
+    }
     Player.lyricAt(cur);
-    StageHost.onTime({ cur, total });
+    if (!liziCaps.stagePerf() || view === 'stage') StageHost.onTime({ cur, total });
+    if (view === 'hall' && flowEnabled()) Hall.syncHeroBadge();
   });
 
   Player.on('buffer', (end) => {
@@ -22559,7 +22536,7 @@
 
   /* 各音源在角标/文案里的叫法（和搜索那行、设置里那行保持一致） */
   const SOURCE_LABEL = {
-    netease: '网易云', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', bodian: '波点音乐', custom: '自定义 API', spotify: 'Spotify',
+    netease: '网易云', qq: 'QQ 音乐', kugou: '酷狗音乐', qishui: '汽水音乐', bodian: '波点音乐', custom: '自定义 API', js: 'JS 音源', spotify: 'Spotify',
   };
 
   /* 试听片段的原因要分平台说，不能一律写"未登录或没有会员"：
@@ -22602,7 +22579,7 @@
   Player.on('source', ({ demo, track, reason, preview, empty }) => {
     /* VIP 曲目 + 当前平台账号没 VIP：右下角提示（查询失败/未知不弹，见 vip-notice.js） */
     if (window.LIZI_VIP) LIZI_VIP.notice(track, { reason });
-    const who = SOURCE_LABEL[track.source] || SOURCE_LABEL.netease;
+    const who = track.jsName || SOURCE_LABEL[track.source] || SOURCE_LABEL.netease;
     /* 试听片段：有声音，但只有 30~60 秒（QQ 匿名 / 汽水受限 / 波点未登录都是这样）。
        必须说清楚"为什么" —— 不然用户只会觉得"这首歌怎么放到一半停了"。 */
     if (preview && !demo && !empty) {
@@ -22620,7 +22597,10 @@
     if (empty) {
       el.badge.hidden = false;
       el.badge.classList.remove('is-action');
-      if (reason === 'vip') {
+      if (track.source === 'js') {
+        el.badge.textContent = who + ' · 取址失败';
+        el.badge.title = '请在平台管理里检查 JS 音源的启用状态、音质和连通性。';
+      } else if (reason === 'vip') {
         el.badge.textContent = 'VIP 专属 · 点此登录';
         el.badge.title = `《${track.name}》是 VIP 专属歌曲，当前账号没有拿到播放地址，登录后重试。`;
         el.badge.classList.add('is-action');
@@ -23406,10 +23386,25 @@
     const bootPage = readBootPage();
     if (location.hash === '#now') show('now');
     else if (bootPage === 'stage') {
-      /* 启动直接进入上次使用的全屏歌曲形态（无历史则默认 504） */
-      const hist = typeof stageHistoryLoad === 'function' ? stageHistoryLoad() : [];
-      const firstId = (hist && hist.find((id) => id && id !== 'classic' && STAGES.some((x) => x.id === id))) || '504';
-      applyStage(firstId, true);
+      // 自制和扩展形态在 DOM 加载后异步注册，避免启动时误将它们判为已删除。
+      if (liziCaps.lastPlayerMemory() && (isUserStageId(lastPlayer) || isExtStageId(lastPlayer))
+          && !STAGES.some(s => s.id === lastPlayer)) {
+        await new Promise(resolve => {
+          const finish = () => {
+            clearTimeout(timer);
+            document.removeEventListener('lizi:stages-refresh', check);
+            resolve();
+          };
+          const check = () => { if (STAGES.some(s => s.id === lastPlayer)) finish(); };
+          const timer = setTimeout(finish, 1800);
+          document.addEventListener('lizi:stages-refresh', check);
+        });
+      }
+      if (!document.body.dataset.view) {
+        const id = preferredStageId(false);
+        if (id === 'classic') show('now');
+        else applyStage(id, true);
+      }
     }
     else show('hall');        // 默认进入主页（大厅）；下面 ?stage= 的深链会覆盖它
 
@@ -23454,74 +23449,315 @@
   })();
 
   /* ==========================================================================
-     桌面壳：新版本小提示条 + 设置页「检查更新」
-     - 浏览器版没有 window.__desktop：整块跳过，按钮保持 hidden
-     - 主进程只在窗口可见时推 update:available；收进托盘时它自己弹原生对话框
-     - 同一版本本次运行只提示一次（关掉 / 点过任意按钮后不再弹）
+     大版本安装包更新（桌面端 + 安卓端共用状态与国内多线版本兜底）
+     - 解决：点过一次网盘/GitHub 后弹窗消失再也点不出；应用内直接下载静默无进度 UI；
+       国内直连 GitHub 失败时检查更新完全报废、看不到网盘入口。
      ========================================================================== */
+  const UPD_CHANNELS = {
+    pan: 'https://pan.quark.cn/s/6c6e65f3ee4c',
+    'pan-bd': 'https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi',
+    github: 'https://github.com/woshi32s/liziair/releases/latest',
+  };
+  const UPD_CHANNEL_LABELS = {
+    pan: '夸克网盘',
+    'pan-bd': '百度网盘',
+    github: 'GitHub 下载页',
+  };
+  const UPD_MIRROR_SOURCES = [
+    { kind: 'pkg', url: 'https://fastly.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+    { kind: 'pkg', url: 'https://cdn.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+    { kind: 'pkg', url: 'https://gcore.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
+    { kind: 'pkg', url: 'https://gh-proxy.com/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+    { kind: 'pkg', url: 'https://gh-proxy.org/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+    { kind: 'pkg', url: 'https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+    { kind: 'release', url: 'https://api.github.com/repos/woshi32s/liziair/releases/latest' },
+  ];
+  function parseSemverParts(v) {
+    return String(v || '').trim().replace(/^v/i, '')
+      .split(/[.+-]/).slice(0, 3)
+      .map((n) => { const x = parseInt(n, 10); return Number.isFinite(x) ? x : 0; });
+  }
+  function compareSemver(a, b) {
+    const A = parseSemverParts(a);
+    const B = parseSemverParts(b);
+    for (let i = 0; i < 3; i++) {
+      const x = A[i] || 0;
+      const y = B[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+  function normalizeSemverStr(raw) {
+    const s = String(raw || '').trim().replace(/^v/i, '');
+    return /^\d+\.\d+\.\d+/.test(s) ? s.split(/[\s+]/)[0] : '';
+  }
+  async function fetchMirrorLatestVersion() {
+    const fetchOne = async (src) => {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 7500) : 0;
+      try {
+        const u = src.bust ? `${src.url}${src.url.includes('?') ? '&' : '?'}t=${Date.now()}` : src.url;
+        const headers = src.kind === 'release' ? { Accept: 'application/vnd.github+json' } : undefined;
+        const resp = await fetch(u, { headers, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (!resp || !resp.ok) return '';
+        const data = await resp.json();
+        if (!data || typeof data !== 'object') return '';
+        const raw = src.kind === 'release' ? (data.tag_name || data.name) : data.version;
+        return normalizeSemverStr(raw);
+      } catch {
+        return '';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    return new Promise((resolve) => {
+      let settled = 0;
+      let done = false;
+      let best = '';
+      let graceTimer = 0;
+      const total = UPD_MIRROR_SOURCES.length;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (graceTimer) clearTimeout(graceTimer);
+        resolve(best);
+      };
+      UPD_MIRROR_SOURCES.forEach((src) => {
+        fetchOne(src).then((ver) => {
+          if (ver && (!best || compareSemver(ver, best) > 0)) best = ver;
+          if (best && !graceTimer && !done) graceTimer = setTimeout(finish, 700);
+        }).finally(() => {
+          settled += 1;
+          if (settled >= total) finish();
+        });
+      });
+    });
+  }
+  function fmtUpdBytes(n) {
+    const v = Number(n) || 0;
+    if (v <= 0) return '';
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB';
+    if (v >= 1024) return Math.round(v / 1024) + ' KB';
+    return v + ' B';
+  }
+  function fmtUpdSpeed(bps) {
+    const v = Number(bps) || 0;
+    if (v <= 0) return '';
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB/s';
+    if (v >= 1024) return Math.round(v / 1024) + ' KB/s';
+    return v + ' B/s';
+  }
+  function openSettingsUpdateSection() {
+    try { show('settings'); } catch { /* ignore */ }
+    requestAnimationFrame(() => {
+      const navBtn = document.querySelector('#setnav [data-sec="set-sec-hotupdate"]');
+      if (navBtn) navBtn.click();
+      const sec = document.getElementById('set-sec-hotupdate');
+      if (sec && typeof sec.scrollIntoView === 'function') {
+        try { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
+      }
+    });
+  }
+
+  const installerStateListeners = new Set();
+  let installerUpdateState = {
+    phase: 'idle',          // 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error'
+    version: '',
+    currentVersion: '',
+    percent: 0,
+    transferred: 0,
+    total: 0,
+    bytesPerSecond: 0,
+    error: '',
+    canDirectDownload: false,
+    isPackaged: false,
+    viaMirrorOnly: false,
+  };
+  function emitInstallerState(patch) {
+    if (patch && typeof patch === 'object') {
+      installerUpdateState = { ...installerUpdateState, ...patch };
+    }
+    installerStateListeners.forEach((fn) => {
+      try { fn(installerUpdateState); } catch { /* ignore */ }
+    });
+  }
+  function subscribeInstallerState(fn) {
+    if (typeof fn !== 'function') return () => {};
+    installerStateListeners.add(fn);
+    try { fn(installerUpdateState); } catch { /* ignore */ }
+    return () => installerStateListeners.delete(fn);
+  }
+  function openInstallerChannel(target) {
+    const label = UPD_CHANNEL_LABELS[target] || '下载页';
+    const desktop = window.__desktop;
+    const note = (msg) => {
+      const stEl = document.getElementById('set-upd-state');
+      if (stEl && document.body.dataset.view === 'settings') {
+        stEl.textContent = msg;
+        stEl.dataset.tone = 'ok';
+      }
+    };
+    if (desktop && desktop.isDesktop && desktop.update && typeof desktop.update.open === 'function') {
+      desktop.update.open(target);
+      note(`已在浏览器打开${label}`);
+      return true;
+    }
+    const native = window.__liziNative;
+    const url = UPD_CHANNELS[target];
+    if (native && typeof native.openExternal === 'function' && url) {
+      try { native.openExternal(url); } catch { /* ignore */ }
+      note(`已打开${label}`);
+      return true;
+    }
+    if (url) {
+      try { window.open(url, '_blank', 'noopener'); } catch { /* ignore */ }
+      note(`已打开${label}`);
+      return true;
+    }
+    return false;
+  }
+
+  let checkInstallerUpdate = null;
+  let showInstallerUpdate = null;
+  let startInstallerDownload = null;
+  let installDownloadedUpdate = null;
+
   (function initDesktopUpdate() {
     const desktop = window.__desktop;
     if (!desktop || !desktop.isDesktop || !desktop.update) return;
 
-    const toast = document.getElementById('upd-toast');
+    const toastEl = document.getElementById('upd-toast');
+    const titleEl = document.getElementById('upd-toast-title');
     const verEl = document.getElementById('upd-ver');
     const closeBtn = document.getElementById('upd-close');
     const panBtn = document.getElementById('upd-pan');
     const panBdBtn = document.getElementById('upd-pan-bd');
     const ghBtn = document.getElementById('upd-gh');
     const nowBtn = document.getElementById('upd-now');
-    const checkBtn = document.getElementById('set-check-update');
-    const stateEl = document.getElementById('set-upd-state');
-    const versionEl = document.getElementById('set-app-version');
+    const detailBtn = document.getElementById('upd-detail');
+    const restartBtn = document.getElementById('upd-restart');
+    const progWrap = document.getElementById('upd-toast-prog');
+    const progFill = document.getElementById('upd-toast-fill');
+    const progStat = document.getElementById('upd-toast-stat');
+    const progPct = document.getElementById('upd-toast-pct');
 
-    /* 本次运行只提示一次：sessionStorage 让页面重载后也不重复弹，
-       关掉窗口 / 退出应用后清空。 */
     const SEEN_KEY = 'lizi.update.seen';
     let seenVersion = '';
     try { seenVersion = sessionStorage.getItem(SEEN_KEY) || ''; } catch { /* 隐私模式 */ }
-    let checking = false;
-    let stateTimer = 0;
 
-    /* opts.preview：只看样式用，不记「已提示过」，
-       所以预览完刷新页面还能再看一次，也不会影响真实的新版本提示。 */
+    function paintToastFromState(st) {
+      if (!toastEl) return;
+      const ver = st.version ? 'v' + String(st.version).replace(/^v/i, '') : '';
+      if (verEl && ver) verEl.textContent = ver;
+      const isDl = st.phase === 'downloading';
+      const isDone = st.phase === 'downloaded';
+      const isErr = st.phase === 'error';
+
+      if (titleEl) {
+        if (isDl) titleEl.innerHTML = `正在下载新版本 <i>${ver}</i>`;
+        else if (isDone) titleEl.innerHTML = `新版本已下载完成 <i>${ver}</i>`;
+        else if (isErr) titleEl.innerHTML = `直连下载失败 <i>${ver}</i>`;
+        else titleEl.innerHTML = `发现新版本 <i id="upd-ver">${ver}</i>`;
+      }
+      if (progWrap) progWrap.hidden = !(isDl || isDone || isErr);
+      if (progFill) progFill.style.width = `${isDone ? 100 : Math.max(0, Math.min(100, Number(st.percent) || 0))}%`;
+      if (progStat) {
+        if (isDl) {
+          const got = fmtUpdBytes(st.transferred);
+          const tot = fmtUpdBytes(st.total);
+          const spd = fmtUpdSpeed(st.bytesPerSecond);
+          const parts = [];
+          if (got && tot) parts.push(`${got} / ${tot}`);
+          else if (got) parts.push(got);
+          if (spd) parts.push(spd);
+          progStat.textContent = parts.length ? parts.join(' · ') : '正在连接下载…';
+        } else if (isDone) {
+          progStat.textContent = '安装包已就绪，重启后自动安装';
+        } else if (isErr) {
+          progStat.textContent = '可改点下方夸克/百度网盘下载';
+        }
+      }
+      if (progPct) progPct.textContent = isErr ? '失败' : `${isDone ? 100 : Math.round(Number(st.percent) || 0)}%`;
+
+      if (nowBtn) {
+        nowBtn.hidden = isDl || isDone || (st.viaMirrorOnly && !st.canDirectDownload);
+        nowBtn.textContent = isErr ? '重试下载' : '立即下载';
+      }
+      if (detailBtn) detailBtn.hidden = !isDl;
+      if (restartBtn) restartBtn.hidden = !isDone;
+      if (panBtn) panBtn.hidden = isDone;
+      if (panBdBtn) panBdBtn.hidden = isDone;
+      if (ghBtn) ghBtn.hidden = isDl || isDone;
+    }
+
     function showUpdate(version, opts) {
-      const v = version ? String(version) : '';
-      if (!v || !toast) return;
-      if (!(opts && opts.preview)) {
+      const v = version ? String(version).replace(/^v/i, '') : '';
+      if (!v || !toastEl) return;
+      if (!(opts && (opts.preview || opts.force))) {
         if (v === seenVersion) return;
         seenVersion = v;
         try { sessionStorage.setItem(SEEN_KEY, v); } catch { /* 隐私模式 */ }
       }
-      if (verEl) verEl.textContent = 'v' + v;
-      toast.hidden = false;
+      if (installerUpdateState.version !== v) {
+        emitInstallerState({
+          version: v,
+          phase: (installerUpdateState.phase === 'downloading' || installerUpdateState.phase === 'downloaded')
+            ? installerUpdateState.phase
+            : 'available',
+        });
+      }
+      paintToastFromState(installerUpdateState);
+      toastEl.hidden = false;
     }
 
     function closeToast() {
-      if (toast) toast.hidden = true;
+      if (toastEl) toastEl.hidden = true;
     }
 
-    function setState(text, tone) {
-      if (!stateEl) return;
-      stateEl.textContent = text || '';
-      if (tone) stateEl.dataset.tone = tone;
-      else delete stateEl.dataset.tone;
-      clearTimeout(stateTimer);
-      if (text) stateTimer = setTimeout(() => {
-        stateEl.textContent = '';
-        delete stateEl.dataset.tone;
-      }, 3200);
-    }
-
-    /* 主进程推来的新版本（窗口可见时才有） */
+    /* 主进程推来的新版本（手动检查会带 force: true，绝不再被吞掉） */
     if (typeof desktop.update.onAvailable === 'function') {
       desktop.update.onAvailable((info) => {
-        if (info && info.version) showUpdate(info.version);
+        if (info && info.version) {
+          emitInstallerState({
+            version: String(info.version).replace(/^v/i, ''),
+            canDirectDownload: true,
+            viaMirrorOnly: false,
+            phase: (installerUpdateState.phase === 'downloading' || installerUpdateState.phase === 'downloaded')
+              ? installerUpdateState.phase
+              : 'available',
+          });
+          showUpdate(info.version, { force: !!info.force });
+        }
       });
     }
 
-    /* 预览：地址栏带 ?upd=1.0.1 时直接亮出提示条。桌面壳里用
-       LIZI_UPDATE_PREVIEW=1.0.1 启动会自动把这个参数带上（见 desktop/main.js），
-       浏览器里也能直接开 http://127.0.0.1:<端口>/?upd=1.0.1 看样式。 */
+    /* 主进程实时推下载/安装状态 */
+    if (typeof desktop.update.onState === 'function') {
+      desktop.update.onState((st) => {
+        if (!st || typeof st !== 'object') return;
+        emitInstallerState({
+          ...st,
+          viaMirrorOnly: st.canDirectDownload ? false : installerUpdateState.viaMirrorOnly,
+        });
+        paintToastFromState(installerUpdateState);
+        if (st.phase === 'downloading' || st.phase === 'downloaded' || st.phase === 'error') {
+          if (toastEl && (st.version || installerUpdateState.version)) toastEl.hidden = false;
+        }
+      });
+    }
+
+    /* 启动后先同步一次主进程状态（防止刷新后丢掉正在下载的进度条） */
+    if (typeof desktop.update.getState === 'function') {
+      desktop.update.getState().then((st) => {
+        if (!st || typeof st !== 'object') return;
+        emitInstallerState(st);
+        if (st.phase === 'downloading' || st.phase === 'downloaded') {
+          paintToastFromState(installerUpdateState);
+          if (toastEl) toastEl.hidden = false;
+        }
+      }).catch(() => { /* ignore */ });
+    }
+
     let previewVersion = '';
     try {
       previewVersion = new URLSearchParams(location.search).get('upd') || '';
@@ -23529,60 +23765,99 @@
     if (previewVersion) showUpdate(previewVersion, { preview: true });
 
     if (closeBtn) closeBtn.addEventListener('click', closeToast);
-    if (panBtn) panBtn.addEventListener('click', () => {
-      desktop.update.open('pan');
-      closeToast();
-    });
-    if (panBdBtn) panBdBtn.addEventListener('click', () => {
-      desktop.update.open('pan-bd');
-      closeToast();
-    });
-    if (ghBtn) ghBtn.addEventListener('click', () => {
-      desktop.update.open('github');
-      closeToast();
+    /* 点网盘/GitHub 不再关掉提示条：若 GitHub 打不开用户还能立刻改点网盘 */
+    if (panBtn) panBtn.addEventListener('click', () => openInstallerChannel('pan'));
+    if (panBdBtn) panBdBtn.addEventListener('click', () => openInstallerChannel('pan-bd'));
+    if (ghBtn) ghBtn.addEventListener('click', () => openInstallerChannel('github'));
+    if (detailBtn) detailBtn.addEventListener('click', () => openSettingsUpdateSection());
+    if (restartBtn) restartBtn.addEventListener('click', () => {
+      if (installDownloadedUpdate) installDownloadedUpdate();
     });
     if (nowBtn) nowBtn.addEventListener('click', () => {
-      desktop.update.download();
-      closeToast();
+      if (startInstallerDownload) startInstallerDownload();
     });
 
-    /* 设置页：显示真实版本号 + 检查更新按钮（仅桌面壳） */
-    if (versionEl) {
-      desktop.update.version().then((v) => {
-        if (v) versionEl.textContent = String(v);
-      }).catch(() => { /* 读不到就保留 HTML 里的默认值 */ });
-    }
-    if (!checkBtn) return;
-    checkBtn.hidden = false;
-
-    checkBtn.addEventListener('click', async () => {
-      if (checking) return;
-      checking = true;
-      checkBtn.disabled = true;
-      checkBtn.textContent = '检查中…';
-      setState('');
+    startInstallerDownload = async () => {
+      emitInstallerState({
+        phase: 'downloading',
+        percent: 0,
+        transferred: 0,
+        total: 0,
+        bytesPerSecond: 0,
+        error: '',
+      });
+      paintToastFromState(installerUpdateState);
+      if (toastEl) toastEl.hidden = false;
       try {
-        const r = await desktop.update.check();
-        const status = r && r.status;
-        if (status === 'available') {
-          showUpdate(r.version);
-          /* 提示条已经关过（同一版本本次运行不再弹）时，至少在按钮旁给个结果 */
-          if (!toast || toast.hidden) setState(`发现新版本 v${r.version}`, 'ok');
-        } else if (status === 'latest') {
-          setState('已是最新', 'ok');
-        } else if (status === 'dev') {
-          setState('开发环境不检查更新', 'muted');
-        } else {
-          setState('检查失败，稍后再试', 'err');
+        const res = await desktop.update.download();
+        if (res && res.ok === false) {
+          emitInstallerState({
+            phase: 'error',
+            error: res.reason === 'dev'
+              ? '当前为开发版环境，请直接从下方网盘或 GitHub 下载正式安装包。'
+              : '直连下载暂不可用，请直接点击下方夸克或百度网盘下载安装包。',
+          });
+          paintToastFromState(installerUpdateState);
         }
+        return res;
       } catch {
-        setState('检查失败，稍后再试', 'err');
-      } finally {
-        checking = false;
-        checkBtn.disabled = false;
-        checkBtn.textContent = '检查更新';
+        emitInstallerState({
+          phase: 'error',
+          error: '下载启动失败，请直接点击下方夸克或百度网盘下载安装包。',
+        });
+        paintToastFromState(installerUpdateState);
+        return { ok: false };
       }
-    });
+    };
+
+    installDownloadedUpdate = async () => {
+      if (typeof desktop.update.install === 'function') {
+        return desktop.update.install();
+      }
+      return { ok: false };
+    };
+
+    checkInstallerUpdate = async () => {
+      const nativeRes = await desktop.update.check().catch(() => ({ status: 'error' }));
+      const curVer = normalizeSemverStr(nativeRes?.currentVersion || installerUpdateState.currentVersion);
+      if (curVer) emitInstallerState({ currentVersion: curVer });
+      if (nativeRes && nativeRes.status === 'available' && nativeRes.version) {
+        const v = normalizeSemverStr(nativeRes.version) || String(nativeRes.version);
+        emitInstallerState({
+          phase: (installerUpdateState.phase === 'downloading' || installerUpdateState.phase === 'downloaded')
+            ? installerUpdateState.phase
+            : 'available',
+          version: v,
+          canDirectDownload: true,
+          viaMirrorOnly: false,
+          error: '',
+        });
+        return nativeRes;
+      }
+      /* 国内直连 GitHub 失败（或开发版/Lite）时，走国内多线路兜底查大版本，避免用户永远收不到网盘更新提醒 */
+      if (nativeRes?.status === 'error' || nativeRes?.status === 'dev' || window.__LIZI_LITE__) {
+        const remote = await fetchMirrorLatestVersion();
+        const baseVer = curVer || normalizeSemverStr(document.getElementById('set-app-version')?.textContent || '');
+        if (remote && baseVer) {
+          if (compareSemver(remote, baseVer) > 0) {
+            emitInstallerState({
+              phase: 'available',
+              version: remote,
+              canDirectDownload: false,
+              viaMirrorOnly: true,
+              error: '',
+            });
+            showUpdate(remote, { force: true });
+            return { status: 'available', version: remote, currentVersion: baseVer, viaMirrorOnly: true };
+          }
+          emitInstallerState({ phase: 'idle', version: '', viaMirrorOnly: false, error: '' });
+          return { status: 'latest', currentVersion: baseVer };
+        }
+      }
+      return nativeRes;
+    };
+
+    showInstallerUpdate = (version) => showUpdate(version, { force: true });
   })();
 
   /* ==========================================================================
@@ -23612,7 +23887,7 @@
       { kind: 'pkg',     url: 'https://cdn.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
       { kind: 'pkg',     url: 'https://gcore.jsdelivr.net/gh/woshi32s/liziair@main/package.json' },
       { kind: 'pkg',     url: 'https://gh-proxy.com/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
-      { kind: 'pkg',     url: 'https://ghfast.top/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
+      { kind: 'pkg',     url: 'https://gh-proxy.org/https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
       { kind: 'pkg',     url: 'https://raw.githubusercontent.com/woshi32s/liziair/main/package.json', bust: true },
       { kind: 'release', url: API_URL },
     ];
@@ -23623,12 +23898,6 @@
     const modalPan = document.getElementById('upd-modal-pan');
     const modalPanBd = document.getElementById('upd-modal-pan-bd');
     const modalGh = document.getElementById('upd-modal-gh');
-    const checkBtn = document.getElementById('set-check-update');
-    const stateEl = document.getElementById('set-upd-state');
-    const versionEl = document.getElementById('set-app-version');
-
-    let checking = false;
-    let stateTimer = 0;
     let currentVersion = '';
     let sessionDismissed = '';                 /* 只在本次运行内记住关掉的版本 */
 
@@ -23748,62 +24017,36 @@
     if (modalClose) modalClose.addEventListener('click', closeModal);
     if (modalPan) modalPan.addEventListener('click', () => {
       openExternal(PAN_URL);
-      closeModal();
     });
     if (modalPanBd) modalPanBd.addEventListener('click', () => {
       openExternal(PAN_BAIDU_URL);
-      closeModal();
     });
     if (modalGh) modalGh.addEventListener('click', () => {
       openExternal(GH_URL);
-      closeModal();
     });
 
-    /* ---------- 设置页：版本号 + 检查更新 ---------- */
-    function setState(text, tone) {
-      if (!stateEl) return;
-      stateEl.textContent = text || '';
-      if (tone) stateEl.dataset.tone = tone;
-      else delete stateEl.dataset.tone;
-      clearTimeout(stateTimer);
-      if (text) stateTimer = setTimeout(() => {
-        stateEl.textContent = '';
-        delete stateEl.dataset.tone;
-      }, 4000);
-    }
-
-    if (versionEl) {
-      const v = localVersion();
-      if (v) versionEl.textContent = v;
-    }
-    if (checkBtn) {
-      checkBtn.hidden = false;
-      checkBtn.addEventListener('click', async () => {
-        if (checking) return;
-        checking = true;
-        checkBtn.disabled = true;
-        checkBtn.textContent = '检查中…';
-        setState('');
-        try {
-          const r = await checkLatest();
-          if (r.status === 'available') {
-            /* 手动点击「检查更新」时允许重新弹出更新窗口 */
-            sessionDismissed = '';
-            if (!showModal(r.version, { force: true })) setState(`发现新版本 v${r.version}`, 'ok');
-          } else if (r.status === 'latest') {
-            setState('已是最新', 'ok');
-          } else {
-            setState('检查失败，稍后再试', 'err');
-          }
-        } catch {
-          setState('检查失败，稍后再试', 'err');
-        } finally {
-          checking = false;
-          checkBtn.disabled = false;
-          checkBtn.textContent = '检查更新';
-        }
-      });
-    }
+    checkInstallerUpdate = async () => {
+      const r = await checkLatest();
+      if (r && r.status === 'available' && r.version) {
+        emitInstallerState({
+          phase: 'available',
+          version: r.version,
+          currentVersion: r.local || '',
+          canDirectDownload: false,
+          viaMirrorOnly: true,
+          error: '',
+        });
+      } else if (r && r.status === 'latest') {
+        emitInstallerState({
+          phase: 'idle',
+          version: '',
+          currentVersion: r.local || '',
+          error: '',
+        });
+      }
+      return r;
+    };
+    showInstallerUpdate = (version) => showModal(version, { force: true });
 
     /* 预览：地址栏带 ?upd=1.2.1 时直接弹出，方便自测弹窗样式 */
     try {
@@ -23813,7 +24056,6 @@
 
     /* ---------- 自动检查：延迟启动，失败 / 已是最新都静默 ---------- */
     setTimeout(() => {
-      if (checking) return;
       checkLatest().then((r) => {
         if (r && r.status === 'available') showModal(r.version);
       }).catch(() => { /* 静默 */ });
@@ -24357,7 +24599,7 @@
         ls.length,
         ls.length ? ls[0].t : 0,
         ls.length ? ls[ls.length - 1].t : 0,
-        ls.length && ls[0].chars ? ls[0].chars.length : 0,
+        ls.length && ls[0].chars ? ls[0].chars.length : 0, Player.state.aiLyric ? 1 : 0,
         mode,
         accentRgb ? accentRgb.join(',') : '',
       ].join('|');
@@ -25002,7 +25244,7 @@
           if (Player && Player.audio && !Player.audio.paused) Player.toggle();
         } catch { /* ignore */ }
       });
-      bind('previoustrack', () => { try { Player.prev(); } catch { /* ignore */ } });
+      bind('previoustrack', () => { try { playPrevious(); } catch { /* ignore */ } });
       bind('nexttrack', () => { try { Player.next(); } catch { /* ignore */ } });
       bind('stop', () => {
         try {
@@ -25185,6 +25427,7 @@
       qishui: '汽水',
       bodian: '波点',
       local: '本地',
+      js: 'JS 音源',
     };
 
     const immSplit = typeof resolveImmersiveHomeSplit === 'function'
@@ -25243,17 +25486,15 @@
       }
     }
 
-    function pickBestStageId() {
-      const cur = StageHost && StageHost.current;
-      if (cur && cur.id && cur.id !== 'classic') return cur.id;
-      const hist = typeof stageHistoryLoad === 'function' ? stageHistoryLoad() : [];
-      const hit = hist && hist.find((id) => id && id !== 'classic' && STAGES.some((x) => x.id === id));
-      return hit || '504';
-    }
-
     function enterImmersive() {
       returnPending = false;
-      applyStage(pickBestStageId(), true);
+      const target = preferredStageId(false);
+      if (target === 'classic') {
+        applyStage('classic', false);
+        show('now');
+        return;
+      }
+      applyStage(target, true);
     }
 
     function visiblePlats() {
@@ -25261,6 +25502,7 @@
       for (const id of [...PlatVis.ALL, PlatVis.LOCAL]) {
         if (PlatVis.has(id)) list.push(id);
       }
+      if (window.LIZI_JS_SOURCES?.active) list.push('js');
       return list.length ? list : ['netease'];
     }
 
@@ -25393,7 +25635,9 @@
     function paintTabs(instantPill) {
       if (!tabsEl) return;
       tabsEl.querySelectorAll('[data-imm-tab]').forEach((b) => {
-        const on = b.getAttribute('data-imm-tab') === curTab;
+        const tab = b.getAttribute('data-imm-tab');
+        b.hidden = curPlat === 'js' && !['search','queue'].includes(tab);
+        const on = tab === curTab;
         b.classList.toggle('is-on', on);
         b.setAttribute('aria-selected', String(on));
       });
@@ -25425,6 +25669,10 @@
         const d = await API.qqSearch(q, 24);
         return { kind: 'tracks', items: normalizeTrackList(d && d.tracks, 'qq'), empty: `QQ 音乐没有搜到「${q}」` };
       }
+      if (plat === 'js') {
+        const d = await API.srcSearch(plat, q, 24);
+        return { kind: 'tracks', items: d.tracks, empty: 'JS 音源没有搜到匹配的歌曲' };
+      }
       if (plat === 'kugou' || plat === 'qishui' || plat === 'bodian') {
         const d = await API.srcSearch(plat, q, 24);
         return { kind: 'tracks', items: normalizeTrackList(d && d.tracks, plat), empty: `没有搜到「${q}」` };
@@ -25446,7 +25694,42 @@
       return tr ? `${tr.source || 'netease'}:${tr.id}` : '';
     }
 
-    const STRIP_BATCH = 80;
+    const STRIP_BATCH = 48;
+    let stripFirst=0,stripPitch=136,stripScrollFrame=0;
+    function mountStripWindow(start, force=false){
+      const count=Math.min(STRIP_BATCH,curTracks.length);
+      const first=Math.max(0,Math.min(start,curTracks.length-count));
+      if(!force && first===stripFirst)return;
+      const key=playingId();
+      const parts=[];
+      for(let i=first;i<first+count;i++)parts.push(buildTrackCardHtml(curTracks[i],i,key));
+      const previousLeft=stripEl.scrollLeft; stripFirst=first;stripRendered=count;
+      stripEl.innerHTML=parts.join('');
+      if(count<curTracks.length){
+        const left=stripEl.firstElementChild,right=stripEl.lastElementChild;
+        const width=parseFloat(getComputedStyle(left).width);
+        stripPitch=(width||122)+(parseFloat(getComputedStyle(stripEl).columnGap)||14);
+        left.style.marginLeft=first*stripPitch+'px';
+        right.style.marginRight=(curTracks.length-first-count)*stripPitch+'px';
+        if(!force){for(const el of stripEl.children)el.style.animation='none';stripEl.scrollLeft=previousLeft;}
+      }
+    }
+    window.__liziImmTracks=()=>{
+      if(!stripRendered || curTracks.length<=STRIP_BATCH || !stripEl.firstElementChild?.hasAttribute('data-imm-track')) return null;
+      const list=curTracks,template=document.createElement('template'),cache=new Map(),playing=playingId();
+      return {length:list.length,get(i){
+        if(cache.has(i))return cache.get(i);
+        if(!list[i])return null;
+        template.innerHTML=buildTrackCardHtml(list[i],i,playing);
+        if(cache.size>=72)cache.delete(cache.keys().next().value);
+        const card=template.content.firstElementChild;cache.set(i,card);return card;
+      },seek(i){
+        if(list!==curTracks||!list[i]||!stripRendered)return;
+        mountStripWindow(i-20);
+        stripEl.scrollLeft=Math.max(0,i*stripPitch-stripEl.clientWidth/2+stripPitch/2);
+        if(typeof syncImmMarq==='function')syncImmMarq(false);
+      }};
+    };
     let stripRendered = 0;
 
     function buildTrackCardHtml(t, i, curKey) {
@@ -25462,21 +25745,8 @@
           ${on ? '<span class="imm-card__badge"><span class="imm-card__eq" aria-hidden="true"><i></i><i></i><i></i></span>播放中</span>' : ''}
         </span>
         <span class="imm-card__name">${escH(t.name || '未命名')}</span>
-        <span class="imm-card__sub">${escH(t.artists || t.artist || '未知歌手')}</span>
+        <span class="imm-card__sub">${escH(t.artists || t.artist || '未知歌手')}${t.jsName ? ' · ' + escH(t.jsName) : ''}</span>
       </button>`;
-    }
-
-    function appendMoreStripCards() {
-      if (!stripRendered || stripRendered >= curTracks.length) return;
-      const curKey = playingId();
-      const start = stripRendered;
-      const end = Math.min(curTracks.length, start + STRIP_BATCH);
-      const parts = new Array(end - start);
-      for (let i = start; i < end; i++) {
-        parts[i - start] = buildTrackCardHtml(curTracks[i], i, curKey);
-      }
-      stripEl.insertAdjacentHTML('beforeend', parts.join(''));
-      stripRendered = end;
     }
 
     function syncStripPlayingBadge() {
@@ -25489,11 +25759,11 @@
       });
       const curKey = playingId();
       if (!curKey) return;
-      const limit = Math.min(stripRendered, curTracks.length, stripEl.children.length);
-      for (let i = 0; i < limit; i++) {
+      const limit = Math.min(stripFirst+stripRendered, curTracks.length, stripFirst+stripEl.children.length);
+      for (let i = stripFirst; i < limit; i++) {
         const t = curTracks[i];
         if (!t || `${t.source || curPlat}:${t.id}` !== curKey) continue;
-        const card = stripEl.children[i];
+        const card = stripEl.children[i-stripFirst];
         if (!card || !card.classList.contains('imm-card') || card.classList.contains('imm-card--pl')) continue;
         card.classList.add('is-playing');
         const artEl = card.querySelector('.imm-card__art');
@@ -25530,23 +25800,16 @@
       }
       const prevScroll = keepScroll ? stripEl.scrollLeft : 0;
       const curKey = playingId();
-      let initialCount = Math.min(curTracks.length, STRIP_BATCH);
+      let startAt=keepScroll?Math.floor(prevScroll/stripPitch)-12:0;
       if (curTab === 'queue' && curKey) {
         const stIdx = (Player && Player.state && typeof Player.state.index === 'number') ? Player.state.index : -1;
         const playIdx = (stIdx >= 0 && stIdx < curTracks.length && curTracks[stIdx]
           && `${curTracks[stIdx].source || curPlat}:${curTracks[stIdx].id}` === curKey)
           ? stIdx
           : curTracks.findIndex((t) => t && `${t.source || curPlat}:${t.id}` === curKey);
-        if (playIdx >= STRIP_BATCH) {
-          initialCount = Math.min(curTracks.length, playIdx + 24);
-        }
+        if(!keepScroll && playIdx>=0)startAt=playIdx-20;
       }
-      const parts = new Array(initialCount);
-      for (let i = 0; i < initialCount; i++) {
-        parts[i] = buildTrackCardHtml(curTracks[i], i, curKey);
-      }
-      stripEl.innerHTML = parts.join('');
-      stripRendered = initialCount;
+      mountStripWindow(startAt,true);
       if (keepScroll) {
         stripEl.scrollLeft = prevScroll;
       } else if (curTab === 'queue') {
@@ -25577,8 +25840,8 @@
         if (d.cover) t.cover = d.cover;
         if (d.name) t.name = d.name;
         if (d.artists) t.artists = d.artists;
-        if (i < stripRendered && i < stripEl.children.length) {
-          const card = stripEl.children[i];
+        if (i>=stripFirst && i-stripFirst < stripRendered && i-stripFirst < stripEl.children.length) {
+          const card = stripEl.children[i-stripFirst];
           if (!card || !card.classList.contains('imm-card') || card.classList.contains('imm-card--pl')) continue;
           if (d.cover) {
             const artEl = card.querySelector('.imm-card__art');
@@ -25796,6 +26059,12 @@
       return [];
     }
 
+    if (phoneRemote) phoneLibrary = {
+      names:PLAT_NAME,
+      preferred:()=>curPlat,
+      fetch:fetchTracksFor,
+      tracks:fetchPlaylistTracks,
+    };
     let lastRenderedPickKey = '';
     let lastRenderedPickAt = 0;
     const LOCAL_RENDER_TTL = 30 * 1000;
@@ -25811,6 +26080,8 @@
     }
 
     async function loadContent(force) {
+      if (curPlat === 'js' && !window.LIZI_JS_SOURCES?.active) curPlat = visiblePlats()[0];
+      if (curPlat === 'js' && curTab !== 'queue') curTab = 'search';
       const wantKey = curTab === 'queue'
         ? queueRenderSig()
         : (curTab === 'search'
@@ -26101,6 +26372,7 @@
     document.addEventListener('lizi:stage-edition', paintImmTools);
     document.addEventListener('lizi:plugins', paintImmTools);
     document.addEventListener('lizi:stage-gyro', paintImmTools);
+    if (window.__LIZI_LITE__) document.addEventListener('lizi:lite-stages-changed', paintImmTools);
 
     /* ---- 形态选择器实例（挂在底部「形态」面板里） ---- */
     const stagePickerHost = document.getElementById('imm-stage-picker');
@@ -26117,13 +26389,13 @@
           else applyStage(id);
         },
       });
-      immStagePicker.paint();
+      immStagePicker.refresh();
       document.addEventListener('lizi:stage-edition', () => {
-        immStagePicker.paint();
+        immStagePicker.refresh();
         if (activeTrio === 'stage') immStagePicker.sync(true);
       });
       document.addEventListener('lizi:stages-refresh', () => {
-        immStagePicker.paint();
+        immStagePicker.refresh();
         if (activeTrio === 'stage') immStagePicker.sync(true);
       });
     }
@@ -26287,7 +26559,7 @@
     }
 
     function syncPlayProgress() {
-      if (activeTrio !== 'play' || !Player || !Player.audio) return;
+      if (activeTrio !== 'play' || playScrubbing || !Player || !Player.audio) return;
       const a = Player.audio;
       const cur = Number.isFinite(a.currentTime) ? a.currentTime : 0;
       const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
@@ -26296,10 +26568,11 @@
       const dEl = document.getElementById('imm-play-d');
       const fillEl = document.getElementById('imm-play-fill');
       const trk = document.getElementById('imm-play-track');
-      if (tEl) tEl.textContent = fmtTime(cur);
-      if (dEl) dEl.textContent = fmtTime(dur);
-      if (fillEl) fillEl.style.width = p.toFixed(2) + '%';
-      if (trk) trk.setAttribute('aria-valuenow', String(Math.round(p)));
+      const time = fmtTime(cur), length = fmtTime(dur), percent = String(Math.round(p));
+      if (tEl && tEl.textContent !== time) tEl.textContent = time;
+      if (dEl && dEl.textContent !== length) dEl.textContent = length;
+      if (fillEl) fillEl.style.width = p.toFixed(3) + '%';
+      if (trk && trk.getAttribute('aria-valuenow') !== percent) trk.setAttribute('aria-valuenow', percent);
     }
 
     const canHover = typeof window.matchMedia === 'function'
@@ -26936,7 +27209,7 @@
       const bMute = document.getElementById('imm-play-mute');
       const bNow = document.getElementById('imm-play-now');
       const trk = document.getElementById('imm-play-track');
-      if (bPrev) bPrev.addEventListener('click', () => Player.prev());
+      if (bPrev) bPrev.addEventListener('click', () => playPrevious());
       if (bTog) bTog.addEventListener('click', () => Player.toggle());
       if (bNext) bNext.addEventListener('click', () => Player.next());
       if (bAudio) {
@@ -27000,41 +27273,52 @@
         });
       }
       if (trk) {
-        let pDrag = false, pMoved = false, pLastX = 0;
-        const seekAt = (cx, commit) => {
-          const r = trk.getBoundingClientRect();
-          if (!r.width) return;
-          const p = Math.min(1, Math.max(0, (cx - r.left) / r.width));
-          const total = (Player && Player.audio && Player.audio.duration) || 0;
-          if (commit && total) Player.seek(p * total);
-          const f = document.getElementById('imm-play-fill');
-          const tEl = document.getElementById('imm-play-t');
-          if (f) f.style.width = (p * 100).toFixed(2) + '%';
-          if (tEl) tEl.textContent = fmtTime(p * total);
-          trk.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+        let pointer = null, rect, trackAtStart, x, paintFrame = 0;
+        const ratio = () => Math.min(1, Math.max(0, (x-rect.left)/rect.width));
+        const preview = () => {
+          paintFrame = 0;
+          const pos = ratio(), total = Player.audio.duration || 0;
+          $('imm-play-fill').style.width = (pos*100).toFixed(3)+'%';
+          const label = fmtTime(pos*total), time = $('imm-play-t');
+          if (time.textContent !== label) time.textContent = label;
+          trk.setAttribute('aria-valuenow', String(Math.round(pos*100)));
         };
-        trk.addEventListener('pointerdown', (e) => {
-          pDrag = true; playScrubbing = true; pMoved = false; pLastX = e.clientX;
+        trk.addEventListener('pointerdown', e => {
+          if (pointer !== null || e.button !== 0) return;
+          rect = trk.getBoundingClientRect();
+          if (!rect.width) return;
+          pointer = e.pointerId;
+          trackAtStart = Player.state.queue[Player.state.index];
+          x = e.clientX;
+          playScrubbing = true;
+          trk.classList.add('is-scrubbing');
           clearHoverOpenTimer();
           clearHoverCloseTimer();
-          try { trk.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-          seekAt(e.clientX, true);
+          try { trk.setPointerCapture(pointer); } catch {}
+          preview();
         });
-        trk.addEventListener('pointermove', (e) => {
-          if (!pDrag) return;
-          pMoved = true; pLastX = e.clientX;
-          seekAt(e.clientX, false);
+        trk.addEventListener('pointermove', e => {
+          if (pointer !== e.pointerId) return;
+          x = e.clientX;
+          if (!paintFrame) paintFrame = requestAnimationFrame(preview);
         });
-        const finishPlayScrub = (commit) => {
-          if (commit && pDrag && pMoved) seekAt(pLastX, true);
-          pDrag = false;
+        const finishPlayScrub = e => {
+          if (pointer !== e.pointerId) return;
+          if (paintFrame) cancelAnimationFrame(paintFrame);
+          paintFrame = 0;
+          pointer = null;
           playScrubbing = false;
-          if (trioHoverOpen && activeTrio && !isPointerOverTrioUI()) {
-            scheduleHoverClose();
-          }
+          trk.classList.remove('is-scrubbing');
+          const total = Player.audio.duration;
+          if (e.type === 'pointerup' && Number.isFinite(total) && total > 0 &&
+              trackAtStart === Player.state.queue[Player.state.index]) {
+            x = e.clientX;
+            preview();
+            Player.seek(ratio()*total);
+          } else syncPlayProgress();
+          if (trioHoverOpen && activeTrio && !isPointerOverTrioUI()) scheduleHoverClose();
         };
-        trk.addEventListener('pointerup', () => finishPlayScrub(true));
-        trk.addEventListener('pointercancel', () => finishPlayScrub(false));
+        ['pointerup','pointercancel','lostpointercapture'].forEach(type=>trk.addEventListener(type,finishPlayScrub));
       }
     }
 
@@ -27185,17 +27469,20 @@
         }
       }
     });
-    stripEl.addEventListener('scroll', () => {
-      if (stripRendered > 0 && stripRendered < curTracks.length
-        && stripEl.scrollLeft + stripEl.clientWidth >= stripEl.scrollWidth - 600) {
-        appendMoreStripCards();
-      }
-    }, { passive: true });
+    stripEl.addEventListener('scroll',()=>{
+      if(stripScrollFrame||!stripRendered||curTracks.length<=STRIP_BATCH)return;
+      stripScrollFrame=requestAnimationFrame(()=>{
+        stripScrollFrame=0;
+        if(!stripRendered||curTracks.length<=STRIP_BATCH||!stripEl.firstElementChild?.hasAttribute('data-imm-track')||stripEl.classList.contains('is-hcc-faded'))return;
+        const i=Math.floor(stripEl.scrollLeft/stripPitch);
+        if(i<stripFirst+5||i>stripFirst+24)mountStripWindow(i-12);
+      });
+    },{passive:true});
     var startImmMarq = null;
     var stopImmMarq = null;
     var syncImmMarq = null;
     {
-      let wheelTarget = 0;
+      let wheelTarget = 0, wheelPosition = 0;
       let wheelRaf = 0;
       let wheelActive = false;
 
@@ -27209,14 +27496,7 @@
       let marqHoverCard = false;
       let marqPointerDown = false;
 
-      const getImmMarqSpeed = () => {
-        try {
-          if (typeof marqSpeedPxOf === 'function' && typeof marqSpeedStored === 'function') {
-            return Math.max(0.18, marqSpeedPxOf(marqSpeedStored()));
-          }
-        } catch { /* ignore */ }
-        return 0.42;
-      };
+      const getImmMarqSpeed = () => Math.max(0.18, Hall.getMarqSpeedPx());
 
       const stepImmMarq = (nowMs) => {
         marqRaf = 0;
@@ -27250,13 +27530,7 @@
         const stepPx = getImmMarqSpeed() * dt * 60;
         marqPos += stepPx * marqDir;
 
-        /* 接近右端且还有未渲染卡片时自动补一批 */
-        if (marqDir > 0 && stripRendered > 0 && stripRendered < curTracks.length
-          && marqPos + stripEl.clientWidth >= stripEl.scrollWidth - 600) {
-          appendMoreStripCards();
-        }
-
-        const newMax = Math.max(0, stripEl.scrollWidth - stripEl.clientWidth);
+        const newMax=max;
         if (marqDir > 0 && marqPos >= newMax - 0.5) {
           marqPos = newMax;
           marqDir = -1;
@@ -27277,6 +27551,9 @@
       };
 
       stopImmMarq = () => {
+        if (wheelRaf) cancelAnimationFrame(wheelRaf);
+        wheelRaf = 0;
+        wheelActive = false;
         if (marqRaf) { cancelAnimationFrame(marqRaf); marqRaf = 0; }
         marqLast = 0;
         marqHoverCard = false;
@@ -27303,9 +27580,9 @@
         const railW = stripRail.clientWidth || 180;
         const ratio = stripEl.clientWidth / Math.max(1, stripEl.scrollWidth);
         railThumbW = Math.max(22, Math.min(36, Math.round(railW * ratio)));
-        stripThumb.style.width = railThumbW + 'px';
         const travel = Math.max(0, railW - railThumbW);
         const pct = Math.min(1, Math.max(0, stripEl.scrollLeft / max));
+        if (stripThumb.style.width !== railThumbW + 'px') stripThumb.style.width = railThumbW + 'px';
         stripThumb.style.transform = `translate3d(${(pct * travel).toFixed(1)}px, -50%, 0)`;
       };
 
@@ -27326,9 +27603,6 @@
           const max = Math.max(0, stripEl.scrollWidth - stripEl.clientWidth);
           stripEl.scrollLeft = pct * max;
           marqPos = stripEl.scrollLeft;
-          if (pct > 0.82 && stripRendered > 0 && stripRendered < curTracks.length) {
-            appendMoreStripCards();
-          }
           scheduleStripRail();
         };
 
@@ -27382,7 +27656,10 @@
       const stepWheel = () => {
         const max = Math.max(0, stripEl.scrollWidth - stripEl.clientWidth);
         wheelTarget = Math.max(0, Math.min(max, wheelTarget));
-        const diff = wheelTarget - stripEl.scrollLeft;
+        // scrollLeft 在部分屏幕上会取整，保留小数进度，避免最后 1~2px 永久空转。
+        const actual = stripEl.scrollLeft;
+        if (Math.abs(actual - wheelPosition) > 3) wheelPosition = actual;
+        const diff = wheelTarget - wheelPosition;
         if (Math.abs(diff) < 0.6) {
           stripEl.scrollLeft = wheelTarget;
           marqPos = wheelTarget;
@@ -27391,8 +27668,8 @@
           wheelActive = false;
           return;
         }
-        stripEl.scrollLeft += diff * 0.22;
-        marqPos = stripEl.scrollLeft;
+        wheelPosition += diff * 0.22;
+        stripEl.scrollLeft = marqPos = wheelPosition;
         wheelRaf = requestAnimationFrame(stepWheel);
       };
       stripEl.addEventListener('wheel', (e) => {
@@ -27405,7 +27682,7 @@
             return;
           }
           if (!wheelActive) {
-            wheelTarget = stripEl.scrollLeft;
+            wheelTarget = wheelPosition = stripEl.scrollLeft;
             wheelActive = true;
           }
           wheelTarget += e.deltaY * 1.15;
@@ -27455,6 +27732,11 @@
       cache.clear();
       lastRenderedPickKey = '';
       if (sheetOpen && activeTrio === 'pick') loadContent(true);
+    });
+    document.addEventListener('lizi:js-sources', () => {
+      lastRenderedPickKey = '';
+      if (activeTrio === 'pick') loadContent(true);
+      else paintPlats();
     });
     document.addEventListener('lizi:platforms', () => {
       cache.clear();
@@ -28069,6 +28351,28 @@
     const sec = document.getElementById('set-sec-hotupdate');
     if (!sec) return;
     const summaryEl = document.getElementById('sethot-summary');
+    const statusEl = document.getElementById('set-upd-state');
+    const versionEl = document.getElementById('set-app-version');
+    const detailsEl = document.getElementById('sethot-details');
+    const isLite = !!window.__LIZI_LITE__;
+    if (detailsEl) detailsEl.hidden = isLite;
+    let checkRunning = false;
+    let silentRunning = false;
+    let installerVersion = '';
+    let versionReady = false;
+
+    function updateStatus(text, tone = '') {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.dataset.tone = tone;
+    }
+
+    function updateVersion(data) {
+      if (data?.displayVersion && versionEl && !st.needsReload) {
+        versionEl.textContent = data.displayVersion;
+        versionReady = true;
+      }
+    }
     const checkBtn = document.getElementById('btn-sethot-check');
     const updAllBtn = document.getElementById('btn-sethot-update-all');
     const revAllBtn = document.getElementById('btn-sethot-revert-all');
@@ -28080,6 +28384,95 @@
     const listEl = document.getElementById('sethot-list');
     const cnMirrorInput = document.getElementById('sethot-cn-mirror');
     const saveMirrorBtn = document.getElementById('btn-sethot-save-mirror');
+    const pkgCard = document.getElementById('setupd-pkg');
+    const pkgTitle = document.getElementById('setupd-pkg-title');
+    const pkgSub = document.getElementById('setupd-pkg-sub');
+    const pkgBadge = document.getElementById('setupd-pkg-badge');
+    const pkgProg = document.getElementById('setupd-prog');
+    const pkgProgTrack = document.getElementById('setupd-prog-track');
+    const pkgProgFill = document.getElementById('setupd-prog-fill');
+    const pkgProgLabel = document.getElementById('setupd-prog-label');
+    const pkgProgStat = document.getElementById('setupd-prog-stat');
+    const pkgDlBtn = document.getElementById('btn-setupd-download');
+    const pkgInstallBtn = document.getElementById('btn-setupd-install');
+    const pkgPanBtn = document.getElementById('btn-setupd-pan');
+    const pkgPanBdBtn = document.getElementById('btn-setupd-pan-bd');
+    const pkgGhBtn = document.getElementById('btn-setupd-gh');
+
+    function renderInstallerCard(u) {
+      if (!pkgCard || !u) return;
+      const ver = u.version ? 'v' + String(u.version).replace(/^v/i, '') : '';
+      const phase = u.phase || 'idle';
+      const isDesktop = !!(window.__desktop && window.__desktop.isDesktop);
+      if (u.version && (phase === 'available' || phase === 'downloading' || phase === 'downloaded' || phase === 'error')) {
+        installerVersion = String(u.version).replace(/^v/i, '');
+      }
+      pkgCard.dataset.tone = phase;
+
+      if (phase === 'downloading') {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(u.percent) || 0)));
+        if (pkgTitle) pkgTitle.textContent = ver ? `正在下载新版本安装包 ${ver}` : '正在下载新版本安装包';
+        if (pkgSub) pkgSub.textContent = '下载在后台持续进行，你可以切回听歌；完成后可直接在此重启安装';
+        if (pkgBadge) { pkgBadge.hidden = false; pkgBadge.textContent = `${pct}%`; }
+        if (pkgProg) pkgProg.hidden = false;
+        if (pkgProgTrack) pkgProgTrack.setAttribute('aria-valuenow', String(pct));
+        if (pkgProgFill) pkgProgFill.style.width = `${pct}%`;
+        if (pkgProgLabel) {
+          const got = fmtUpdBytes(u.transferred);
+          const tot = fmtUpdBytes(u.total);
+          const spd = fmtUpdSpeed(u.bytesPerSecond);
+          const parts = [];
+          if (got && tot) parts.push(`${got} / ${tot}`);
+          else if (got) parts.push(got);
+          if (spd) parts.push(spd);
+          pkgProgLabel.textContent = parts.length ? parts.join(' · ') : '正在连接下载服务器…';
+        }
+        if (pkgProgStat) pkgProgStat.textContent = `${pct}%`;
+      } else if (phase === 'downloaded') {
+        if (pkgTitle) pkgTitle.textContent = ver ? `新版本 ${ver} 已下载完成` : '新版本安装包已下载完成';
+        if (pkgSub) pkgSub.textContent = '安装包已准备就绪，点击下方按钮重启应用即可完成升级';
+        if (pkgBadge) { pkgBadge.hidden = false; pkgBadge.textContent = '待安装'; }
+        if (pkgProg) pkgProg.hidden = false;
+        if (pkgProgTrack) pkgProgTrack.setAttribute('aria-valuenow', '100');
+        if (pkgProgFill) pkgProgFill.style.width = '100%';
+        if (pkgProgLabel) pkgProgLabel.textContent = '安装包校验通过，随时可以重启安装';
+        if (pkgProgStat) pkgProgStat.textContent = '100%';
+      } else if (phase === 'error') {
+        if (pkgTitle) pkgTitle.textContent = ver ? `应用内下载失败（${ver}）` : '应用内下载失败';
+        if (pkgSub) pkgSub.textContent = u.error || '可能是网络连不上 GitHub，可直接点击下方夸克或百度网盘下载完整安装包';
+        if (pkgBadge) { pkgBadge.hidden = false; pkgBadge.textContent = '改用网盘'; }
+        if (pkgProg) pkgProg.hidden = true;
+      } else if (phase === 'available' && ver) {
+        if (pkgTitle) pkgTitle.textContent = `发现大版本更新 ${ver}`;
+        if (pkgSub) {
+          pkgSub.textContent = u.viaMirrorOnly
+            ? '当前网络直连 GitHub 不稳，推荐直接从下方夸克或百度网盘下载最新安装包'
+            : '可直接点击「应用内下载」看进度安装，或从夸克 / 百度网盘下载完整安装包';
+        }
+        if (pkgBadge) { pkgBadge.hidden = false; pkgBadge.textContent = ver; }
+        if (pkgProg) pkgProg.hidden = true;
+      } else if (phase === 'checking') {
+        if (pkgTitle) pkgTitle.textContent = '正在检查大版本安装包…';
+        if (pkgSub) pkgSub.textContent = '检查期间也可随时通过下方网盘或 GitHub 获取安装包';
+        if (pkgBadge) pkgBadge.hidden = true;
+        if (pkgProg) pkgProg.hidden = true;
+      } else {
+        if (pkgTitle) pkgTitle.textContent = '大版本安装包与下载渠道';
+        if (pkgSub) pkgSub.textContent = '这里常驻夸克网盘、百度网盘和 GitHub 入口，随时可重新打开下载';
+        if (pkgBadge) pkgBadge.hidden = true;
+        if (pkgProg) pkgProg.hidden = true;
+      }
+
+      if (pkgDlBtn) {
+        const showDl = isDesktop && !isLite && (phase === 'available' || phase === 'error') && (u.canDirectDownload || phase === 'error');
+        pkgDlBtn.hidden = !showDl;
+        pkgDlBtn.disabled = phase === 'downloading';
+        pkgDlBtn.textContent = phase === 'error' ? '重试应用内下载' : '应用内下载';
+      }
+      if (pkgInstallBtn) {
+        pkgInstallBtn.hidden = !(isDesktop && phase === 'downloaded');
+      }
+    }
 
     const SCOPE_LABELS = {
       core: '核心界面',
@@ -28119,7 +28512,7 @@
         .map((m) => ({
           id: m.id,
           name: m.name || m.id,
-          hash: shortHash(m.contentHash),
+          hash: shortHash(m.installedHash || (!m.hasUpdate && m.contentHash)),
           updatedAt: m.updatedAt || '',
           notes: m.notes || '',
         }));
@@ -28185,24 +28578,29 @@
       if (summaryEl && st.loaded) {
         const platTxt = st.platform === 'android' ? '安卓端' : '桌面端';
         const coreMod = overridden.find((m) => m.id === 'core-shell') || overridden[0];
-        const fpTxt = coreMod && shortHash(coreMod.contentHash) ? ` · 指纹 #${shortHash(coreMod.contentHash)}` : '';
+        const fpTxt = coreMod?.installedHash ? ' · 指纹 #' + shortHash(coreMod.installedHash) : '';
         const base = `底座 v${st.appVersion || '1.2.0'}（${platTxt}）· 来源：${st.via || 'GitHub'} · 已热更 ${overridden.length} 项${fpTxt}${updates.length ? ` · 有 ${updates.length} 项可更新` : ' · 均已最新'}`;
         summaryEl.textContent = st.warning ? `${base}（${st.warning}）` : base;
       }
       if (updAllBtn) {
-        updAllBtn.hidden = !updates.length;
-        updAllBtn.textContent = updates.length ? `一键同步全部 (${updates.length})` : '一键同步全部';
-        updAllBtn.disabled = st.loading;
+        updAllBtn.hidden = isLite || !updates.length || !!st.warning;
+        updAllBtn.textContent = st.busyIds.has('__all__') ? '更新中…' : '立即更新';
+        updAllBtn.disabled = checkRunning || st.loading || silentRunning || st.busyIds.size > 0;
+      }
+      if (checkBtn) {
+        checkBtn.disabled = st.loading || checkRunning || silentRunning || st.busyIds.size > 0;
+        checkBtn.textContent = checkRunning ? '检查中…' : '检查更新';
       }
       if (revAllBtn) {
         revAllBtn.hidden = !overridden.length;
-        revAllBtn.disabled = st.loading;
+        revAllBtn.disabled = st.loading || checkRunning || silentRunning || st.busyIds.size > 0;
       }
       if (rollbackEl) {
         const rb = (st.boot && st.boot.lastRollback) || (window.__liziHotRolledBack ? { reason: window.__liziHotRolledBack } : null);
         if (rb && rb.reason) {
           rollbackEl.hidden = false;
-          rollbackEl.textContent = `自动保护提示：${rb.reason}`;
+          rollbackEl.textContent = '更新未能正常启动，已恢复到可用版本';
+          rollbackEl.title = rb.reason;
         } else {
           rollbackEl.hidden = true;
         }
@@ -28212,7 +28610,7 @@
 
       const filtered = st.scope === 'all' ? st.modules : st.modules.filter((m) => m.scope === st.scope);
       if (!st.loaded) {
-        listEl.innerHTML = '<p class="sethot__empty">点击「检查热更新」从 GitHub 同步最新模块清单</p>';
+        listEl.innerHTML = '<p class="sethot__empty">检查更新后可查看模块详情</p>';
         return;
       }
       if (!filtered.length) {
@@ -28265,11 +28663,12 @@
         const ops = document.createElement('div');
         ops.className = 'sethot__ops';
         const busy = st.busyIds.has(m.id);
+        const locked = st.loading || checkRunning || silentRunning || st.busyIds.size > 0;
         if (m.hasUpdate) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'sethot__btn sethot__btn--primary';
-          btn.disabled = busy;
+          btn.disabled = locked;
           btn.textContent = busy ? '同步中…' : (m.remoteVersion && m.remoteVersion !== m.effectiveVersion ? `热更 v${m.remoteVersion}` : '立即同步');
           btn.addEventListener('click', () => runUpdate(m.id));
           ops.appendChild(btn);
@@ -28278,7 +28677,7 @@
           const rev = document.createElement('button');
           rev.type = 'button';
           rev.className = 'sethot__btn';
-          rev.disabled = busy;
+          rev.disabled = locked;
           rev.textContent = busy ? '还原中…' : '还原内置';
           rev.addEventListener('click', () => runRevert(m.id));
           ops.appendChild(rev);
@@ -28286,7 +28685,7 @@
           const syncBtn = document.createElement('button');
           syncBtn.type = 'button';
           syncBtn.className = 'sethot__btn';
-          syncBtn.disabled = busy;
+          syncBtn.disabled = locked;
           syncBtn.textContent = busy ? '拉取中…' : '强制同步';
           syncBtn.addEventListener('click', () => runUpdate(m.id));
           ops.appendChild(syncBtn);
@@ -28296,37 +28695,89 @@
       }
     }
 
+    function readUpdateList(data) {
+      st.loaded = true;
+      st.appVersion = data.appVersion || '';
+      st.platform = data.platform || '';
+      st.via = data.via || '';
+      st.warning = data.warning || '';
+      st.boot = data.boot || null;
+      st.modules = Array.isArray(data.modules) ? data.modules : [];
+      updateVersion(data);
+    }
+
     async function refreshList(force = false) {
-      if (st.loading) return;
+      if (st.loading || isLite) return false;
       st.loading = true;
-      if (checkBtn) { checkBtn.disabled = true; checkBtn.textContent = '检查中…'; }
+      render();
       try {
-        const res = await fetch(`/api/plugins/hot-modules${force ? '?refresh=1' : ''}`, { cache: 'no-store' });
-        const d = await res.json();
-        if (!res.ok || d.code !== 200) throw new Error(d.error || '检查失败');
-        st.loaded = true;
-        st.appVersion = d.appVersion || '';
-        st.platform = d.platform || '';
-        st.via = d.via || '';
-        st.warning = d.warning || '';
-        st.boot = d.boot || null;
-        st.modules = Array.isArray(d.modules) ? d.modules : [];
+        const res = await fetch('/api/plugins/hot-modules' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || data.code !== 200) throw new Error(data.error || '检查失败');
+        readUpdateList(data);
+        return !st.warning && st.via !== '未配置仓库';
       } catch (e) {
-        if (summaryEl) summaryEl.textContent = `热更新清单拉取失败：${e.message || e}`;
+        st.warning = e.message || '检查失败';
+        if (summaryEl && !st.loaded) summaryEl.textContent = '更新检查失败，请稍后重试';
+        return false;
       } finally {
         st.loading = false;
-        if (checkBtn) { checkBtn.disabled = false; checkBtn.textContent = '检查热更新'; }
         render();
+      }
+    }
+
+    async function checkForUpdates() {
+      if (checkRunning || st.loading || silentRunning || st.busyIds.size) return;
+      checkRunning = true;
+      installerVersion = '';
+      updateStatus('正在检查更新…');
+      render();
+      try {
+        const [native, online] = await Promise.all([
+          checkInstallerUpdate ? Promise.resolve().then(checkInstallerUpdate).catch(() => ({ status: 'error' })) : null,
+          isLite ? null : refreshList(true),
+        ]);
+        if (native?.status === 'available') {
+          installerVersion = native.version || '';
+          if (showInstallerUpdate && installerVersion) showInstallerUpdate(installerVersion);
+        }
+        if (installerUpdateState.phase === 'downloaded') updateStatus('新安装包已下载，重启后生效', 'ok');
+        else if (installerUpdateState.phase === 'downloading') updateStatus(`正在下载新安装包 (${Math.round(installerUpdateState.percent || 0)}%)`);
+        else if (installerVersion || (online && st.modules.some(m => m.hasUpdate))) updateStatus(installerVersion ? `发现新版本 v${installerVersion}` : '发现更新', 'ok');
+        else if (online === false || native?.status === 'error' || (isLite && native?.status !== 'latest')) updateStatus('检查失败，可直接从下方网盘下载', 'err');
+        else if (st.needsReload) updateStatus('更新已下载，刷新后生效', 'ok');
+        else updateStatus('已是最新版本', 'ok');
+      } finally {
+        checkRunning = false;
+        render();
+        renderInstallerCard(installerUpdateState);
       }
     }
 
     async function runUpdate(id) {
       const isAll = id === '__all__';
+      if (checkRunning || st.loading || silentRunning || st.busyIds.size) return;
+      if (isAll && installerVersion) {
+        if (installerUpdateState.phase === 'downloaded' && installDownloadedUpdate) {
+          installDownloadedUpdate();
+          return;
+        }
+        if (installerUpdateState.canDirectDownload && startInstallerDownload) {
+          startInstallerDownload();
+          return;
+        }
+        if (showInstallerUpdate) showInstallerUpdate(installerVersion);
+        if (pkgCard && typeof pkgCard.scrollIntoView === 'function') {
+          try { pkgCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* ignore */ }
+        }
+        return;
+      }
+      if (isLite) return;
       st.busyIds.add(id);
-      if (isAll && updAllBtn) { updAllBtn.disabled = true; updAllBtn.textContent = '正在同步…'; }
+      if (isAll) updateStatus('正在更新…');
       render();
       try {
-        const payload = isAll ? { all: true, refresh: true } : { id, refresh: false };
+        const payload = isAll ? { all: true, refresh: false } : { id, refresh: false };
         const res = await fetch('/api/plugins/hot-modules/update', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -28336,19 +28787,19 @@
         if (!res.ok || d.code !== 200) throw new Error(d.error || '更新失败');
         if (d.needsReload) {
           st.needsReload = true;
+          updateStatus('更新已下载，刷新后生效', 'ok');
           if (reloadText) {
-            const svcs = Array.isArray(d.restartedServices) && d.restartedServices.length
-              ? `（音源边车 ${d.restartedServices.join(', ')} 已热重启）` : '';
-            reloadText.textContent = `已热更新 ${(d.updated || []).length} 个模块${svcs}，刷新界面后生效`;
+            reloadText.textContent = '刷新后即可使用更新后的内容';
           }
         } else if (Array.isArray(d.restartedServices) && d.restartedServices.length) {
-          toast(`音源适配已热更新并重启（${d.restartedServices.join(', ')}），无需刷新`);
+          updateStatus('更新完成', 'ok');
         } else {
-          toast('已是最新版本');
+          updateStatus('已是最新版本', 'ok');
         }
         await refreshList(false);
       } catch (e) {
-        toast(`热更新失败：${e.message || e}`);
+        updateStatus('更新失败，请重试', 'err');
+        if (!isAll) toast('更新失败：' + (e.message || e));
       } finally {
         st.busyIds.delete(id);
         render();
@@ -28356,6 +28807,7 @@
     }
 
     async function runRevert(id) {
+      if (checkRunning || st.loading || silentRunning || st.busyIds.size) return;
       const isAll = id === '__all__';
       st.busyIds.add(id);
       render();
@@ -28418,10 +28870,26 @@
       });
     }
 
-    if (checkBtn) checkBtn.addEventListener('click', () => refreshList(true));
+    if (checkBtn) checkBtn.addEventListener('click', checkForUpdates);
     if (updAllBtn) updAllBtn.addEventListener('click', () => runUpdate('__all__'));
     if (revAllBtn) revAllBtn.addEventListener('click', () => runRevert('__all__'));
     if (reloadBtn) reloadBtn.addEventListener('click', () => location.reload());
+    if (pkgDlBtn) pkgDlBtn.addEventListener('click', () => {
+      if (startInstallerDownload) startInstallerDownload();
+    });
+    if (pkgInstallBtn) pkgInstallBtn.addEventListener('click', () => {
+      if (installDownloadedUpdate) installDownloadedUpdate();
+    });
+    if (pkgPanBtn) pkgPanBtn.addEventListener('click', () => openInstallerChannel('pan'));
+    if (pkgPanBdBtn) pkgPanBdBtn.addEventListener('click', () => openInstallerChannel('pan-bd'));
+    if (pkgGhBtn) pkgGhBtn.addEventListener('click', () => openInstallerChannel('github'));
+    subscribeInstallerState((u) => {
+      renderInstallerCard(u);
+      if (u.phase === 'downloading') updateStatus(`正在下载新安装包 (${Math.round(u.percent || 0)}%)`);
+      else if (u.phase === 'downloaded') updateStatus('新安装包已下载，重启后生效', 'ok');
+      else if (u.phase === 'error') updateStatus('直连下载失败，可改用下方网盘', 'err');
+      render();
+    });
     if (tabsEl) {
       tabsEl.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('[data-hot-scope]') : null;
@@ -28439,7 +28907,7 @@
     /* 若刚发生核心热补丁自动回滚，立即渲染提示 */
     if (window.__liziHotRolledBack) {
       render();
-      setTimeout(() => toast('核心热补丁启动异常，已自动回滚为内置版本'), 900);
+      setTimeout(() => toast('更新未能正常启动，已恢复到可用版本'), 900);
     }
 
     /* 静默后台自动热更新：启动 5 秒后及每 4 小时自动检查并后台同步，不弹窗、不打断听歌
@@ -28447,21 +28915,15 @@
        - 视觉形态 / 工具下次打开即生效
        - 核心界面静默落盘，下次启动自动生效（若当前打开了设置页则亮出可选「立即刷新」）
        - 若本次刚触发过核心自动回滚，跳过自动拉取防止死循环 */
-    let silentRunning = false;
     async function runSilentAutoHotUpdate() {
-      if (silentRunning || st.loading || window.__liziHotRolledBack) return;
+      if (isLite || silentRunning || st.loading || checkRunning || st.busyIds.size || window.__liziHotRolledBack) return;
       silentRunning = true;
+      render();
       try {
         const res = await fetch('/api/plugins/hot-modules?refresh=1', { cache: 'no-store' });
         const d = await res.json().catch(() => null);
-        if (!res.ok || !d || d.code !== 200) return;
-        st.loaded = true;
-        st.appVersion = d.appVersion || '';
-        st.platform = d.platform || '';
-        st.via = d.via || '';
-        st.warning = d.warning || '';
-        st.boot = d.boot || null;
-        st.modules = Array.isArray(d.modules) ? d.modules : [];
+        if (!res.ok || !d || d.code !== 200 || d.warning) return;
+        readUpdateList(d);
 
         /* 同步刷新扩展中心缓存，避免旧演示插件残留 */
         if (window.LIZI_PLUGINS && typeof window.LIZI_PLUGINS.refresh === 'function') {
@@ -28493,9 +28955,7 @@
         if (cnt > 0 && upData.needsReload) {
           st.needsReload = true;
           if (reloadText) {
-            const svcs = Array.isArray(upData.restartedServices) && upData.restartedServices.length
-              ? `（音源边车 ${upData.restartedServices.join(', ')} 已热重启）` : '';
-            reloadText.textContent = `后台已静默同步 ${cnt} 个热更模块${svcs}，下次启动自动生效或点此立即刷新`;
+            reloadText.textContent = '更新已下载，刷新后生效';
           }
         }
         await refreshList(false);
@@ -28503,19 +28963,27 @@
         /* 离线 / 超时完全静默，不打扰用户 */
       } finally {
         silentRunning = false;
+        render();
       }
     }
 
-    setTimeout(() => {
+    if (!isLite) setTimeout(() => {
       runSilentAutoHotUpdate();
       setInterval(runSilentAutoHotUpdate, 4 * 60 * 60 * 1000);
     }, 5000);
 
     /* 首次打开设置页时静默拉取一次热更新状态（兼容顶部老齿轮与底部液态胶囊入口） */
     const onSettingsEnter = () => {
-      loadMirrorCfg();
-      if (!st.loaded && !st.loading) refreshList(false);
+      if (!versionReady) {
+        fetch('/api/plugins/hot-modules?local=1', { cache: 'no-store' })
+          .then(r => r.ok ? r.json() : null).then(data => { if (!versionReady) updateVersion(data); }).catch(() => {});
+      }
     };
+    if (detailsEl) detailsEl.addEventListener('toggle', () => {
+      if (!detailsEl.open) return;
+      loadMirrorCfg();
+      if (!st.loaded && !checkRunning && !silentRunning) refreshList(false);
+    });
     const settingsBtn = document.getElementById('btn-settings');
     if (settingsBtn) settingsBtn.addEventListener('click', onSettingsEnter);
     const settingsViewEl = document.getElementById('view-settings');

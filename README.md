@@ -4,7 +4,7 @@
 
 # LIZI Air · 粒子播放器
 
-**用液态折射玻璃与 100 套精选实时视觉形态打造的跨平台歌词演出器**
+**用液态折射玻璃与 107 套精选实时视觉形态打造的跨平台歌词演出器**
 
 可登录你自己的音乐平台账号，拉取真实歌单、逐字歌词与音频流，将每一首歌变成可交互、可录制、可设为壁纸的全屏视觉现场。
 
@@ -25,7 +25,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20%7C%20Web-1f222a?style=flat-square" alt="Platforms" />
-  <img src="https://img.shields.io/badge/Stages-100%20Visual%20Stages-6d28d9?style=flat-square" alt="100 Visual Stages" />
+  <img src="https://img.shields.io/badge/Stages-107%20Visual%20Stages-6d28d9?style=flat-square" alt="107 Visual Stages" />
   <img src="https://img.shields.io/badge/Lyrics-YRC%20%E9%80%90%E5%AD%97%20%2F%20LRC-0f7688?style=flat-square" alt="YRC & LRC Lyrics" />
   <img src="https://img.shields.io/badge/Node.js-18%2B%20(%E7%BD%91%E9%A1%B5%E7%AB%AF%E9%9B%B6%E4%BE%9D%E8%B5%96)-339933?style=flat-square" alt="Node.js 18+" />
 </p>
@@ -50,7 +50,7 @@
 
 ## 视觉形态画廊
 
-LIZI Air 发行版精选上架 **100 套实时音频驱动的视觉形态（Stages）**，覆盖 3D WebGL 装置、AE 级动力学排版、东方纸墨美学、复古磁带胶片与实验光学；全部实时响应当前歌曲的 **YRC 逐字歌词、BPM 节拍、低频鼓点与专辑封面主色**，并支持手机端 **陀螺仪 3D 视角** 与 **AI 工坊自建形态**。
+LIZI Air 发行版精选上架 **107 套实时音频驱动的视觉形态（Stages）**，覆盖 3D WebGL 装置、AE 级动力学排版、东方纸墨美学、复古磁带胶片与实验光学；全部实时响应当前歌曲的 **YRC 逐字歌词、BPM 节拍、低频鼓点与专辑封面主色**，并支持手机端 **陀螺仪 3D 视角** 与 **AI 工坊自建形态**。
 
 <table>
   <tr>
@@ -191,7 +191,7 @@ LIZI Air 发行版精选上架 **100 套实时音频驱动的视觉形态（Stag
 
 | 领域 | 功能亮点 |
 |---|---|
-| **视觉形态与创作** | **100 套精选上架实时视觉形态**，支持实时参数调节、双语/原文歌词切换、手机端陀螺仪 3D 视角；内置 **AI 工坊**，用自然语言即可生成并保存你自己的专属形态。 |
+| **视觉形态与创作** | **107 套精选上架实时视觉形态**，支持实时参数调节、双语/原文歌词切换、手机端陀螺仪 3D 视角；内置 **AI 工坊**，用自然语言即可生成并保存你自己的专属形态。 |
 | **视频导出工坊** | 选歌 → 点歌词框选高潮片段 → 选形态与实时调参 → 一键生成 **H.264 + AAC 标准 MP4**（支持 9:16 竖屏 / 16:9 横屏 / 1:1 方形、30/60fps）。桌面端离线渲染，**安卓端采用原生硬件编码直存系统相册**（兼容 3D 与 504 等排版形态）。 |
 | **动态桌面壁纸** | Windows 桌面端可将任意播放形态直接渲染为动态桌面底层壁纸，随当前听歌实时律动与切词。 |
 | **声学与互动玩法** | **AI 实时人声跟唱**（原唱滑块自由调节伴奏比例）、**360° 空间音频**、**音乐实验室**（双 Deck 搓碟混音）、**歌单世界杯**（一对一淘汰赛选出最爱）、**破环解压**（同心破环 + 音乐潜水闷音互动）。 |
@@ -200,16 +200,24 @@ LIZI Air 发行版精选上架 **100 套实时音频驱动的视觉形态（Stag
 
 ---
 
+## 1.3.0 更新内容
+
+本次发布 Windows x64 和 Android ARM64 普通版。
+
+- 在 **设置 → 播放与画面 → 环形选歌** 中按分类浏览 52 款样式。左右拖动预览，点「应用」保存。选歌画面已移除样式切换栏。
+- 手机横屏可选择经典布局或左右分栏，优化歌词显示和控制按钮的位置。修复旧补丁干扰播放页「更多动效」导致的黑屏问题。
+- 「更多」里保留圣诞树挂件，首页入口首次点击后收起。更新圣诞配乐和旋转音效。
+- 设置选中项统一使用黑色，视觉形态增加到 107 套。
+
 ## 下载安装
 
 | 平台 | 安装包 | GitHub Releases | 夸克网盘 | 百度网盘 |
 |---|---|---|---|---|
-| **Windows** (x64) | `LIZI-Setup-1.1.5.exe` | [前往下载](https://github.com/woshi32s/liziair/releases) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
-| **Android** (通用包) | `LIZI-Android-1.1.5-universal.apk` | [前往下载](https://github.com/woshi32s/liziair/releases) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
+| **Windows** (x64) | `LIZI-Setup-1.3.0.exe` | [下载 1.3.0](https://github.com/woshi32s/liziair/releases/download/v1.3.0/LIZI-Setup-1.3.0.exe) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
+| **Android** (ARM64) | `LIZI-Android-1.3.0-arm64-v8a.apk` | [下载 1.3.0](https://github.com/woshi32s/liziair/releases/download/v1.3.0/LIZI-Android-1.3.0-arm64-v8a.apk) | [夸克下载](https://pan.quark.cn/s/6c6e65f3ee4c) | [百度下载](https://pan.baidu.com/s/1crtOz-RxF6YyKLn9uxykWQ?pwd=lizi) |
 
-- 百度网盘提取码：**`lizi`**；夸克网盘直链打开无需提取码（两个网盘目录永久固定，发新版自动更新）。
-- Android 为 `arm64-v8a` + `armeabi-v7a` 通用包，主流安卓手机直接安装即可。
-- 安装包未购商业代码签名，Windows SmartScreen 如提示「未知发布者」，选择「仍要运行」即可。
+- 百度网盘提取码：**`lizi`**；夸克网盘直链打开无需提取码（网盘由作者手动更新，请核对文件名和版本号）。
+- Windows 安装包未签名。Android 安装包使用项目的调试证书签名，仅支持 arm64-v8a。覆盖安装要求新旧版本签名一致。
 
 ---
 
@@ -324,5 +332,7 @@ music-player/
 - 仓库与源代码仅供个人学习、技术交流与非营利测试使用，请勿用于商业用途或侵犯他人合法权益；因传播、再分发第三方内容产生的责任由使用者自行承担。请尊重数字版权，条件允许时请通过官方渠道支持正版音乐。
 
 ## 致谢
+
+圣诞树烟花音效来自 [Rudmer_Rotteveel](https://freesound.org/people/Rudmer_Rotteveel/sounds/334041/)（CC0）。
 
 感谢开源社区的协议研究项目、歌词库维护者，以及所有参与体验和反馈视觉形态的朋友。

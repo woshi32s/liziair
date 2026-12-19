@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>达达剪贴</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #cbb79a;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+  }
+  /* 纸张底：程序化噪声 + 格线，不画实物 */
+  #paper { position: fixed; inset: 0; }
+  #grain { position: fixed; inset: 0; opacity: .5; mix-blend-mode: multiply; }
+  #grain i {
+    position: absolute; background: #000; opacity: .1;
+  }
+  #hand { position: fixed; inset: 0; will-change: transform; }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  .clip {
+    position: absolute; will-change: transform, opacity;
+    transform-origin: 50% 50%;
+  }
+  .clip .sheet {
+    position: absolute; inset: 0;
+    box-shadow: 5px 7px 0 rgba(58,44,30,.16);
+  }
+  .clip .word {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; letter-spacing: .01em; white-space: pre;
+    text-align: center; line-height: 1.06;
+  }
+  .clip .tape {
+    position: absolute; width: 62px; height: 20px;
+    transform: rotate(-9deg);
+    background: rgba(232,222,198,.72);
+    box-shadow: 0 1px 2px rgba(60,45,30,.18);
+  }
+  .clip .tape.b { transform: rotate(7deg); }
+  #residue { position: fixed; inset: 0; pointer-events: none; }
+  #residue .rip {
+    position: absolute; will-change: transform, opacity;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+</style>
+</head>
+<body>
+<div id="paper"></div>
+<div id="grain"></div>
+<div id="hand">
+  <div id="stage"></div>
+  <div id="residue"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  var stageEl = document.getElementById('stage');
+  var residueEl = document.getElementById('residue');
+  var handEl = document.getElementById('hand');
+  var paperEl = document.getElementById('paper');
+  var grainEl = document.getElementById('grain');
+
+  var CFG = {
+    frameRate: 8,      // 定格抽帧率
+    density: 1,        // 纸片密度
+    tear: 1,           // 撕边强度
+    tone: 'paper',     // paper / news / ink
+    shake: true
+  };
+
+  var S = {
+    lines: [], idx: -1, time: 0, playing: false, duration: 0,
+    accent: [200, 90, 60], seed: 0, seedSig: '',
+    bass: 0, mid: 0, treble: 0, kick: 0, beat: 0,
+    lastPerf: 0, activeClips: [], resid: []
+  };
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function cyrb128(str) {
+    var h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+    for (var i = 0, k; i < str.length; i++) {
+      k = str.charCodeAt(i);
+      h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+      h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+      h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+      h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+    }
+    h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+    h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+    h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+    h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+    return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+  }
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ===== 配色：accent 派生，必有兜底 ===== */
+  function normAccent(a) {
+    if (!a || !a.length || a.length < 3) return [200, 90, 60];
+    var r = clamp(Math.round(+a[0] || 0), 12, 255),
+        g = clamp(Math.round(+a[1] || 0), 12, 255),
+        b = clamp(Math.round(+a[2] || 0), 12, 255);
+    if (r + g + b < 40) return [200, 90, 60];
+    return [r, g, b];
+  }
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1);
+    if (s === 0) { var v = Math.round(l * 255); return [v, v, v]; }
+    var q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    function hue(t) {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    return [Math.round(hue(h + 1 / 3) * 255), Math.round(hue(h) * 255), Math.round(hue(h - 1 / 3) * 255)];
+  }
+  function rgbToHsl(rgb) {
+    var r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+    if (mx !== mn) {
+      var d = mx - mn;
+      s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+      if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h * 360, s, l];
+  }
+  var PAL = { paper: '#cbb79a', ink: '#2b231b', accent: '#c85a3c', tape: '#e8dec6', news: '#efe7d4' };
+
+  function buildPalette(a) {
+    var rgb = normAccent(a), hsl = rgbToHsl(rgb);
+    var h = hsl[0], s = hsl[1], l = hsl[2];
+    var acc = rgb.slice();
+    var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+    if (lum < .28 || s < .12) acc = hslToRgb(h, clamp(Math.max(.45, s), .35, .85), clamp(l < .32 ? .55 : l, .45, .7));
+    PAL.accent = 'rgb(' + acc.join(',') + ')';
+    PAL.ink = 'rgb(' + hslToRgb(h, clamp(s * .3, .04, .22), .13).join(',') + ')';
+    PAL.paper = 'rgb(' + hslToRgb(h, clamp(s * .22, .05, .2), .74).join(',') + ')';
+    PAL.news = 'rgb(' + hslToRgb(h, clamp(s * .12, .02, .12), .88).join(',') + ')';
+    PAL.tape = 'rgba(' + hslToRgb(h, .1, .86).join(',') + ',.72)';
+    return PAL;
+  }
+
+  function applyPalette() {
+    document.body.style.background = PAL.paper;
+    paperEl.style.background =
+      'repeating-linear-gradient(0deg,' + PAL.paper + ' 0 3px, rgba(0,0,0,.035) 3px 4px)';
+  }
+
+  /* ===== 撕纸多边形：只生成锯齿矩形，不画物体 ===== */
+  function tearPoints(w, h, rnd, strength) {
+    // 四条边各切成若干段，每段做小幅垂直偏移 → 锯齿不规则多边形
+    var segX = 6, segY = 6, pts = [];
+    var amp = clamp(strength, 0, 2) * Math.min(w, h) * 0.035;
+    var i, x, y;
+    // 上边：左→右
+    for (i = 0; i <= segX; i++) {
+      x = (w / segX) * i;
+      y = (rnd() - .5) * amp * (i === 0 || i === segX ? .3 : 1);
+      pts.push([x, y]);
+    }
+    // 右边：上→下
+    for (i = 1; i <= segY; i++) {
+      y = (h / segY) * i;
+      x = w + (rnd() - .5) * amp * (i === segY ? .3 : 1);
+      pts.push([x, y]);
+    }
+    // 下边：右→左
+    for (i = segX - 1; i >= 0; i--) {
+      x = (w / segX) * i;
+      y = h + (rnd() - .5) * amp * (i === 0 ? .3 : 1);
+      pts.push([x, y]);
+    }
+    // 左边：下→上
+    for (i = segY - 1; i >= 1; i--) {
+      y = (h / segY) * i;
+      x = (rnd() - .5) * amp * (i === 1 ? .3 : 1);
+      pts.push([x, y]);
+    }
+    return pts.map(function (p) { return p[0].toFixed(1) + 'px ' + p[1].toFixed(1) + 'px'; }).join(',');
+  }
+
+  /* ===== 构图定义：4 套，版式不对称 ===== */
+  var SHOTS = ['wall', 'mono', 'diagonal', 'stack'];
+
+  function shotFor(i) {
+    if (i < 0) return 0;
+    if (i % 9 === 8) return 3;      // 每 9 句来一次层叠堆栈
+    return i % 3;
+  }
+
+  /* 字号与断行 */
+  function splitSemantic(s) {
+    var m = s.match(/[^，。、；：！？,.!?;:…—]+[，。、；：！？,.!?;:…—]?/g);
+    if (m && m.length > 1) return m;
+    var sp = s.split(/\s+/).filter(Boolean);
+    if (sp.length > 1) return sp;
+    var half = Math.ceil(s.length / 2), out = [];
+    for (i = 0; i < s.length; i += half) out.push(s.slice(i, i + half));
+    var i;
+    return out;
+  }
+
+  function layout(rows, maxW, basePx) {
+    var cv = document.createElement('canvas').getContext('2d');
+    function meas(str, px) {
+      cv.font = '700 ' + px + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+      return cv.measureText(str).width;
+    }
+    var px = basePx;
+    var widest = Math.max.apply(null, rows.map(function (r) { return meas(r, px); }));
+    while (px > 16 && widest > maxW) {
+      px -= 3;
+      widest = Math.max.apply(null, rows.map(function (r) { return meas(r, px); }));
+    }
+    return px;
+  }
+
+  /* ===== 生成当前句的拼贴片 ===== */
+  var clipEls = [];
+
+  function clearClips() {
+    stageEl.innerHTML = '';
+    clipEls = [];
+  }
+
+  function buildClips(li) {
+    clearClips();
+    var ln = S.lines[li];
+    if (!ln) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var shot = SHOTS[shotFor(li)];
+    var rnd = mulberry32(cyrb128(S.seed + ':' + li)[0]);
+    var parts = splitSemantic(ln.text || '');
+    /* 巨字块特写（mono）要的是「整句一块」：以前这里按标点拆成 2~3 块，
+       而 mono 的所有块都放在几乎同一个位置（x/y 只差十几 px），后一块
+       把前一块整个盖住 —— 就是「一句话的上半部分被下半部分盖住」。 */
+    if (shot === 'mono') parts = [ln.text || ''];
+    if (parts.length > 3) {
+      var per = Math.ceil(parts.length / 3), merged = [];
+      for (var i = 0; i < parts.length; i += per) merged.push(parts.slice(i, i + per).join(''));
+      parts = merged;
+    }
+    var n = parts.length;
+    var basePx = clamp(vw * (shot === 'mono' ? .26 : .17), 26, shot === 'mono' ? 300 : 160);
+
+    for (var k = 0; k < n; k++) {
+      var text = parts[k];
+      var w, h, x, y, rot, fs;
+      if (shot === 'wall') {
+        // 整屏拼贴墙：每块占一格，网格轻微错位
+        var cols = 2, rows = Math.ceil(n / cols);
+        var cw = vw * .46, ch = vh * .30;
+        w = cw; h = ch;
+        x = vw * .04 + (k % cols) * (vw * .5) + (rnd() - .5) * vw * .12;
+        y = vh * .12 + Math.floor(k / cols) * (vh * .34) + (rnd() - .5) * vh * .10;
+        rot = (rnd() - .5) * 9;
+        fs = layout([text], w * .84, basePx);
+      } else if (shot === 'mono') {
+        // 单个巨字块特写：几乎铺满
+        w = vw * .82; h = vh * .42;
+        x = vw * .09 + (rnd() - .5) * 24;
+        y = vh * .29 + (rnd() - .5) * 26;
+        rot = (rnd() - .5) * 5;
+        fs = layout([text], w * .88, basePx);
+      } else if (shot === 'diagonal') {
+        // 斜向撕裂分割：条带状纸片
+        w = vw * .74; h = vh * .18;
+        x = vw * .08 + (rnd() - .5) * vw * .10;
+        y = vh * .16 + k * (vh * .24) + (rnd() - .5) * 14;
+        rot = -12 + (rnd() - .5) * 8;
+        fs = layout([text], w * .88, basePx);
+      } else {
+        // 层叠错位堆栈
+        w = vw * .66; h = vh * .20;
+        x = vw * .14 + (k % 2 ? 18 : -12);
+        y = vh * .28 + k * (vh * .17);
+        rot = (rnd() - .5) * 12;
+        fs = layout([text], w * .86, basePx);
+      }
+      var el = document.createElement('div');
+      el.className = 'clip';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      el.style.transform = 'rotate(' + rot + 'deg)';
+      /* 纸片在斜向 / 堆栈构图里本来就会轻微叠压：把先出现的（靠上的）那张
+         放在上面，万一压到也压到下一张的纸边，不会把上半句的字盖掉。 */
+      el.style.zIndex = String(30 - k);
+
+      var sheet = document.createElement('div');
+      sheet.className = 'sheet';
+      sheet.style.background = (k % 3 === 1 ? PAL.news : (k % 3 === 2 ? PAL.accent : '#f7f2e6'));
+      sheet.style.clipPath = 'polygon(' + tearPoints(w, h, mulberry32(cyrb128(S.seed + ':' + li + ':' + k)[0]), CFG.tear) + ')';
+
+      var word = document.createElement('div');
+      word.className = 'word';
+      word.style.fontSize = fs + 'px';
+      word.style.color = (k % 3 === 2) ? PAL.ink : PAL.ink;
+      word.textContent = text;
+      // 首块可能反白
+      if (k === 0 && shot !== 'mono') {
+        word.style.color = '#f7f2e6';
+        sheet.style.background = PAL.ink;
+      }
+
+      var tape = document.createElement('div');
+      tape.className = 'tape';
+      tape.style.top = (rnd() > .5 ? -8 : h - 12) + 'px';
+      tape.style.left = (rnd() * (w - 80)) + 'px';
+      if (k % 2) tape.classList.add('b');
+
+      el.appendChild(sheet);
+      el.appendChild(word);
+      el.appendChild(tape);
+      // 入场：从"啪"贴上来
+      el.style.opacity = '0';
+      el.style.transform = 'rotate(' + rot + 'deg) scale(1.06)';
+      stageEl.appendChild(el);
+      clipEls.push({ el: el, rot: rot });
+    }
+  }
+
+  /* ===== 残影：上一句的撕纸条留在远处 ===== */
+  function pushResidue(li) {
+    var ln = S.lines[li];
+    if (!ln) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var el = document.createElement('div');
+    el.className = 'rip';
+    var w = vw * .34, h = vh * .09;
+    el.style.left = (vw * .5 - w * .5 + (Math.random() - .5) * vw * .2) + 'px';
+    el.style.top = (vh * .5 + (Math.random() - .5) * vh * .4) + 'px';
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    el.style.background = PAL.news;
+    el.style.opacity = '0';
+    el.style.clipPath = 'polygon(' + tearPoints(w, h, mulberry32(cyrb128(S.seed + ':r' + li)[0]), CFG.tear * 1.6) + ')';
+    el.style.transform = 'rotate(' + ((Math.random() - .5) * 40) + 'deg) scale(' + (0.8 + Math.random() * .4) + ')';
+    residueEl.appendChild(el);
+    S.resid.push({ el: el, born: S.time });
+    // 最多保留 3 片
+    while (S.resid.length > 3) {
+      var old = S.resid.shift();
+      if (old.el.parentNode) old.el.parentNode.removeChild(old.el);
+    }
+  }
+
+  function updateResidue() {
+    for (var i = 0; i < S.resid.length; i++) {
+      var r = S.resid[i];
+      var age = S.time - r.born;
+      var op = clamp(0.14 - age * 0.006, 0, 0.14);
+      r.el.style.opacity = String(op);
+    }
+  }
+
+  /* ===== 定格抖动：8fps 量化 ===== */
+  function updateHand(now) {
+    if (!CFG.shake) { handEl.style.transform = 'none'; return; }
+    var q = Math.floor(S.time * CFG.frameRate) / CFG.frameRate;
+    var rnd = mulberry32(cyrb128('hand' + (S.seedSig || '') + ':' + q)[0]);
+    var amp = 1.6 + S.kick * 4.2;
+    var dx = (rnd() - .5) * amp * 2;
+    var dy = (rnd() - .5) * amp * 2;
+    var rot = (rnd() - .5) * amp * .28;
+    handEl.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) rotate(' + rot.toFixed(2) + 'deg)';
+  }
+
+  /* ===== 逐字点亮：用 mask 做「印刷渗透」 ===== */
+  function updateInk() {
+    var li = S.idx;
+    if (li < 0) return;
+    var ln = S.lines[li];
+    if (!ln) return;
+    var prog = 1;
+    if (ln.chars && ln.chars.length) {
+      var done = 0;
+      for (var c = 0; c < ln.chars.length; c++) if (S.time >= ln.chars[c].t) done++;
+      prog = done / ln.chars.length;
+    } else {
+      prog = clamp((S.time - ln.t) / Math.max(.4, ln.dur), 0, 1);
+    }
+    var pct = (prog * 100).toFixed(1) + '%';
+    for (var i = 0; i < clipEls.length; i++) {
+      var word = clipEls[i].el.querySelector('.word');
+      if (!word) continue;
+      // 未唱部分用较浅的墨色叠一层（模拟晒版未到位）
+      var isDark = word.style.color === '#f7f2e6';
+      var sung = PAL.ink, unsung = isDark ? 'rgba(247,242,230,.45)' : 'rgba(43,35,27,.32)';
+      if (isDark) { sung = '#f7f2e6'; unsung = 'rgba(247,242,230,.4)'; }
+      word.style.backgroundImage = 'linear-gradient(90deg,' + sung + ' 0 ' + pct + ',' + unsung + ' ' + pct + ' 100%)';
+      word.style.webkitBackgroundClip = 'text';
+      word.style.backgroundClip = 'text';
+    }
+  }
+
+  /* ===== 协议 ===== */
+  function lineAt(t) {
+    for (var i = S.lines.length - 1; i >= 0; i--) if (t >= S.lines[i].t) return i;
+    return -1;
+  }
+
+  function onInit(p) {
+    var lines = (p.lines || []).slice().sort(function (a, b) { return a.t - b.t; });
+    var sig = ((p.song && p.song.id) || '') + '|' + lines.length + '|' + (lines[0] ? lines[0].t : 0);
+    S.duration = p.duration || 0;
+    S.accent = normAccent(p.accent);
+    buildPalette(S.accent);
+    applyPalette();
+    if (sig === S.seedSig) return;   // 同歌重复 init 不重建
+    S.seedSig = sig;
+    S.lines = lines;
+    S.seed = cyrb128(sig)[0];
+    S.idx = -1;
+    S.resid.forEach(function (r) { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); });
+    S.resid = [];
+    clearClips();
+  }
+
+  addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    if (d.type === 'init') onInit(p);
+    else if (d.type === 'tick') { S.time = p.time || 0; S.playing = !!p.playing; }
+    else if (d.type === 'beat') { S.beat = Math.max(S.beat, p.level || 0); }
+    else if (d.type === 'kick') { S.kick = Math.max(S.kick, p.level || 0); }
+    else if (d.type === 'live') { S.bass = p.bass || 0; S.mid = p.mid || 0; S.treble = p.treble || 0; }
+    else if (d.type === 'setting') onSetting(p.key, p.value);
+  });
+
+  function onSetting(k, v) {
+    if (k === 'frameRate') CFG.frameRate = clamp(+v || 8, 4, 12);
+    else if (k === 'density') CFG.density = clamp(+v || 1, .4, 2);
+    else if (k === 'tear') CFG.tear = clamp(+v || 1, 0, 2);
+    else if (k === 'tone') { CFG.tone = String(v || 'paper'); }
+    else if (k === 'shake') CFG.shake = !(v === false || v === 'false' || v === 0 || v === '0');
+  }
+
+  /* ===== 主循环 ===== */
+  function frame(now) {
+    var dt = clamp((now - (S.lastPerf || now)) / 1000, .001, .06);
+    S.lastPerf = now;
+
+    var i = lineAt(S.time);
+    if (i !== S.idx) {
+      var prev = S.idx;
+      S.idx = i;
+      if (prev >= 0) pushResidue(prev);
+      if (i >= 0) buildClips(i);
+    }
+
+    // 入场「啪」贴上：前 260ms 从缩放 1.06 落到 1，且带旋转
+    if (clipEls.length) {
+      var ln = S.lines[S.idx];
+      var t0 = ln ? ln.t : 0;
+      var age = S.time - t0;
+      var p = clamp(age / 0.26, 0, 1);
+      var e = 1 - Math.pow(1 - p, 3);       // easeOutCubic
+      for (var ci = 0; ci < clipEls.length; ci++) {
+        var c = clipEls[ci];
+        var delay = ci * 0.04;              // 逐块错开
+        var pp = clamp((age - delay) / 0.26, 0, 1);
+        var ee = 1 - Math.pow(1 - pp, 3);
+        c.el.style.opacity = String(ee);
+        var sc = 1.06 - 0.06 * ee;
+        c.el.style.transform = 'rotate(' + c.rot + 'deg) scale(' + sc.toFixed(3) + ')';
+      }
+    }
+
+    updateInk();
+    updateResidue();
+    updateHand(now);
+
+    S.beat *= Math.pow(.985, dt * 60);
+    S.kick *= Math.pow(.97, dt * 60);
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ===== 面板 ===== */
+  window.__stagePanel = {
+    title: '达达剪贴',
+    hint: '定格抽帧 + 撕纸多边形 + 胶带。',
+    items: [
+      { key: 'frameRate', label: '定格帧率', type: 'range', min: 4, max: 12, step: 1, def: 8 },
+      { key: 'tear', label: '撕边强度', type: 'range', min: 0, max: 2, step: .1, def: 1 },
+      { key: 'density', label: '纸片密度', type: 'range', min: .4, max: 2, step: .1, def: 1 },
+      { key: 'tone', label: '纸张色调', type: 'select', def: 'paper',
+        options: [{ v: 'paper', t: '牛皮纸' }, { v: 'news', t: '报纸' }, { v: 'ink', t: '油墨' }] }
+    ]
+  };
+
+  /* ===== 初始化 ===== */
+  buildPalette([200, 90, 60]);
+  applyPalette();
+  // 纸张颗粒：程序化小矩形
+  (function grain() {
+    var html = '', n = 260;
+    for (var i = 0; i < n; i++) {
+      var s = 1 + Math.random() * 2;
+      html += '<i style="left:' + (Math.random() * 100).toFixed(2) + '%;top:' + (Math.random() * 100).toFixed(2) + '%;width:' + s.toFixed(1) + 'px;height:' + s.toFixed(1) + 'px"></i>';
+    }
+    grainEl.innerHTML = html;
+  })();
+
+  /* ===== resize：重排当前句，纸张颗粒重撒 ===== */
+  var resizeTimer = 0;
+  function onResize() {
+    // 视口变了，当前句的纸片尺寸要重算；加防抖避免拖动窗口时狂重建
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (S.idx >= 0 && S.lines[S.idx]) {
+        buildClips(S.idx);
+        // 重建后立刻按当前进度点亮，避免闪一下未唱状态
+        updateInk();
+      }
+    }, 180);
+  }
+  addEventListener('resize', onResize);
+  addEventListener('orientationchange', onResize);
+
+  requestAnimationFrame(frame);
+  try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (e) {}
+})();
+</script>
+</body>
+</html>

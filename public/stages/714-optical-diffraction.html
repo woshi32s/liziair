@@ -1,0 +1,2811 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>714 · 光栅字境</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,600&family=Noto+Serif+SC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
+<style>
+  :root {
+    --bg-obsidian: #020204;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-obsidian);
+    color: #f4f4f6;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  #gl-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    touch-action: none;
+    background: var(--bg-obsidian);
+  }
+  .meta-badge {
+    position: fixed;
+    left: max(18px, env(safe-area-inset-left, 18px));
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+    z-index: 6;
+    pointer-events: none;
+    max-width: min(52vw, 380px);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    letter-spacing: 0.14em;
+    line-height: 1.55;
+    transition: opacity 0.35s ease;
+    opacity: 1;
+  }
+  .meta-badge.is-hidden {
+    opacity: 0;
+  }
+  .meta-song {
+    font-size: 11px;
+    color: rgba(244, 244, 248, 0.56);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meta-wave {
+    font-size: 9px;
+    text-transform: uppercase;
+    color: rgba(244, 244, 248, 0.30);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl-canvas"></canvas>
+<div id="meta-badge" class="meta-badge">
+  <div id="meta-song" class="meta-song">SPECIMEN 714 // 光栅字境</div>
+  <div id="meta-wave" class="meta-wave">λ 380—750nm · OPTICAL GRATING</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     0. 状态 / 自检口 / 异常兜底
+     ============================================================ */
+  var S = {
+    lines: [],
+    idx: -1,
+    t: 0,
+    playing: true,
+    frames: 0,
+    js: 0,
+    err: '',
+    shot: 0,
+    charIdx: -1
+  };
+  var RM = false;
+  try {
+    RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e0) {}
+
+  var gl = null;
+
+  var readySent = false;
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    try { parent.postMessage({ __c100: 1, type: 'ready' }, '*'); } catch (e) {}
+  }
+  requestAnimationFrame(sendReady);
+  setTimeout(sendReady, 800);
+
+  var lastErrAt = -1e9;
+  function noteErr(e) {
+    var msg = (e && e.message) ? String(e.message) : String(e);
+    S.err = msg;
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (now - lastErrAt > 1200) {
+      lastErrAt = now;
+      try { parent.postMessage({ __c100: 1, type: 'error', payload: msg }, '*'); } catch (e1) {}
+      try { console.error('[714]', e); } catch (e2) {}
+    }
+  }
+  window.addEventListener('error', function (ev) {
+    noteErr((ev && ev.message) || 'error');
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    noteErr((ev && ev.reason) || 'rejection');
+  });
+
+  /* ============================================================
+     1. 画质档位 / 面板设置（CFG、def、applySetting 三处严格一致）
+     ============================================================ */
+  var QCFG = {
+    low:  { fboScale: 0.58, maxFboDpr: 1.75, taps: 8 },
+    mid:  { fboScale: 0.78, maxFboDpr: 1.75, taps: 10 },
+    high: { fboScale: 1.00, maxFboDpr: 1.75, taps: 14 }
+  };
+
+  function autoQuality() {
+    return 'high';
+  }
+
+  window.__stagePanel = {
+    title: '光栅字境',
+    hint: 'YRC 逐字击穿衍射轮廓，拖曳画面可折射光丝。',
+    items: [
+      {
+        key: 'preset', label: '风格预设', type: 'segment', def: 'curtain',
+        options: [
+          { v: 'curtain', t: '光帘' },
+          { v: 'iridescent', t: '虹流' },
+          { v: 'starburst', t: '星芒' },
+          { v: 'slitscan', t: '熔流' }
+        ]
+      },
+      {
+        key: 'coreMode', label: '内核质感', type: 'segment', def: 'silhouette',
+        options: [
+          { v: 'silhouette', t: '剪影' },
+          { v: 'crystal', t: '晶耀' }
+        ]
+      },
+      {
+        key: 'fontStyle', label: '字体排印', type: 'segment', def: 'serif',
+        options: [
+          { v: 'serif', t: '锐宋' },
+          { v: 'gothic', t: '圣殿' },
+          { v: 'tall', t: '高拉' }
+        ]
+      },
+      {
+        key: 'entryFx', label: '出字特效', type: 'select', def: 'auto',
+        options: [
+          { v: 'auto', t: '自动轮换' },
+          { v: 'louver', t: '光栅抽丝' },
+          { v: 'prism', t: '棱镜合焦' },
+          { v: 'slit', t: '狭缝刻写' },
+          { v: 'anamorphic', t: '宽银幕压缩' },
+          { v: 'etch', t: '激光蚀刻' },
+          { v: 'tracking', t: '字距落位' }
+        ]
+      },
+      { key: 'dispersion', label: '色散强度', type: 'range', min: 0, max: 1.6, step: 0.02, def: 0.85 },
+      { key: 'star',       label: '星芒长度', type: 'range', min: 0, max: 1.8, step: 0.02, def: 1.05 },
+      { key: 'silk',       label: '光丝垂坠', type: 'range', min: 0, max: 1.5, step: 0.02, def: 0.92 },
+      { key: 'flow',       label: '流场扰动', type: 'range', min: 0, max: 1.6, step: 0.02, def: 0.55 },
+      { key: 'camAmp',     label: '运镜幅度', type: 'range', min: 0, max: 1.6, step: 0.05, def: 1.0 },
+      { key: 'useAccent',  label: '封面取色', type: 'switch', def: true },
+      { key: 'showMeta',   label: '曲目角标', type: 'switch', def: true },
+      {
+        key: 'quality', label: '画质', type: 'segment', def: autoQuality(),
+        options: [
+          { v: 'low', t: '省电' },
+          { v: 'mid', t: '均衡' },
+          { v: 'high', t: '精细' }
+        ]
+      }
+    ]
+  };
+
+  var ITEM_BY_KEY = Object.create(null);
+  var CFG = {
+    preset: 'curtain',
+    coreMode: 'silhouette',
+    fontStyle: 'serif',
+    entryFx: 'auto',
+    dispersion: 0.85,
+    star: 1.05,
+    silk: 0.92,
+    flow: 0.55,
+    camAmp: 1.0,
+    useAccent: true,
+    showMeta: true,
+    quality: autoQuality()
+  };
+
+  (function syncPanelDefaults() {
+    var items = window.__stagePanel.items;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      ITEM_BY_KEY[it.key] = it;
+      CFG[it.key] = it.def;
+    }
+  })();
+
+  /* preset 只决定光学曲线模板与乘算系数，不覆写用户滑块 */
+  var PRESET_TEMPLATES = {
+    curtain:    { decay: 0.952, verticalPull: 1.25, slitScan: 0.22, dispMul: 1.00, starMul: 1.00, silkMul: 1.00, flowMul: 0.96 },
+    iridescent: { decay: 0.968, verticalPull: 0.55, slitScan: 0.15, dispMul: 1.42, starMul: 0.72, silkMul: 0.72, flowMul: 1.95 },
+    starburst:  { decay: 0.915, verticalPull: 0.45, slitScan: 0.08, dispMul: 0.92, starMul: 1.48, silkMul: 0.55, flowMul: 0.52 },
+    slitscan:   { decay: 0.962, verticalPull: 1.95, slitScan: 0.95, dispMul: 1.28, starMul: 0.85, silkMul: 1.45, flowMul: 0.68 }
+  };
+
+  function qualityLevel() {
+    var q = CFG.quality;
+    return QCFG[q] ? q : autoQuality();
+  }
+  function qualityCfg() {
+    return QCFG[qualityLevel()];
+  }
+
+  window.__stage = function () {
+    var i = S.idx;
+    var txt = '';
+    if (i >= 0 && S.lines && S.lines[i] && S.lines[i].text != null) {
+      txt = String(S.lines[i].text);
+    }
+    return {
+      lines: S.lines ? S.lines.length : 0,
+      idx: i,
+      t: S.t,
+      playing: !!S.playing,
+      frames: S.frames,
+      js: Math.round(S.js * 100) / 100,
+      err: S.err,
+      text: txt,
+      q: qualityLevel(),
+      gl: !!gl,
+      rm: RM,
+      shot: S.shot
+    };
+  };
+
+  /* ============================================================
+     2. 数学 / 色彩 / 曲目角标
+     ============================================================ */
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+  function truthy(v, fallback) {
+    if (v === true || v === 1 || v === '1' || v === 'true' || v === 'on') return true;
+    if (v === false || v === 0 || v === '0' || v === 'false' || v === 'off') return false;
+    return fallback;
+  }
+
+  function rgbToHsl(c) {
+    var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    var d = mx - mn, h = 0, s = 0, l = (mx + mn) / 2;
+    if (d > 1e-5) {
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      if (mx === r) h = ((g - b) / d) % 6;
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return [h, s, l];
+  }
+
+  function hue2rgb(p, q, t) {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  }
+
+  function hslToRgb01(h, s, l) {
+    var hn = ((h % 360) + 360) % 360 / 360;
+    s = clamp01(s);
+    l = clamp01(l);
+    var r, g, b;
+    if (s < 1e-5) {
+      r = g = b = l;
+    } else {
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      var p = 2 * l - q;
+      r = hue2rgb(p, q, hn + 1 / 3);
+      g = hue2rgb(p, q, hn);
+      b = hue2rgb(p, q, hn - 1 / 3);
+    }
+    return [r, g, b];
+  }
+
+  function parseAccent(raw) {
+    var r = NaN, g = NaN, b = NaN;
+    if (Array.isArray(raw) && raw.length >= 3) {
+      r = Number(raw[0]); g = Number(raw[1]); b = Number(raw[2]);
+    } else if (typeof raw === 'string') {
+      var s = raw.trim();
+      var m = s.match(/^#?([0-9a-f]{6})$/i);
+      if (m) {
+        r = parseInt(m[1].slice(0, 2), 16);
+        g = parseInt(m[1].slice(2, 4), 16);
+        b = parseInt(m[1].slice(4, 6), 16);
+      } else {
+        m = s.match(/rgba?\s*\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+        if (m) { r = Number(m[1]); g = Number(m[2]); b = Number(m[3]); }
+      }
+    }
+    if (!isFinite(r) || !isFinite(g) || !isFinite(b) || r + g + b < 16) {
+      r = 150; g = 165; b = 255;
+    }
+    return [clamp(Math.round(r), 0, 255), clamp(Math.round(g), 0, 255), clamp(Math.round(b), 0, 255)];
+  }
+
+  var ACCENT = {
+    rgb01: [0.588, 0.647, 1.0],
+    hue01: 0.63,
+    mix: 0.28,
+    nm: 465
+  };
+
+  function updateAccent(raw) {
+    var rgb = parseAccent(raw);
+    var hsl = rgbToHsl(rgb);
+    var h = hsl[0];
+    var s = hsl[1];
+    var l = hsl[2];
+    if (s < 0.08) {
+      h = 222;
+      s = 0.42;
+      ACCENT.mix = 0.14;
+    } else {
+      ACCENT.mix = clamp(0.20 + s * 0.24, 0.20, 0.44);
+    }
+    var boosted = hslToRgb01(h, clamp(s, 0.48, 0.92), clamp(l, 0.54, 0.72));
+    ACCENT.rgb01 = boosted;
+    ACCENT.hue01 = ((h % 360) + 360) % 360 / 360;
+    /* 粗略映射色调到 380–700nm 可见光谱波长微标 */
+    ACCENT.nm = Math.round(clamp(680 - (h / 300) * 280, 390, 700));
+  }
+  updateAccent(null);
+
+  var metaBadgeEl = document.getElementById('meta-badge');
+  var metaSongEl = document.getElementById('meta-song');
+  var metaWaveEl = document.getElementById('meta-wave');
+  var SONG = { name: '', artists: '' };
+
+  function artistStr(a) {
+    if (!a) return '';
+    if (typeof a === 'string') return a;
+    if (Array.isArray(a)) {
+      var out = [];
+      for (var i = 0; i < a.length; i++) {
+        var it = a[i];
+        if (!it) continue;
+        if (typeof it === 'string') out.push(it);
+        else if (it.name) out.push(it.name);
+      }
+      return out.join(' / ');
+    }
+    if (a.name) return String(a.name);
+    return '';
+  }
+
+  function refreshMetaUI() {
+    if (!metaBadgeEl) return;
+    metaBadgeEl.classList.toggle('is-hidden', !CFG.showMeta);
+    var title = SONG.name || 'OPTICAL DIFFRACTION';
+    var sub = SONG.artists ? (title + ' · ' + SONG.artists) : title;
+    if (metaSongEl) metaSongEl.textContent = sub;
+    if (metaWaveEl) {
+      var nmTxt = CFG.useAccent ? ('λ ' + ACCENT.nm + 'nm PEAK · ') : 'λ 380—750nm · ';
+      metaWaveEl.textContent = nmTxt + 'DIFFRACTION GRATING';
+    }
+  }
+  refreshMetaUI();
+
+  /* ============================================================
+     3. WEBGL1 初始化与 GLSL SHADERS
+     ============================================================ */
+  var canvas = document.getElementById('gl-canvas');
+  var textCanvas = document.createElement('canvas');
+  var textCtx = textCanvas.getContext('2d');
+
+  try {
+    gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false
+    });
+  } catch (eGl) {
+    gl = null;
+  }
+
+  if (!gl) {
+    noteErr('WebGL1 unavailable');
+  }
+
+  var VERT_SRC = [
+    'attribute vec2 a_pos;',
+    'varying vec2 v_uv;',
+    'void main() {',
+    '  v_uv = a_pos * 0.5 + 0.5;',
+    '  gl_Position = vec4(a_pos, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
+  var FEEDBACK_FRAG = [
+    'precision highp float;',
+    'varying vec2 v_uv;',
+    '',
+    'uniform sampler2D u_prevTex;',
+    'uniform sampler2D u_textTex;',
+    'uniform vec2 u_res;',
+    'uniform vec2 u_cssRes;',
+    'uniform float u_aspect;',
+    'uniform float u_time;',
+    'uniform vec2 u_mouse;',
+    'uniform vec2 u_mouseVel;',
+    'uniform float u_mouseDown;',
+    'uniform float u_dispersion;',
+    'uniform float u_silk;',
+    'uniform float u_flow;',
+    'uniform float u_decay;',
+    'uniform float u_verticalPull;',
+    'uniform float u_slitScan;',
+    'uniform float u_slitPhase;',
+    'uniform float u_audioSparkle;',
+    'uniform vec3 u_accentCol;',
+    'uniform float u_accentHue;',
+    'uniform float u_accentMix;',
+    '',
+    'float hash12(vec2 p) {',
+    '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+    '  p3 += dot(p3, p3.yzx + 33.33);',
+    '  return fract((p3.x + p3.y) * p3.z);',
+    '}',
+    '',
+    'float noise(vec2 p) {',
+    '  vec2 i = floor(p);',
+    '  vec2 f = fract(p);',
+    '  vec2 u = f * f * (3.0 - 2.0 * f);',
+    '  return mix(',
+    '    mix(hash12(i + vec2(0.0, 0.0)), hash12(i + vec2(1.0, 0.0)), u.x),',
+    '    mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),',
+    '    u.y',
+    '  );',
+    '}',
+    '',
+    'vec2 curlNoise(vec2 p) {',
+    '  float eps = 0.05;',
+    '  float n1 = noise(vec2(p.x, p.y + eps));',
+    '  float n2 = noise(vec2(p.x, p.y - eps));',
+    '  float n3 = noise(vec2(p.x + eps, p.y));',
+    '  float n4 = noise(vec2(p.x - eps, p.y));',
+    '  return vec2((n1 - n2), -(n3 - n4)) / (2.0 * eps);',
+    '}',
+    '',
+    'float boundsMask(vec2 p) {',
+    '  vec2 b = smoothstep(vec2(0.0), vec2(0.003), p) * (1.0 - smoothstep(vec2(0.997), vec2(1.0), p));',
+    '  return b.x * b.y;',
+    '}',
+    '',
+    'vec3 spectralColor(float t) {',
+    '  float phase = t + u_accentHue * u_accentMix * 0.58;',
+    '  vec3 c = 0.5 + 0.5 * cos(6.28318 * (phase + vec3(0.00, 0.33, 0.67)));',
+    '  c = pow(max(c, 0.0001), vec3(0.86, 0.80, 0.88));',
+    '  vec3 biased = c * (0.72 + 0.62 * u_accentCol) + u_accentCol * 0.14;',
+    '  return clamp(mix(c, biased, u_accentMix * 0.58), 0.0, 1.0);',
+    '}',
+    '',
+    'void main() {',
+    '  vec2 texel = 1.0 / max(u_res, vec2(1.0));',
+    '  vec2 uv = v_uv;',
+    '',
+    '  /* 基于 CSS 逻辑像素尺度的梯度提取：确保 1x/2x/3x 屏幕都能抓出饱满边缘与锐利转角 */',
+    '  vec2 wStep = 1.45 / max(u_cssRes, vec2(1.0));',
+    '  vec3 txtSample = texture2D(u_textTex, uv).rgb;',
+    '  float txtC = txtSample.r;',
+    '  float txtHot = txtSample.b;',
+    '  vec3 sL = texture2D(u_textTex, clamp(uv - vec2(wStep.x, 0.0), 0.0, 1.0)).rgb;',
+    '  vec3 sR = texture2D(u_textTex, clamp(uv + vec2(wStep.x, 0.0), 0.0, 1.0)).rgb;',
+    '  vec3 sD = texture2D(u_textTex, clamp(uv - vec2(0.0, wStep.y), 0.0, 1.0)).rgb;',
+    '  vec3 sU = texture2D(u_textTex, clamp(uv + vec2(0.0, wStep.y), 0.0, 1.0)).rgb;',
+    '',
+    '  float edge = clamp((abs(sR.r - sL.r) + abs(sU.r - sD.r)) * 1.15, 0.0, 1.0);',
+    '  float corner = clamp(abs(sR.r - sL.r) * abs(sU.r - sD.r) * 8.5, 0.0, 1.0);',
+    '  float hotEdge = clamp((abs(sR.b - sL.b) + abs(sU.b - sD.b)) * 1.25, 0.0, 1.0);',
+    '  float ghostEdge = clamp((abs(sR.g - sL.g) + abs(sU.g - sD.g)) * 1.05, 0.0, 1.0);',
+    '',
+    '  /* 严格列相干 1px 垂直光丝（固定物理像素网格，绝不做帧间缩放旋转重采样） */',
+    '  float colSeed = hash12(vec2(floor(uv.x * u_res.x), 11.7));',
+    '  float fineStrand = smoothstep(0.28, 0.98, colSeed);',
+    '  float upwardChance = step(0.86, colSeed);',
+    '  float vertDir = mix(1.0, -0.50, upwardChance);',
+    '  float vertSpeed = (0.55 + 2.15 * fineStrand) * u_verticalPull * u_silk * texel.y * vertDir;',
+    '',
+    '  vec2 aspectUV = vec2(uv.x * u_aspect, uv.y);',
+    '  vec2 curl = curlNoise(aspectUV * 2.4 + vec2(u_time * 0.14, -u_time * 0.11));',
+    '  vec2 flowOffset = curl * u_flow * 0.0016;',
+    '',
+    '  float scanRow = hash12(vec2(7.3, floor(uv.y * u_res.y * 0.45)));',
+    '  float slitX = (scanRow - 0.5) * u_slitScan * 0.0042 * step(0.76, scanRow);',
+    '',
+    '  vec2 toMouse = uv - u_mouse;',
+    '  toMouse.x *= u_aspect;',
+    '  float mDist = length(toMouse);',
+    '  float mInfluence = exp(-mDist * mDist * (u_mouseDown > 0.5 ? 11.0 : 22.0));',
+    '  vec2 swirl = vec2(-toMouse.y, toMouse.x) * (u_mouseDown > 0.5 ? 0.0065 : 0.0018);',
+    '  vec2 mousePush = (u_mouseVel * 0.42 + swirl) * mInfluence;',
+    '',
+    '  vec2 baseVel = vec2(flowOffset.x + slitX, flowOffset.y + vertSpeed) - mousePush;',
+    '',
+    '  float dispAmt = u_dispersion * 0.0022;',
+    '  vec2 dispDir = normalize(baseVel + vec2(0.0001, 0.0002));',
+    '  vec2 perpDir = vec2(-dispDir.y, dispDir.x);',
+    '',
+    '  vec2 uvR = uv + baseVel * 1.18 + perpDir * dispAmt * 0.72;',
+    '  vec2 uvG = uv + baseVel * 1.00;',
+    '  vec2 uvB = uv + baseVel * 0.84 - perpDir * dispAmt * 0.82;',
+    '',
+    '  float prevR = texture2D(u_prevTex, clamp(uvR, 0.0, 1.0)).r * boundsMask(uvR);',
+    '  float prevG = texture2D(u_prevTex, clamp(uvG, 0.0, 1.0)).g * boundsMask(uvG);',
+    '  float prevB = texture2D(u_prevTex, clamp(uvB, 0.0, 1.0)).b * boundsMask(uvB);',
+    '  vec3 prevCol = vec3(prevR, prevG, prevB);',
+    '',
+    '  float localDecay = mix(u_decay * 0.962, min(0.988, u_decay + 0.020), fineStrand * clamp(u_silk, 0.0, 1.0));',
+    '  vec3 trail = prevCol * localDecay;',
+    '',
+    '  vec2 cell = floor(uv * u_cssRes * 0.36);',
+    '  float rnd = hash12(cell);',
+    '  float twinkle = 0.5 + 0.5 * sin(u_time * (2.4 + rnd * 4.8) + rnd * 42.0);',
+    '  float audioBoost = 1.0 + u_audioSparkle * 0.85;',
+    '  float sparkleAnchor = step(0.82, rnd) * pow(max(twinkle, 0.0001), 2.4) * (edge * 1.45 + corner * 3.1 + hotEdge * 2.2) * audioBoost;',
+    '  float cornerHot = corner * (0.65 + 0.55 * twinkle) * audioBoost;',
+    '  float hotBurst = step(0.72, rnd) * txtHot * (0.45 + 0.55 * twinkle) * 1.55;',
+    '',
+    '  /* 动态光学光栅扫束：仅在掠过笔画边缘时局部激亮星芒与虹彩 */',
+    '  float diagCoord = uv.x * 0.86 + uv.y * 0.18;',
+    '  float slitCenter = mix(-0.14, 1.24, u_slitPhase);',
+    '  float slitDist = abs(diagCoord - slitCenter);',
+    '  float slitBeam = exp(-slitDist * slitDist * 260.0);',
+    '  float slitIgnite = slitBeam * (edge * 1.40 + corner * 2.20 + ghostEdge * 0.55) * (0.65 + 0.55 * u_audioSparkle);',
+    '',
+    '  float dustRnd = hash12(floor(uv * u_res * 0.65) + floor(u_time * 3.0) * 0.01);',
+    '  float strandDust = step(0.991, dustRnd) * length(trail) * u_silk * (1.40 + u_audioSparkle * 0.85);',
+    '',
+    '  float huePhase = uv.x * 1.45 - uv.y * 0.85 + u_time * 0.06 + mInfluence * 0.35;',
+    '  vec3 edgeSpectrum = spectralColor(huePhase);',
+    '',
+    '  vec3 injection = edgeSpectrum * edge * (0.34 + 0.22 * u_dispersion + u_audioSparkle * 0.12);',
+    '  injection += edgeSpectrum * ghostEdge * (0.11 + 0.05 * u_dispersion);',
+    '  injection += mix(edgeSpectrum, vec3(1.0), 0.78) * (sparkleAnchor * 1.45 + cornerHot * 0.85 + hotBurst);',
+    '  injection += mix(spectralColor(huePhase + 0.18), vec3(1.0), 0.55) * slitIgnite;',
+    '  injection += edgeSpectrum * hotEdge * 0.72;',
+    '  injection += vec3(1.0, 0.98, 0.96) * strandDust;',
+    '  injection += spectralColor(huePhase + 0.25) * txtC * mInfluence * (0.32 + 0.48 * u_mouseDown);',
+    '',
+    '  vec3 outCol = trail + injection * 0.68;',
+    '  outCol = outCol / (1.0 + outCol * 0.24);',
+    '',
+    '  gl_FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
+
+  var COMPOSITE_FRAG = [
+    'precision highp float;',
+    'varying vec2 v_uv;',
+    '',
+    'uniform sampler2D u_feedbackTex;',
+    'uniform sampler2D u_textTex;',
+    'uniform vec2 u_res;',
+    'uniform vec2 u_cssRes;',
+    'uniform float u_aspect;',
+    'uniform float u_time;',
+    'uniform vec2 u_mouse;',
+    'uniform float u_dispersion;',
+    'uniform float u_star;',
+    'uniform float u_silk;',
+    'uniform float u_coreMode;',
+    'uniform float u_taps;',
+    'uniform float u_slitPhase;',
+    'uniform vec3 u_accentCol;',
+    'uniform float u_accentHue;',
+    'uniform float u_accentMix;',
+    'uniform float u_camZoom;',
+    'uniform vec2 u_camPan;',
+    'uniform float u_camRoll;',
+    '',
+    'float hash12(vec2 p) {',
+    '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+    '  p3 += dot(p3, p3.yzx + 33.33);',
+    '  return fract((p3.x + p3.y) * p3.z);',
+    '}',
+    '',
+    'vec2 toWorldUV(vec2 screenUV, float zoom, vec2 pan, float roll, float aspect) {',
+    '  vec2 p = screenUV - 0.5;',
+    '  p.x *= aspect;',
+    '  p /= max(zoom, 0.25);',
+    '  float c = cos(-roll);',
+    '  float s = sin(-roll);',
+    '  p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);',
+    '  p.x /= aspect;',
+    '  return p + 0.5 + pan;',
+    '}',
+    '',
+    'float boundsMask(vec2 p) {',
+    '  vec2 b = smoothstep(vec2(0.0), vec2(0.005), p) * (1.0 - smoothstep(vec2(0.995), vec2(1.0), p));',
+    '  return b.x * b.y;',
+    '}',
+    '',
+    'vec3 armSpectrum(float t) {',
+    '  float phase = t + u_accentHue * u_accentMix * 0.55;',
+    '  vec3 c = 0.55 + 0.45 * cos(6.28318 * (phase + vec3(0.0, 0.33, 0.67)));',
+    '  vec3 biased = c * (0.74 + 0.58 * u_accentCol) + u_accentCol * 0.12;',
+    '  return clamp(mix(c, biased, u_accentMix * 0.52), 0.0, 1.0);',
+    '}',
+    '',
+    'vec3 acesFilm(vec3 x) {',
+    '  const float a = 2.51;',
+    '  const float b = 0.03;',
+    '  const float c = 2.43;',
+    '  const float d = 0.59;',
+    '  const float e = 0.14;',
+    '  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);',
+    '}',
+    '',
+    'void main() {',
+    '  vec3 obsidian = vec3(0.008, 0.008, 0.016);',
+    '',
+    '  /* Pass 2 仅对已经卷积出锐利光丝的最终画面做轻微平滑呼吸推焦，文字与光丝 100% 咬合 */',
+    '  vec2 lensUV = toWorldUV(v_uv, u_camZoom, u_camPan, u_camRoll, u_aspect);',
+    '  float lMask = boundsMask(lensUV);',
+    '  vec2 uv = clamp(lensUV, 0.0, 1.0);',
+    '',
+    '  vec2 centerOffset = (uv - 0.5) * u_dispersion * 0.0042;',
+    '  vec3 fbCol;',
+    '  fbCol.r = texture2D(u_feedbackTex, clamp(uv + centerOffset, 0.0, 1.0)).r;',
+    '  fbCol.g = texture2D(u_feedbackTex, uv).g;',
+    '  fbCol.b = texture2D(u_feedbackTex, clamp(uv - centerOffset, 0.0, 1.0)).b;',
+    '  fbCol *= lMask;',
+    '',
+    '  /* 4 向十字星芒 (+) 多步卷积（阈值 0.28 让转角锋芒锐利刺出），循环上界编译期常量 14 */',
+    '  vec3 starAccum = vec3(0.0);',
+    '  float starLen = (0.048 + 0.038 * u_star);',
+    '  float tilt = (u_mouse.x - 0.5) * 0.042 + u_camRoll * 0.35;',
+    '  vec2 hAxis = vec2(cos(tilt), sin(tilt)) * vec2(1.0, u_aspect);',
+    '  vec2 vAxis = vec2(-sin(tilt), cos(tilt)) * vec2(1.0 / max(u_aspect, 0.2), 1.0);',
+    '',
+    '  float tapDenom = max(u_taps, 1.0);',
+    '  const int MAX_TAPS = 14;',
+    '  for (int i = 1; i <= MAX_TAPS; i++) {',
+    '    float tapActive = step(float(i), u_taps + 0.1);',
+    '    float fi = float(i) / tapDenom;',
+    '    float falloff = pow(max(1.0 - fi, 0.0001), 2.15) * tapActive;',
+    '    float dist = fi * starLen;',
+    '',
+    '    vec3 sH1 = texture2D(u_feedbackTex, clamp(uv + hAxis * dist, 0.0, 1.0)).rgb;',
+    '    vec3 sH2 = texture2D(u_feedbackTex, clamp(uv - hAxis * dist, 0.0, 1.0)).rgb;',
+    '    vec3 sV1 = texture2D(u_feedbackTex, clamp(uv + vAxis * dist * 1.32, 0.0, 1.0)).rgb;',
+    '    vec3 sV2 = texture2D(u_feedbackTex, clamp(uv - vAxis * dist * 1.32, 0.0, 1.0)).rgb;',
+    '',
+    '    vec3 pH = max(sH1 - 0.28, 0.0) + max(sH2 - 0.28, 0.0);',
+    '    vec3 pV = max(sV1 - 0.26, 0.0) + max(sV2 - 0.26, 0.0);',
+    '',
+    '    vec3 fringe = mix(vec3(1.0), armSpectrum(fi * 1.65 + u_time * 0.05), clamp(fi * 1.15 * u_dispersion, 0.0, 0.92));',
+    '    starAccum += (pH * 0.88 + pV * 1.18) * falloff * fringe * tapActive;',
+    '  }',
+    '  starAccum *= (u_star * 0.42) * (14.0 / tapDenom) * lMask;',
+    '',
+    '  float colHash = hash12(vec2(floor(uv.x * u_res.x), 3.1));',
+    '  float silkMask = smoothstep(0.58, 0.99, colHash) * u_silk;',
+    '  vec3 silkBoost = fbCol * silkMask * 0.52;',
+    '',
+    '  vec3 opticalField = obsidian + fbCol * 1.44 + silkBoost + starAccum;',
+    '',
+    '  /* RGB 三通道分离：R 已唱实心体 / G 整句幽暗轮廓与幽灵景深 / B 瞬态热区脉冲 */',
+    '  vec3 txtSample = texture2D(u_textTex, uv).rgb * lMask;',
+    '  float txtR = txtSample.r;',
+    '  float txtG = txtSample.g;',
+    '  float txtB = txtSample.b;',
+    '',
+    '  vec2 eStep = 1.15 / max(u_cssRes, vec2(1.0));',
+    '  float txtEdge = clamp(',
+    '    abs(texture2D(u_textTex, clamp(uv + vec2(eStep.x, 0.0), 0.0, 1.0)).r - texture2D(u_textTex, clamp(uv - vec2(eStep.x, 0.0), 0.0, 1.0)).r) +',
+    '    abs(texture2D(u_textTex, clamp(uv + vec2(0.0, eStep.y), 0.0, 1.0)).r - texture2D(u_textTex, clamp(uv - vec2(0.0, eStep.y), 0.0, 1.0)).r),',
+    '    0.0, 1.0',
+    '  ) * lMask;',
+    '',
+    '  float unsungOutline = clamp(txtG - txtR * 0.88, 0.0, 1.0);',
+    '  vec3 previewTint = mix(vec3(0.48, 0.52, 0.62), mix(vec3(0.58), u_accentCol, 0.58), u_accentMix * 0.58);',
+    '  opticalField += previewTint * unsungOutline * 0.38;',
+    '',
+    '  /* 动态光学光栅扫束高光：克制掠过字形边缘 */',
+    '  float diagCoord = uv.x * 0.86 + uv.y * 0.18;',
+    '  float slitCenter = mix(-0.14, 1.24, u_slitPhase);',
+    '  float slitDist = abs(diagCoord - slitCenter);',
+    '  float slitBand = exp(-slitDist * slitDist * 220.0);',
+    '  opticalField += armSpectrum(uv.y * 1.4 + u_time * 0.10) * slitBand * (txtEdge * 0.42 + unsungOutline * 0.24);',
+    '',
+    '  vec3 silhouetteCore = mix(opticalField, obsidian * 1.20 + fbCol * 0.12, txtR * 0.94);',
+    '  silhouetteCore += vec3(1.0, 0.98, 0.96) * (txtEdge * (0.56 + 0.38 * u_star) + txtB * 0.42);',
+    '',
+    '  vec3 crystalPrism = mix(vec3(0.96, 0.98, 1.0), armSpectrum(uv.x * 2.2 - uv.y * 1.3 + u_time * 0.08), 0.42 * u_dispersion);',
+    '  vec3 crystalCore = opticalField + crystalPrism * (txtR * 0.86 + txtB * 0.46) + vec3(1.0) * txtEdge * 0.72;',
+    '',
+    '  vec3 col = mix(silhouetteCore, crystalCore, u_coreMode);',
+    '  col = acesFilm(col * 1.14);',
+    '',
+    '  vec2 vigUV = v_uv * 2.0 - 1.0;',
+    '  float vig = 1.0 - dot(vigUV, vigUV) * 0.22;',
+    '  col *= clamp(vig, 0.55, 1.0);',
+    '',
+    '  float grain = (hash12(v_uv * u_res + fract(u_time * 7.13) * 100.0) - 0.5) * 0.030;',
+    '  col += grain;',
+    '',
+    '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
+
+  /* ============================================================
+     4. WEBGL1 管线构建与 FBO 管理
+     ============================================================ */
+  var feedbackProg = null;
+  var compositeProg = null;
+  var fbLoc = null;
+  var cpLoc = null;
+  var quadBuf = null;
+  var fboA = null;
+  var fboB = null;
+  var textTex = null;
+
+  function compileShader(type, src) {
+    var shader = gl.createShader(type);
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      var info = gl.getShaderInfoLog(shader) || 'shader compile failed';
+      gl.deleteShader(shader);
+      throw new Error(info);
+    }
+    return shader;
+  }
+
+  function createProgram(vSrc, fSrc) {
+    var vs = compileShader(gl.VERTEX_SHADER, vSrc);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fSrc);
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      var info = gl.getProgramInfoLog(prog) || 'program link failed';
+      gl.deleteProgram(prog);
+      throw new Error(info);
+    }
+    return prog;
+  }
+
+  function cacheUniforms(prog, names) {
+    var map = { a_pos: gl.getAttribLocation(prog, 'a_pos') };
+    for (var i = 0; i < names.length; i++) {
+      map[names[i]] = gl.getUniformLocation(prog, names[i]);
+    }
+    return map;
+  }
+
+  function createTexture(width, height) {
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return tex;
+  }
+
+  function createFBO(width, height) {
+    var tex = createTexture(width, height);
+    var fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    var fbStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (fbStatus !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      throw new Error('FBO incomplete: 0x' + fbStatus.toString(16));
+    }
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo: fbo, tex: tex, width: width, height: height };
+  }
+
+  function destroyFBOs() {
+    if (!gl) return;
+    if (fboA) {
+      gl.deleteFramebuffer(fboA.fbo);
+      gl.deleteTexture(fboA.tex);
+      fboA = null;
+    }
+    if (fboB) {
+      gl.deleteFramebuffer(fboB.fbo);
+      gl.deleteTexture(fboB.tex);
+      fboB = null;
+    }
+  }
+
+  function initWebGLResources() {
+    if (!gl) return;
+    feedbackProg = createProgram(VERT_SRC, FEEDBACK_FRAG);
+    compositeProg = createProgram(VERT_SRC, COMPOSITE_FRAG);
+
+    fbLoc = cacheUniforms(feedbackProg, [
+      'u_prevTex', 'u_textTex', 'u_res', 'u_cssRes', 'u_aspect', 'u_time',
+      'u_mouse', 'u_mouseVel', 'u_mouseDown',
+      'u_dispersion', 'u_silk', 'u_flow', 'u_decay', 'u_verticalPull', 'u_slitScan', 'u_slitPhase',
+      'u_audioSparkle', 'u_accentCol', 'u_accentHue', 'u_accentMix'
+    ]);
+
+    cpLoc = cacheUniforms(compositeProg, [
+      'u_feedbackTex', 'u_textTex', 'u_res', 'u_cssRes', 'u_aspect', 'u_time',
+      'u_mouse', 'u_dispersion', 'u_star', 'u_silk', 'u_coreMode', 'u_taps', 'u_slitPhase',
+      'u_accentCol', 'u_accentHue', 'u_accentMix',
+      'u_camZoom', 'u_camPan', 'u_camRoll'
+    ]);
+
+    quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1, 1, -1, -1, 1,
+      -1,  1, 1, -1,  1, 1
+    ]), gl.STATIC_DRAW);
+
+    textTex = createTexture(2, 2);
+  }
+
+  var fallback2dCtx = null;
+  function ensure2DFallback(reason) {
+    if (reason) noteErr(reason);
+    destroyFBOs();
+    gl = null;
+    if (fallback2dCtx) return fallback2dCtx;
+    try {
+      fallback2dCtx = canvas.getContext('2d');
+    } catch (e2d) {
+      fallback2dCtx = null;
+    }
+    if (!fallback2dCtx) {
+      var c2 = document.createElement('canvas');
+      c2.id = 'fallback-2d-canvas';
+      c2.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;background:#020204;';
+      if (canvas.parentNode) {
+        canvas.parentNode.insertBefore(c2, canvas.nextSibling);
+      }
+      canvas.style.display = 'none';
+      canvas = c2;
+      fallback2dCtx = canvas.getContext('2d');
+    }
+    return fallback2dCtx;
+  }
+
+  try {
+    initWebGLResources();
+  } catch (eGlInit) {
+    ensure2DFallback(eGlInit);
+  }
+  if (!gl) {
+    ensure2DFallback();
+  }
+
+  /* ============================================================
+     5. YRC 逐字规范化 & 三通道离屏排印纹理
+     ============================================================ */
+  var FONT_STYLES = {
+    serif: {
+      family: '"Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "SimSun", Georgia, serif',
+      weight: 700,
+      scaleX: 1.00,
+      scaleY: 1.00,
+      lineGap: 1.28
+    },
+    gothic: {
+      family: '"Cinzel", "Noto Serif SC", "STZhongsong", "Times New Roman", serif',
+      weight: 700,
+      scaleX: 0.94,
+      scaleY: 1.14,
+      lineGap: 1.30
+    },
+    tall: {
+      family: '"Cormorant Garamond", "Noto Serif SC", "STZhongsong", serif',
+      weight: 700,
+      scaleX: 0.74,
+      scaleY: 1.50,
+      lineGap: 1.22
+    }
+  };
+
+  function isCJKChar(ch) {
+    if (!ch) return false;
+    var code = ch.charCodeAt(0);
+    return (
+      (code >= 0x4E00 && code <= 0x9FFF) ||
+      (code >= 0x3400 && code <= 0x4DBF) ||
+      (code >= 0x3040 && code <= 0x30FF) ||
+      (code >= 0xAC00 && code <= 0xD7AF) ||
+      (code >= 0xFF00 && code <= 0xFFEF)
+    );
+  }
+
+  function isClosingPunct(ch) {
+    return /^[，。！？、；：）》」』.,!?;:)\]]$/.test(ch);
+  }
+
+  function isPunctOrSpace(ch) {
+    return !ch || /^[\s，。！？、；：）》」』《「『"'.,!?;:()\[\]\-—…｜|]+$/.test(ch);
+  }
+
+  function prepLines(rawLines) {
+    if (!Array.isArray(rawLines)) return [];
+    var src = rawLines.slice();
+    src.sort(function (a, b) { return num(a && a.t, 0) - num(b && b.t, 0); });
+    var out = [];
+    for (var i = 0; i < src.length; i++) {
+      var raw = src[i] || {};
+      var text = raw.text == null ? '' : String(raw.text).trim();
+      if (!text) continue;
+      var t = num(raw.t, 0);
+      var dur = num(raw.dur, 0);
+      if (!(dur > 0)) {
+        dur = (i + 1 < src.length) ? Math.max(0.4, num(src[i + 1] && src[i + 1].t, t) - t) : 5.5;
+      }
+      var end = t + dur;
+      var chars = [];
+      if (Array.isArray(raw.chars) && raw.chars.length > 0) {
+        var rLen = raw.chars.length;
+        for (var k = 0; k < rLen; k++) {
+          var rc = raw.chars[k] || {};
+          var cStr = rc.c == null ? '' : String(rc.c);
+          if (!cStr) continue;
+          var ct = num(rc.t, NaN);
+          if (!isFinite(ct)) {
+            ct = t + (k / Math.max(1, rLen)) * dur * 0.90;
+          }
+          chars.push({ ch: cStr, tStart: ct, tEnd: end });
+        }
+        for (var j = 0; j < chars.length; j++) {
+          if (j + 1 < chars.length) {
+            chars[j].tEnd = Math.max(chars[j].tStart + 0.06, chars[j + 1].tStart);
+          } else {
+            chars[j].tEnd = Math.max(chars[j].tStart + 0.14, end);
+          }
+        }
+      }
+      if (!chars.length) {
+        var glyphs = Array.from(text);
+        var span = Math.max(0.35, dur * 0.90);
+        var step = span / Math.max(1, glyphs.length);
+        for (var g = 0; g < glyphs.length; g++) {
+          var gs = t + g * step;
+          chars.push({ ch: glyphs[g], tStart: gs, tEnd: gs + Math.max(0.08, step) });
+        }
+      }
+      var lastCharEnd = chars.length ? chars[chars.length - 1].tEnd : end;
+      out.push({ t: t, dur: dur, end: end, lastCharEnd: lastCharEnd, text: text, chars: chars });
+    }
+    return out;
+  }
+
+  function idxAt(t) {
+    var lines = S.lines;
+    if (!lines || !lines.length) return -1;
+    var found = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].t <= t + 0.02) found = i;
+      else break;
+    }
+    if (found < 0) return -1;
+    var cur = lines[found];
+    var nextT = (found + 1 < lines.length) ? lines[found + 1].t : Infinity;
+    /* 长间奏留白超过 2.5s 且距下一句 > 0.6s 时进入优雅微光等待态 */
+    var finishedAt = Math.max(cur.t + 1.4, cur.lastCharEnd + 2.4);
+    if (cur.dur > 9.5 && t > finishedAt && t < nextT - 0.6) {
+      return -1;
+    }
+    if (found === lines.length - 1 && t > Math.max(cur.end + 1.5, cur.lastCharEnd + 3.0)) {
+      return -1;
+    }
+    return found;
+  }
+
+  /* 将连续 ASCII 字母数字分组，确保英文单词不从中间断开 */
+  function buildWrapTokens(chars) {
+    var tokens = [];
+    var i = 0;
+    while (i < chars.length) {
+      var item = chars[i];
+      var s = item.ch;
+      if (s === '｜' && i > 0) {
+        tokens.push({ kind: 'break', items: [item] });
+        i++;
+        continue;
+      }
+      if (/^\s+$/.test(s)) {
+        tokens.push({ kind: 'space', items: [item] });
+        i++;
+        continue;
+      }
+      if (!isCJKChar(s) && /^[A-Za-z0-9'’-]+$/.test(s)) {
+        var wordItems = [item];
+        var j = i + 1;
+        while (j < chars.length) {
+          var ns = chars[j].ch;
+          if (!isCJKChar(ns) && /^[A-Za-z0-9'’-]+$/.test(ns)) {
+            wordItems.push(chars[j]);
+            j++;
+          } else {
+            break;
+          }
+        }
+        tokens.push({ kind: 'word', items: wordItems });
+        i = j;
+        continue;
+      }
+      tokens.push({ kind: 'glyph', items: [item] });
+      i++;
+    }
+    return tokens;
+  }
+
+  function wrapTokens(tokens, fontStr, maxW) {
+    textCtx.font = fontStr;
+    var rows = [];
+    var curRow = [];
+    var curW = 0;
+
+    function pushRow() {
+      while (curRow.length && /^\s+$/.test(curRow[curRow.length - 1].ch)) {
+        curRow.pop();
+      }
+      if (curRow.length) {
+        var rowText = '';
+        for (var r = 0; r < curRow.length; r++) rowText += curRow[r].ch;
+        rows.push({ items: curRow, width: textCtx.measureText(rowText).width });
+      }
+      curRow = [];
+      curW = 0;
+    }
+
+    for (var i = 0; i < tokens.length; i++) {
+      var tk = tokens[i];
+      if (tk.kind === 'break') {
+        pushRow();
+        continue;
+      }
+      if (tk.kind === 'space' && curRow.length === 0) continue;
+
+      var tStr = '';
+      for (var k = 0; k < tk.items.length; k++) tStr += tk.items[k].ch;
+      var tw = textCtx.measureText(tStr).width;
+
+      if (curRow.length > 0 && curW + tw > maxW) {
+        if (tk.kind === 'glyph' && isClosingPunct(tStr) && curRow.length > 1) {
+          var carry = curRow.pop();
+          pushRow();
+          curRow.push(carry);
+          curRow.push(tk.items[0]);
+          curW = textCtx.measureText(carry.ch + tStr).width;
+          continue;
+        }
+        pushRow();
+        if (tk.kind === 'space') continue;
+      }
+
+      if (tk.kind === 'word' && tw > maxW && tk.items.length > 1) {
+        for (var wi = 0; wi < tk.items.length; wi++) {
+          var wc = tk.items[wi];
+          var ww = textCtx.measureText(wc.ch).width;
+          if (curRow.length > 0 && curW + ww > maxW) pushRow();
+          curRow.push(wc);
+          curW += ww;
+        }
+        continue;
+      }
+
+      for (var m = 0; m < tk.items.length; m++) curRow.push(tk.items[m]);
+      curW += tw;
+    }
+    pushRow();
+    return rows;
+  }
+
+  function fitWrapBlock(chars, style, maxLogicalW, maxLogicalH, maxRows, startFs, minFs) {
+    var tokens = buildWrapTokens(chars);
+    var fs = Math.max(minFs, startFs);
+    var rows = [];
+    var fontStr = '';
+    var maxRowW = 0;
+    for (var iter = 0; iter < 16; iter++) {
+      fontStr = style.weight + ' ' + Math.round(fs) + 'px ' + style.family;
+      rows = wrapTokens(tokens, fontStr, maxLogicalW);
+      var totalH = rows.length * fs * style.lineGap;
+      maxRowW = 0;
+      for (var r = 0; r < rows.length; r++) {
+        if (rows[r].width > maxRowW) maxRowW = rows[r].width;
+      }
+      if ((rows.length <= maxRows && totalH <= maxLogicalH && maxRowW <= maxLogicalW * 1.01) || fs <= minFs) {
+        break;
+      }
+      fs = Math.max(minFs, fs * 0.88);
+    }
+    return {
+      fs: Math.round(fs),
+      fontStr: fontStr,
+      rows: rows,
+      maxRowW: maxRowW,
+      blockH: rows.length * fs * style.lineGap
+    };
+  }
+
+  function emitRowsToGlyphs(block, style, centerX, centerY, isHero, out) {
+    textCtx.font = block.fontStr;
+    var lineH = block.fs * style.lineGap;
+    var startY = centerY - block.blockH * 0.5 + lineH * 0.5;
+    for (var ri = 0; ri < block.rows.length; ri++) {
+      var row = block.rows[ri];
+      var ry = startY + ri * lineH;
+      var rx = centerX - row.width * 0.5;
+      for (var ci = 0; ci < row.items.length; ci++) {
+        var it = row.items[ci];
+        var cw = textCtx.measureText(it.ch).width;
+        out.push({
+          ch: it.ch,
+          x: rx + cw * 0.5,
+          y: ry,
+          cw: cw,
+          fs: block.fs,
+          fontStr: block.fontStr,
+          tStart: it.tStart,
+          tEnd: it.tEnd,
+          isHero: !!isHero
+        });
+        rx += cw;
+      }
+    }
+  }
+
+  function countLineStats(chars) {
+    var nonSpace = 0;
+    var cjk = 0;
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i].ch;
+      if (!/^\s+$/.test(ch) && ch !== '｜') {
+        nonSpace++;
+        if (isCJKChar(ch)) cjk++;
+      }
+    }
+    return { nonSpace: nonSpace, cjk: cjk };
+  }
+
+  /* 分镜 1：智能抽出本句主词（中文 2-3 字词块，英文最长单词） */
+  function pickHeroSplit(chars, idx) {
+    var stats = countLineStats(chars);
+    if (stats.nonSpace < 4) return null;
+
+    var start = -1;
+    var end = -1;
+    if (stats.cjk < Math.ceil(stats.nonSpace * 0.45)) {
+      /* 英文 / 混合：选最长单词 */
+      var tokens = buildWrapTokens(chars);
+      var cursor = 0;
+      var bestLen = 0;
+      for (var ti = 0; ti < tokens.length; ti++) {
+        var tk = tokens[ti];
+        var tLen = tk.items.length;
+        if (tk.kind === 'word' && tLen >= 3) {
+          if (tLen > bestLen || (tLen === bestLen && (idx % 2 === 1))) {
+            bestLen = tLen;
+            start = cursor;
+            end = cursor + tLen;
+          }
+        }
+        cursor += tLen;
+      }
+    } else {
+      /* 中文：从非标点连续片段中取 2~3 字核心主词 */
+      var segs = [];
+      var curSeg = null;
+      for (var i = 0; i < chars.length; i++) {
+        if (!isPunctOrSpace(chars[i].ch)) {
+          if (!curSeg) curSeg = { s: i, e: i + 1 };
+          else curSeg.e = i + 1;
+        } else if (curSeg) {
+          segs.push(curSeg);
+          curSeg = null;
+        }
+      }
+      if (curSeg) segs.push(curSeg);
+      if (!segs.length) return null;
+
+      /* 优先从最长片段或末尾/首部片段截取 2-3 字 */
+      var chosenSeg = segs[0];
+      for (var si = 1; si < segs.length; si++) {
+        if ((segs[si].e - segs[si].s) > (chosenSeg.e - chosenSeg.s)) {
+          chosenSeg = segs[si];
+        }
+      }
+      var segLen = chosenSeg.e - chosenSeg.s;
+      var take = segLen >= 7 ? 3 : 2;
+      if (segLen <= 3) {
+        start = chosenSeg.s;
+        end = chosenSeg.e;
+      } else if ((idx % 2) === 1) {
+        start = chosenSeg.e - take;
+        end = chosenSeg.e;
+      } else {
+        start = chosenSeg.s;
+        end = chosenSeg.s + take;
+      }
+    }
+
+    if (start < 0 || end <= start || (end - start) >= chars.length - 1) return null;
+    var heroChars = chars.slice(start, end);
+    var subChars = [];
+    for (var j = 0; j < chars.length; j++) {
+      if (j < start || j >= end) subChars.push(chars[j]);
+    }
+    while (subChars.length && isPunctOrSpace(subChars[0].ch)) subChars.shift();
+    while (subChars.length && /^\s+$/.test(subChars[subChars.length - 1].ch)) subChars.pop();
+    if (!subChars.length) return null;
+    return { heroChars: heroChars, subChars: subChars };
+  }
+
+  /* 分镜 2：语义或中点切分为上下两半 */
+  function splitDiagonalHalves(chars) {
+    var n = chars.length;
+    if (n < 2) return null;
+    var mid = Math.floor(n * 0.5);
+    var bestIdx = -1;
+    var bestDist = 1e9;
+    for (var i = 1; i < n - 1; i++) {
+      var ch = chars[i].ch;
+      if (ch === '｜' || /^\s+$/.test(ch) || /^[，。、；：,.;:]$/.test(ch)) {
+        var d = Math.abs(i - mid);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i + 1;
+        }
+      }
+    }
+    var splitAt = (bestIdx > 0 && bestIdx < n) ? bestIdx : Math.ceil(n * 0.5);
+    var topChars = chars.slice(0, splitAt);
+    var botChars = chars.slice(splitAt);
+    while (topChars.length && /^\s+$/.test(topChars[topChars.length - 1].ch)) topChars.pop();
+    while (botChars.length && /^\s+$/.test(botChars[0].ch)) botChars.shift();
+    if (!topChars.length || !botChars.length) return null;
+    return { topChars: topChars, botChars: botChars };
+  }
+
+  var curLayout = null;
+  var lastLayoutKey = '';
+  var lastTextSig = '';
+  var viewW = 1280;
+  var viewH = 720;
+  var screenW = 1280;
+  var screenH = 720;
+
+  function makeLayout(line, idx, shot) {
+    if (!line || !screenW || !screenH) return null;
+    var baseStyle = FONT_STYLES[CFG.fontStyle] || FONT_STYLES.serif;
+    var style = {
+      family: baseStyle.family,
+      weight: baseStyle.weight,
+      scaleX: baseStyle.scaleX,
+      scaleY: baseStyle.scaleY,
+      lineGap: baseStyle.lineGap
+    };
+
+    var isPortrait = screenW < screenH;
+    var minDim = Math.min(screenW, screenH);
+    var stats = countLineStats(line.chars);
+    var glyphCount = Math.max(1, stats.nonSpace);
+
+    var safeW = screenW * (isPortrait ? 0.86 : 0.78);
+    var safeH = screenH * (isPortrait ? 0.62 : 0.64);
+    var maxLogicalW = safeW / style.scaleX;
+    var maxLogicalH = safeH / style.scaleY;
+
+    /* 显著加大主字号：短句可达屏幕高度 0.24~0.32，长句折行亦保持饱满光学边缘 */
+    var bigBaseFs = Math.min(
+      screenW * (isPortrait ? 0.165 : 0.128),
+      screenH * (isPortrait ? 0.20 : 0.28)
+    );
+    if (glyphCount <= 5) {
+      bigBaseFs = Math.max(
+        bigBaseFs,
+        Math.min(maxLogicalW / Math.max(1.85, glyphCount * 1.02), screenH * (isPortrait ? 0.24 : 0.31) / style.scaleY)
+      );
+    } else if (glyphCount <= 10) {
+      bigBaseFs = Math.max(
+        bigBaseFs,
+        Math.min(maxLogicalW / Math.max(3.6, glyphCount * 0.62), screenH * (isPortrait ? 0.17 : 0.23) / style.scaleY)
+      );
+    }
+    var maxCapFs = screenH * (isPortrait ? 0.26 : 0.32) / style.scaleY;
+    var startFs = clamp(bigBaseFs, 28, Math.max(40, maxCapFs));
+    var maxRows = isPortrait ? 5 : 4;
+
+    var glyphs = [];
+    var rules = [];
+    var ghostBlocks = [];
+    var plates = [];
+    var effectiveFs = startFs;
+    var isVertical = false;
+
+    /* ---- 分镜 1：关键词焦点裂变 (Hero Word Split) ---- */
+    if (shot === 1) {
+      var split1 = pickHeroSplit(line.chars, idx);
+      if (split1) {
+        var heroSide = ((idx + songSeedOffset) % 2 === 0) ? -1 : 1;
+        var heroMaxW = maxLogicalW * 0.78;
+        var heroMaxH = maxLogicalH * 0.48;
+        var subMaxW = maxLogicalW * 0.74;
+        var subMaxH = maxLogicalH * 0.32;
+
+        var subTargetFs = clamp(startFs * 0.56, 20, screenH * 0.11 / style.scaleY);
+        var heroTargetFs = clamp(subTargetFs * 1.55, 34, maxCapFs * 1.05);
+
+        var heroBlock = fitWrapBlock(split1.heroChars, style, heroMaxW, heroMaxH, 2, heroTargetFs, 26);
+        var subBlock = fitWrapBlock(split1.subChars, style, subMaxW, subMaxH, 3, Math.min(subTargetFs, heroBlock.fs / 1.48), 18);
+
+        var heroCX = clamp(heroSide * maxLogicalW * 0.11, -maxLogicalW * 0.5 + heroBlock.maxRowW * 0.5, maxLogicalW * 0.5 - heroBlock.maxRowW * 0.5);
+        var subCX = clamp(-heroSide * maxLogicalW * 0.10, -maxLogicalW * 0.5 + subBlock.maxRowW * 0.5, maxLogicalW * 0.5 - subBlock.maxRowW * 0.5);
+        var gapV = Math.max(heroBlock.fs * 0.28, subBlock.fs * 0.45);
+        var totalV = heroBlock.blockH + subBlock.blockH + gapV;
+        var heroCY = -totalV * 0.5 + heroBlock.blockH * 0.5;
+        var subCY = heroCY + heroBlock.blockH * 0.5 + gapV + subBlock.blockH * 0.5;
+
+        emitRowsToGlyphs(heroBlock, style, heroCX, heroCY, true, glyphs);
+        emitRowsToGlyphs(subBlock, style, subCX, subCY, false, glyphs);
+
+        var divY = heroCY + heroBlock.blockH * 0.5 + gapV * 0.5;
+        rules.push({ x1: -maxLogicalW * 0.34, y1: divY, x2: maxLogicalW * 0.34, y2: divY });
+        effectiveFs = heroBlock.fs;
+      }
+    }
+
+    /* ---- 分镜 2：对角错落双栏 (Diagonal Stagger) ---- */
+    if (!glyphs.length && shot === 2) {
+      var halves = splitDiagonalHalves(line.chars);
+      if (halves) {
+        var diagDir = ((idx + songSeedOffset) % 2 === 0) ? 1 : -1;
+        var colMaxW = maxLogicalW * 0.72;
+        var halfMaxH = maxLogicalH * 0.40;
+        var topBlock = fitWrapBlock(halves.topChars, style, colMaxW, halfMaxH, 2, startFs * 0.96, 22);
+        var botBlock = fitWrapBlock(halves.botChars, style, colMaxW, halfMaxH, 2, topBlock.fs, 22);
+        var unifiedFs = Math.min(topBlock.fs, botBlock.fs);
+        if (topBlock.fs !== unifiedFs) topBlock = fitWrapBlock(halves.topChars, style, colMaxW, halfMaxH, 2, unifiedFs, 22);
+        if (botBlock.fs !== unifiedFs) botBlock = fitWrapBlock(halves.botChars, style, colMaxW, halfMaxH, 2, unifiedFs, 22);
+
+        var topCX = clamp(-diagDir * maxLogicalW * 0.16, -maxLogicalW * 0.5 + topBlock.maxRowW * 0.5, maxLogicalW * 0.5 - topBlock.maxRowW * 0.5);
+        var botCX = clamp(diagDir * maxLogicalW * 0.16, -maxLogicalW * 0.5 + botBlock.maxRowW * 0.5, maxLogicalW * 0.5 - botBlock.maxRowW * 0.5);
+        var channelGap = Math.max(unifiedFs * 0.52, maxLogicalH * 0.12);
+        var totalDiagH = topBlock.blockH + botBlock.blockH + channelGap;
+        var topCY = -totalDiagH * 0.5 + topBlock.blockH * 0.5;
+        var botCY = topCY + topBlock.blockH * 0.5 + channelGap + botBlock.blockH * 0.5;
+
+        emitRowsToGlyphs(topBlock, style, topCX, topCY, false, glyphs);
+        emitRowsToGlyphs(botBlock, style, botCX, botCY, false, glyphs);
+
+        rules.push({
+          x1: -diagDir * maxLogicalW * 0.22,
+          y1: 0,
+          x2: diagDir * maxLogicalW * 0.22,
+          y2: 0
+        });
+        effectiveFs = unifiedFs;
+      }
+    }
+
+    /* ---- 分镜 4：竖排通天诗帘 (<=10 字中文短句竖排，长句或英文自动回退高拉通天横排) ---- */
+    if (!glyphs.length && shot === 4) {
+      var isShortCJK = stats.nonSpace <= 10 && stats.cjk >= Math.ceil(stats.nonSpace * 0.6);
+      if (isShortCJK) {
+        var vItems = [];
+        for (var vi = 0; vi < line.chars.length; vi++) {
+          var vch = line.chars[vi].ch;
+          if (!/^\s+$/.test(vch) && vch !== '｜') {
+            vItems.push(line.chars[vi]);
+          }
+        }
+        var vLen = vItems.length;
+        if (vLen > 0) {
+          var twoCols = (!isPortrait && vLen >= 7) || (vLen >= 9 && screenH < 680 * (screenW / Math.max(1, viewW)));
+          var colCount = twoCols ? 2 : 1;
+          var perCol = twoCols ? Math.ceil(vLen * 0.5) : vLen;
+          var vAvailH = (screenH * 0.74) / style.scaleY;
+          var vAvailW = (screenW * 0.68) / style.scaleX;
+          var vStepRatio = 1.14;
+          var vFs = clamp(
+            Math.min(vAvailH / (perCol * vStepRatio), vAvailW / (colCount * 1.45), (screenH * 0.16) / style.scaleY),
+            24,
+            (screenH * 0.16) / style.scaleY
+          );
+          var vFontStr = style.weight + ' ' + Math.round(vFs) + 'px ' + style.family;
+          var vSide = ((idx + songSeedOffset) % 2 === 0) ? 1 : -1;
+          var baseX = colCount === 1 ? (vSide * maxLogicalW * 0.06) : 0;
+          var colGap = vFs * 1.55;
+          isVertical = true;
+          textCtx.font = vFontStr;
+
+          for (var cIdx = 0; cIdx < vLen; cIdx++) {
+            var item = vItems[cIdx];
+            var colI = twoCols ? (cIdx < perCol ? 0 : 1) : 0;
+            var rowI = twoCols ? (cIdx < perCol ? cIdx : (cIdx - perCol)) : cIdx;
+            var colLen = twoCols ? (colI === 0 ? perCol : (vLen - perCol)) : vLen;
+            /* 中文竖排从右往左换列 */
+            var colX = twoCols ? (baseX + (colI === 0 ? colGap * 0.5 : -colGap * 0.5)) : baseX;
+            var colStartY = -((colLen - 1) * vFs * vStepRatio) * 0.5;
+            var py = colStartY + rowI * vFs * vStepRatio;
+            var px = colX;
+            if (/^[，。、；：]$/.test(item.ch)) {
+              px += vFs * 0.24;
+              py -= vFs * 0.20;
+            }
+            glyphs.push({
+              ch: item.ch,
+              x: px,
+              y: py,
+              cw: textCtx.measureText(item.ch).width,
+              fs: Math.round(vFs),
+              fontStr: vFontStr,
+              tStart: item.tStart,
+              tEnd: item.tEnd,
+              isHero: false
+            });
+          }
+
+          var ruleX = baseX + (twoCols ? colGap * 0.5 * vSide : 0) + vFs * 0.72 * vSide;
+          var ruleH = Math.min(maxLogicalH * 0.62, perCol * vFs * vStepRatio * 0.55);
+          rules.push({ x1: ruleX, y1: -ruleH, x2: ruleX, y2: ruleH });
+          effectiveFs = Math.round(vFs);
+        }
+      } else {
+        /* 长句或英文自动回退为高拉通天横排，重心略上移留出垂坠光帘空间 */
+        style.scaleX = style.scaleX * 0.88;
+        style.scaleY = Math.min(1.75, style.scaleY * 1.22);
+        var tallMaxW = safeW / style.scaleX;
+        var tallMaxH = (screenH * 0.56) / style.scaleY;
+        var tallBlock = fitWrapBlock(line.chars, style, tallMaxW, tallMaxH, maxRows, startFs * 0.96, 22);
+        emitRowsToGlyphs(tallBlock, style, 0, -tallMaxH * 0.08, false, glyphs);
+        effectiveFs = tallBlock.fs;
+      }
+    }
+
+    /* ---- 分镜 0（圣殿巨碑）& 分镜 3（双层幽灵景深）& 回退 ---- */
+    if (!glyphs.length) {
+      var mainBlock = fitWrapBlock(line.chars, style, maxLogicalW, maxLogicalH, maxRows, startFs, 22);
+      emitRowsToGlyphs(mainBlock, style, 0, 0, false, glyphs);
+      effectiveFs = mainBlock.fs;
+
+      if (shot === 0) {
+        /* 圣殿巨碑：字底极细英文 / 序号标尺 */
+        var plateY = mainBlock.blockH * 0.5 + Math.max(24, minDim * 0.042) / style.scaleY;
+        var plateNum = (idx + 1 < 10 ? '0' : '') + (idx + 1);
+        var plateTotal = S.lines.length < 10 ? ('0' + S.lines.length) : String(S.lines.length);
+        var plateTxt = 'PLATE ' + plateNum + '/' + plateTotal + '  //  λ ' + ACCENT.nm + 'nm';
+        var plateFs = clamp(Math.round(minDim * 0.014 / style.scaleY), 10, 15);
+        plates.push({
+          text: plateTxt,
+          x: 0,
+          y: Math.min((screenH * 0.43) / style.scaleY, plateY),
+          fontStr: '600 ' + plateFs + 'px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'
+        });
+        var tickY = Math.min((screenH * 0.43) / style.scaleY, plateY);
+        var tickInner = Math.max(85, minDim * 0.15) / style.scaleX;
+        var tickOuter = Math.max(145, minDim * 0.25) / style.scaleX;
+        rules.push({ x1: -tickOuter, y1: tickY, x2: -tickInner, y2: tickY });
+        rules.push({ x1: tickInner, y1: tickY, x2: tickOuter, y2: tickY });
+      } else if (shot === 3) {
+        /* 双层幽灵景深：上一句歌词作为大幅暗调超细空心描边铺在底层 */
+        var prevLine = (idx > 0 && S.lines[idx - 1]) ? S.lines[idx - 1] : null;
+        var ghostSourceChars = prevLine ? prevLine.chars : (
+          (SONG.name && SONG.name.trim())
+            ? Array.from(SONG.name.trim()).map(function (c) { return { ch: c, tStart: 0, tEnd: 1 }; })
+            : line.chars.slice(0, Math.min(4, line.chars.length))
+        );
+        var ghostTargetFs = clamp(mainBlock.fs * 1.52, 42, (screenH * 0.42) / style.scaleY);
+        var ghostMaxW = (screenW * 0.94) / style.scaleX;
+        var ghostMaxH = (screenH * 0.80) / style.scaleY;
+        var ghostBlock = fitWrapBlock(ghostSourceChars, style, ghostMaxW, ghostMaxH, 2, ghostTargetFs, 30);
+        var gOffX = (((idx % 2) === 0) ? 1 : -1) * (screenW * 0.035) / style.scaleX;
+        var gOffY = -(screenH * 0.045) / style.scaleY;
+        var gLineH = ghostBlock.fs * style.lineGap;
+        var gStartY = gOffY - ghostBlock.blockH * 0.5 + gLineH * 0.5;
+        for (var gri = 0; gri < ghostBlock.rows.length; gri++) {
+          var gRowStr = '';
+          for (var gci = 0; gci < ghostBlock.rows[gri].items.length; gci++) {
+            gRowStr += ghostBlock.rows[gri].items[gci].ch;
+          }
+          ghostBlocks.push({
+            text: gRowStr,
+            x: gOffX,
+            y: gStartY + gri * gLineH,
+            fs: ghostBlock.fs,
+            fontStr: ghostBlock.fontStr
+          });
+        }
+      }
+    }
+
+    return {
+      style: style,
+      fs: effectiveFs,
+      isVertical: isVertical,
+      chars: glyphs,
+      rules: rules,
+      ghostBlocks: ghostBlocks,
+      plates: plates
+    };
+  }
+
+  var ENTRY_FX_LIST = ['louver', 'prism', 'slit', 'anamorphic', 'etch', 'tracking'];
+
+  function resolveEntryFx(idx) {
+    var fx = CFG.entryFx;
+    if (fx && fx !== 'auto' && ENTRY_FX_LIST.indexOf(fx) >= 0) return fx;
+    var base = idx >= 0 ? idx : 0;
+    return ENTRY_FX_LIST[(base + songSeedOffset) % 6];
+  }
+
+  function drawUnsungGlyph(ctx, c, gx, gy) {
+    ctx.font = c.fontStr;
+    ctx.strokeStyle = 'rgba(0, 255, 0, 0.36)';
+    ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+    ctx.strokeText(c.ch, gx, gy);
+  }
+
+  function drawSettledGlyph(ctx, c, gx, gy, rv, bv) {
+    ctx.font = c.fontStr;
+    ctx.strokeStyle = 'rgba(0, 255, 0, 0.36)';
+    ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+    ctx.strokeText(c.ch, gx, gy);
+
+    if (rv > 0) {
+      ctx.fillStyle = 'rgba(255, 0, 0, ' + rv.toFixed(3) + ')';
+      ctx.fillText(c.ch, gx, gy);
+    }
+    if (bv > 0) {
+      ctx.lineWidth = Math.max(2.4, c.fs * (c.isHero ? 0.056 : 0.044));
+      ctx.fillStyle = 'rgba(0, 0, 255, ' + bv.toFixed(3) + ')';
+      ctx.fillText(c.ch, gx, gy);
+      ctx.strokeStyle = 'rgba(0, 0, 255, ' + Math.min(1.0, bv * 0.92).toFixed(3) + ')';
+      ctx.strokeText(c.ch, gx, gy);
+    }
+  }
+
+  function drawGlyphEntryFx(ctx, fx, c, gx, gy, dtHit, rv, bv, isVertical) {
+    var cw = c.cw || c.fs;
+    var boxW = Math.max(cw, c.fs) * 1.32;
+    var boxH = c.fs * 1.44;
+    ctx.font = c.fontStr;
+
+    if (fx === 'louver') {
+      var pLouv = clamp01(dtHit / 0.50);
+      if (pLouv >= 0.99) {
+        drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+        return;
+      }
+      ctx.strokeStyle = 'rgba(0, 255, 0, ' + (0.36 * (1 - pLouv)).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+      ctx.strokeText(c.ch, gx, gy);
+
+      for (var s = 0; s < 5; s++) {
+        var sp = clamp01((pLouv - s * 0.05) / 0.78);
+        var easeL = 1 - Math.pow(1 - sp, 3.0);
+        var dir = (s % 2 === 0) ? 1 : -1;
+        var stretch = 1.0 + 0.85 * (1 - easeL);
+        var shift = dir * (1 - easeL) * c.fs * 0.45;
+        var rStrip = rv * (0.28 + 0.72 * easeL);
+        var bStrip = clamp01(Math.max(bv, Math.sin(sp * Math.PI) * 0.92 + (1 - sp) * 0.32));
+
+        ctx.save();
+        ctx.beginPath();
+        if (!isVertical) {
+          var sx0 = gx - boxW * 0.5 + (s / 5) * boxW;
+          var sx1 = gx - boxW * 0.5 + ((s + 1) / 5) * boxW;
+          ctx.rect(sx0, gy - boxH * 1.6, sx1 - sx0, boxH * 3.2);
+          ctx.clip();
+          ctx.translate(gx, gy + shift);
+          ctx.scale(1.0, stretch);
+        } else {
+          var sy0 = gy - boxH * 0.5 + (s / 5) * boxH;
+          var sy1 = gy - boxH * 0.5 + ((s + 1) / 5) * boxH;
+          ctx.rect(gx - boxW * 1.6, sy0, boxW * 3.2, sy1 - sy0);
+          ctx.clip();
+          ctx.translate(gx + shift, gy);
+          ctx.scale(stretch, 1.0);
+        }
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rStrip.toFixed(3) + ')';
+        ctx.fillText(c.ch, 0, 0);
+        if (bStrip > 0.01) {
+          ctx.lineWidth = Math.max(2.0, c.fs * 0.036);
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + bStrip.toFixed(3) + ')';
+          ctx.fillText(c.ch, 0, 0);
+          ctx.strokeStyle = 'rgba(0, 0, 255, ' + (bStrip * 0.85).toFixed(3) + ')';
+          ctx.strokeText(c.ch, 0, 0);
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (fx === 'prism') {
+      var pPrism = clamp01(dtHit / 0.46);
+      if (pPrism >= 1.0) {
+        drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+        return;
+      }
+      var easeP = 1 - Math.pow(1 - clamp01(pPrism / 0.88), 2.8);
+      var dxP = (1 - easeP) * c.fs * 0.55;
+      var sxP = 0.78 + 0.22 * easeP;
+      var syP = 1.06 - 0.06 * easeP;
+
+      if (dxP > 0.2) {
+        var gGhost = 0.62 * (1 - pPrism * 0.55);
+        var bGhost = 0.58 + 0.34 * (1 - easeP);
+        for (var side = -1; side <= 1; side += 2) {
+          ctx.save();
+          ctx.translate(gx + side * dxP, gy);
+          ctx.scale(sxP, syP);
+          ctx.strokeStyle = 'rgba(0, 255, 0, ' + gGhost.toFixed(3) + ')';
+          ctx.lineWidth = Math.max(1.8, c.fs * 0.025);
+          ctx.strokeText(c.ch, 0, 0);
+          ctx.strokeStyle = 'rgba(0, 0, 255, ' + bGhost.toFixed(3) + ')';
+          ctx.lineWidth = Math.max(2.0, c.fs * 0.038);
+          ctx.strokeText(c.ch, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      var flash = Math.exp(-Math.pow((pPrism - 0.86) / 0.085, 2.0));
+      var coreT = clamp01((pPrism - 0.52) / 0.38);
+      var coreEase = coreT * coreT * (3 - 2 * coreT);
+      var rCore = rv * coreEase;
+      var bCore = clamp01(Math.max(bv, flash));
+
+      if (rCore > 0.01) {
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rCore.toFixed(3) + ')';
+        ctx.fillText(c.ch, gx, gy);
+      }
+      if (bCore > 0.01) {
+        ctx.lineWidth = Math.max(2.6, c.fs * (0.048 + flash * 0.025));
+        ctx.fillStyle = 'rgba(0, 0, 255, ' + bCore.toFixed(3) + ')';
+        ctx.fillText(c.ch, gx, gy);
+        ctx.strokeStyle = 'rgba(0, 0, 255, ' + Math.min(1.0, bCore * 0.95).toFixed(3) + ')';
+        ctx.strokeText(c.ch, gx, gy);
+      }
+      return;
+    }
+
+    if (fx === 'slit') {
+      var pSlit = clamp01(dtHit / 0.44);
+      if (pSlit >= 1.0) {
+        drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+        return;
+      }
+      var easeS = 1 - Math.pow(1 - pSlit, 2.0);
+      var slitW = Math.max(cw, c.fs) * 1.24;
+      var slitH = c.fs * 1.38;
+      var left = gx - slitW * 0.5;
+      var right = gx + slitW * 0.5;
+      var top = gy - slitH * 0.5;
+      var bot = gy + slitH * 0.5;
+      var bladeEnv = Math.sin(pSlit * Math.PI);
+      var bladeBand = Math.max(4, c.fs * 0.14);
+      var bladeHalf = Math.max(1.0, c.fs * 0.018);
+
+      if (!isVertical) {
+        var splitX = left + slitW * easeS;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left - 4, top - 8, (splitX - left) + 4, slitH + 16);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rv.toFixed(3) + ')';
+        ctx.fillText(c.ch, gx, gy);
+        if (bv > 0.01) {
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + (bv * 0.85).toFixed(3) + ')';
+          ctx.fillText(c.ch, gx, gy);
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(splitX, top - 8, (right - splitX) + 4, slitH + 16);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(0, 255, 0, 0.36)';
+        ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(splitX - bladeBand, top - 8, bladeBand * 1.35, slitH + 16);
+        ctx.clip();
+        ctx.lineWidth = Math.max(2.6, c.fs * 0.048);
+        ctx.fillStyle = 'rgba(0, 0, 255, 0.95)';
+        ctx.fillText(c.ch, gx, gy);
+        ctx.strokeStyle = 'rgba(0, 0, 255, 0.92)';
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.strokeStyle = 'rgba(255, 0, 0, 0.88)';
+        ctx.lineWidth = Math.max(1.6, c.fs * 0.024);
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.restore();
+
+        if (bladeEnv > 0.01) {
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + (0.95 * bladeEnv).toFixed(3) + ')';
+          ctx.fillRect(splitX - bladeHalf, top + slitH * 0.05, bladeHalf * 2, slitH * 0.90);
+          ctx.fillStyle = 'rgba(255, 0, 0, ' + (0.68 * bladeEnv).toFixed(3) + ')';
+          ctx.fillRect(splitX - bladeHalf * 0.55, top + slitH * 0.08, bladeHalf * 1.1, slitH * 0.84);
+        }
+      } else {
+        var splitY = top + slitH * easeS;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left - 8, top - 4, slitW + 16, (splitY - top) + 4);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rv.toFixed(3) + ')';
+        ctx.fillText(c.ch, gx, gy);
+        if (bv > 0.01) {
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + (bv * 0.85).toFixed(3) + ')';
+          ctx.fillText(c.ch, gx, gy);
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left - 8, splitY, slitW + 16, (bot - splitY) + 4);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(0, 255, 0, 0.36)';
+        ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left - 8, splitY - bladeBand, slitW + 16, bladeBand * 1.35);
+        ctx.clip();
+        ctx.lineWidth = Math.max(2.6, c.fs * 0.048);
+        ctx.fillStyle = 'rgba(0, 0, 255, 0.95)';
+        ctx.fillText(c.ch, gx, gy);
+        ctx.strokeStyle = 'rgba(0, 0, 255, 0.92)';
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.strokeStyle = 'rgba(255, 0, 0, 0.88)';
+        ctx.lineWidth = Math.max(1.6, c.fs * 0.024);
+        ctx.strokeText(c.ch, gx, gy);
+        ctx.restore();
+
+        if (bladeEnv > 0.01) {
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + (0.95 * bladeEnv).toFixed(3) + ')';
+          ctx.fillRect(left + slitW * 0.05, splitY - bladeHalf, slitW * 0.90, bladeHalf * 2);
+          ctx.fillStyle = 'rgba(255, 0, 0, ' + (0.68 * bladeEnv).toFixed(3) + ')';
+          ctx.fillRect(left + slitW * 0.08, splitY - bladeHalf * 0.55, slitW * 0.84, bladeHalf * 1.1);
+        }
+      }
+      return;
+    }
+
+    if (fx === 'anamorphic') {
+      var pAnam = clamp01(dtHit / 0.38);
+      if (pAnam >= 1.0) {
+        drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+        return;
+      }
+      var easeA = 1 - Math.pow(1 - pAnam, 2.8) * Math.cos(pAnam * Math.PI * 1.35);
+      var sxA = Math.max(0.22, 0.28 + 0.72 * easeA);
+      var syA = Math.max(0.85, 2.15 - 1.15 * easeA);
+      var rAnam = rv * clamp01(pAnam * 1.35);
+      var bAnam = clamp01(Math.max(bv, (1 - pAnam) * 0.92 + 0.22));
+
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.scale(sxA, syA);
+      ctx.strokeStyle = 'rgba(0, 255, 0, ' + (0.36 * (1 - pAnam * 0.6)).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+      ctx.strokeText(c.ch, 0, 0);
+      if (rAnam > 0.01) {
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rAnam.toFixed(3) + ')';
+        ctx.fillText(c.ch, 0, 0);
+      }
+      ctx.lineWidth = Math.max(2.4, c.fs * 0.048);
+      ctx.fillStyle = 'rgba(0, 0, 255, ' + bAnam.toFixed(3) + ')';
+      ctx.fillText(c.ch, 0, 0);
+      ctx.strokeStyle = 'rgba(0, 0, 255, ' + Math.min(1.0, bAnam * 0.90).toFixed(3) + ')';
+      ctx.strokeText(c.ch, 0, 0);
+      ctx.restore();
+      return;
+    }
+
+    if (fx === 'etch') {
+      var pEtch = clamp01(dtHit / 0.54);
+      if (pEtch >= 1.0) {
+        drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+        return;
+      }
+      var etchIn = clamp01(pEtch / 0.18);
+      var etchFade = pEtch < 0.45 ? etchIn : clamp01(1 - (pEtch - 0.45) / 0.50);
+      var gAlpha = 0.36 * (1 - clamp01((pEtch - 0.45) / 0.55));
+
+      if (gAlpha > 0.01) {
+        ctx.strokeStyle = 'rgba(0, 255, 0, ' + gAlpha.toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+        ctx.strokeText(c.ch, gx, gy);
+      }
+
+      var bEtch = clamp01(Math.max(bv, 0.95 * etchFade));
+      if (bEtch > 0.01) {
+        ctx.strokeStyle = 'rgba(0, 0, 255, ' + bEtch.toFixed(3) + ')';
+        ctx.lineWidth = Math.max(3.6, c.fs * 0.088);
+        ctx.strokeText(c.ch, gx, gy);
+      }
+      if (etchFade > 0.01) {
+        ctx.strokeStyle = 'rgba(255, 0, 0, ' + (0.94 * etchFade).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.6, c.fs * 0.024);
+        ctx.strokeText(c.ch, gx, gy);
+      }
+
+      if (pEtch >= 0.45) {
+        var fillP = clamp01((pEtch - 0.45) / 0.55);
+        var fillEase = 1 - Math.pow(1 - fillP, 2.2);
+        var botY = gy + boxH * 0.5;
+        var clipH = boxH * fillEase;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(gx - boxW * 0.5, botY - clipH, boxW, clipH + 4);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 0, 0, ' + rv.toFixed(3) + ')';
+        ctx.fillText(c.ch, gx, gy);
+        if (bv > 0.01) {
+          ctx.fillStyle = 'rgba(0, 0, 255, ' + (bv * 0.85).toFixed(3) + ')';
+          ctx.fillText(c.ch, gx, gy);
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    /* tracking: 逐字从上方光丝轻盈落位并平滑显影 */
+    var pTrk = clamp01(dtHit / 0.46);
+    if (pTrk >= 1.0) {
+      drawSettledGlyph(ctx, c, gx, gy, rv, bv);
+      return;
+    }
+    var easeT = 1 - Math.pow(1 - pTrk, 3.0);
+    var dyT = -(1 - easeT) * c.fs * 0.36;
+
+    ctx.strokeStyle = 'rgba(0, 255, 0, ' + (0.20 * (1 - easeT)).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.4, c.fs * 0.018);
+    ctx.strokeText(c.ch, gx, gy);
+
+    ctx.strokeStyle = 'rgba(0, 255, 0, ' + (0.36 * (1 - easeT * 0.5)).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.5, c.fs * 0.020);
+    ctx.strokeText(c.ch, gx, gy + dyT);
+
+    var rTrk = rv * easeT;
+    if (rTrk > 0.01) {
+      ctx.fillStyle = 'rgba(255, 0, 0, ' + rTrk.toFixed(3) + ')';
+      ctx.fillText(c.ch, gx, gy + dyT);
+    }
+    var bTrk = clamp01(Math.max(bv, Math.sin(pTrk * Math.PI) * 0.78));
+    if (bTrk > 0.01) {
+      ctx.lineWidth = Math.max(2.4, c.fs * (c.isHero ? 0.052 : 0.042));
+      ctx.fillStyle = 'rgba(0, 0, 255, ' + bTrk.toFixed(3) + ')';
+      ctx.fillText(c.ch, gx, gy + dyT);
+      ctx.strokeStyle = 'rgba(0, 0, 255, ' + Math.min(1.0, bTrk * 0.90).toFixed(3) + ')';
+      ctx.strokeText(c.ch, gx, gy + dyT);
+    }
+  }
+
+  function renderTypographyTexture(force) {
+    if (!gl || !textTex || !screenW || !screenH) return;
+    if (textCanvas.width !== screenW || textCanvas.height !== screenH) {
+      textCanvas.width = screenW;
+      textCanvas.height = screenH;
+    }
+
+    var idx = S.idx;
+    var line = (idx >= 0 && S.lines[idx]) ? S.lines[idx] : null;
+    var shot = idx >= 0 ? ((idx + songSeedOffset) % 5) : 0;
+    S.shot = shot;
+
+    var layoutKey = idx + '|' + shot + '|' + CFG.fontStyle + '|' + screenW + 'x' + screenH;
+    if (force || layoutKey !== lastLayoutKey) {
+      lastLayoutKey = layoutKey;
+      curLayout = line ? makeLayout(line, idx, shot) : null;
+    }
+
+    var sig = '';
+    var rVals = null;
+    var bVals = null;
+    var dtHits = null;
+    var activeChar = -1;
+    var activeFx = resolveEntryFx(idx);
+    var entryScale = 1.0;
+    var entryOffsetY = 0;
+    var trackFactor = 1.0;
+    var animating = false;
+
+    if (curLayout && curLayout.chars.length && line) {
+      var chars = curLayout.chars;
+      var len = chars.length;
+      rVals = new Array(len);
+      bVals = new Array(len);
+      dtHits = new Array(len);
+      var codeArr = new Array(len);
+      var t = S.t;
+
+      /* 句间 60fps 丝滑入场动画：前 0.65s 绝不量化，RM 模式直接跳过位移 */
+      var lineAge = Math.max(0, t - line.t);
+      if (!RM && lineAge < 0.65) {
+        animating = true;
+        if (activeFx === 'tracking') {
+          var pTrack = clamp01(lineAge / 0.65);
+          var easeTrack = 1 - Math.pow(1 - pTrack, 3.2);
+          trackFactor = 1.26 - 0.26 * easeTrack;
+        } else if (lineAge < 0.36) {
+          var pIn = clamp01(lineAge / 0.36);
+          var easeIn = 1 - Math.pow(1 - pIn, 3.0);
+          entryScale = 1.045 - 0.045 * easeIn;
+          entryOffsetY = (1 - easeIn) * screenH * 0.012;
+        }
+      }
+
+      for (var i = 0; i < len; i++) {
+        var c = chars[i];
+        var r = 0;
+        var b = 0;
+        var dtHit = -1;
+        if (t >= c.tStart) {
+          dtHit = Math.max(0, t - c.tStart);
+          var span = Math.max(0.08, c.tEnd - c.tStart);
+          var p = dtHit / span;
+          var isSinging = t < c.tEnd;
+          if (isSinging) activeChar = i;
+          var bSteady = isSinging ? (c.isHero ? 0.85 : 0.72) : (c.isHero ? 0.28 : 0);
+
+          if (RM) {
+            r = 1.0;
+            b = bSteady;
+          } else {
+            /* R 通道快速从 0.78 -> 1.0 丝滑打满，确保边缘梯度饱满 */
+            r = clamp(0.78 + (p / 0.16) * 0.22, 0.78, 1.0);
+            var bDecay = Math.exp(-dtHit * 5.2);
+            b = Math.max(bDecay, bSteady);
+            if (b < 0.06 && bSteady === 0) b = 0;
+            if (dtHit < 0.60 || r < 0.999 || b > bSteady + 0.002) {
+              animating = true;
+            }
+          }
+        }
+        rVals[i] = r;
+        bVals[i] = b;
+        dtHits[i] = dtHit;
+        codeArr[i] = Math.round(r * 255) + ':' + Math.round(b * 255);
+      }
+      sig = layoutKey + '|' + activeFx + '|' + codeArr.join(',') + (animating ? ('|t' + t) : '');
+    } else {
+      var idleTitleSig = (SONG.name && SONG.name.trim()) ? SONG.name.trim() : '光栅字境';
+      var breathStep = Math.floor(((performance.now() * 0.001) % 6.28318) * 3.0);
+      sig = 'idle|' + idleTitleSig + '|' + CFG.fontStyle + '|' + screenW + 'x' + screenH + '|' + breathStep;
+    }
+
+    S.charIdx = activeChar;
+    if (!force && !animating && sig === lastTextSig) return;
+    if (!force && animating && sig === lastTextSig) return;
+    lastTextSig = sig;
+
+    textCtx.globalCompositeOperation = 'source-over';
+    textCtx.fillStyle = '#000000';
+    textCtx.fillRect(0, 0, screenW, screenH);
+
+    textCtx.save();
+    textCtx.textAlign = 'center';
+    textCtx.textBaseline = 'middle';
+    textCtx.globalCompositeOperation = 'lighter';
+
+    if (curLayout && curLayout.chars.length) {
+      var st = curLayout.style;
+      var lChars = curLayout.chars;
+      var isVert = !!curLayout.isVertical;
+      textCtx.translate(screenW * 0.5, screenH * 0.5 + entryOffsetY);
+      textCtx.scale(st.scaleX * entryScale, st.scaleY * entryScale);
+      textCtx.lineJoin = 'round';
+      textCtx.lineCap = 'round';
+
+      /* 背景幽灵景深层（分镜 3）：大幅暗调超细空心描边 */
+      if (curLayout.ghostBlocks && curLayout.ghostBlocks.length) {
+        for (var gbi = 0; gbi < curLayout.ghostBlocks.length; gbi++) {
+          var gb = curLayout.ghostBlocks[gbi];
+          textCtx.font = gb.fontStr;
+          textCtx.strokeStyle = 'rgba(0, 255, 0, 0.54)';
+          textCtx.lineWidth = Math.max(1.2, gb.fs * 0.011);
+          textCtx.strokeText(gb.text, gb.x, gb.y);
+          textCtx.strokeStyle = 'rgba(255, 0, 0, 0.08)';
+          textCtx.strokeText(gb.text, gb.x, gb.y);
+        }
+      }
+
+      /* 构图细线标尺 / 诗帘竖线（G 通道 + 微弱 R 引线） */
+      if (curLayout.rules && curLayout.rules.length) {
+        textCtx.strokeStyle = 'rgba(0, 255, 0, 0.58)';
+        textCtx.lineWidth = Math.max(1.0, (screenW / Math.max(1, viewW)) * 1.1);
+        textCtx.beginPath();
+        for (var rli = 0; rli < curLayout.rules.length; rli++) {
+          var rl = curLayout.rules[rli];
+          textCtx.moveTo(rl.x1, rl.y1);
+          textCtx.lineTo(rl.x2, rl.y2);
+        }
+        textCtx.stroke();
+      }
+
+      if (curLayout.plates && curLayout.plates.length) {
+        for (var pli = 0; pli < curLayout.plates.length; pli++) {
+          var pl = curLayout.plates[pli];
+          textCtx.font = pl.fontStr;
+          textCtx.fillStyle = 'rgba(0, 255, 0, 0.65)';
+          textCtx.fillText(pl.text, pl.x, pl.y);
+          textCtx.fillStyle = 'rgba(255, 0, 0, 0.14)';
+          textCtx.fillText(pl.text, pl.x, pl.y);
+        }
+      }
+
+      /* 逐字渲染：未唱字克制 G 预览 -> 6 套光学出字特效 -> 稳态 R+B 实心与脉冲 */
+      for (var ci = 0; ci < lChars.length; ci++) {
+        var gc = lChars[ci];
+        if (/^\s+$/.test(gc.ch)) continue;
+        var gx = isVert ? gc.x : gc.x * trackFactor;
+        var gy = isVert ? gc.y * trackFactor : gc.y;
+        var dtC = dtHits[ci];
+        if (dtC < 0) {
+          drawUnsungGlyph(textCtx, gc, gx, gy);
+        } else if (RM || dtC >= 0.60) {
+          drawSettledGlyph(textCtx, gc, gx, gy, rVals[ci], bVals[ci]);
+        } else {
+          drawGlyphEntryFx(textCtx, activeFx, gc, gx, gy, dtC, rVals[ci], bVals[ci], isVert);
+        }
+      }
+    } else {
+      /* 无歌词 / 开场等待 / 间奏：居中排印歌名或主标题写入 R + G + B 通道，保留细线刻度 */
+      var sec = performance.now() * 0.001;
+      var breath = 0.5 + 0.5 * Math.sin(sec * 1.45);
+      var minDim = Math.min(screenW, screenH);
+      var cx = screenW * 0.5;
+      var cy = screenH * 0.5;
+
+      var idleText = (SONG.name && SONG.name.trim()) ? SONG.name.trim() : '光栅字境';
+      var idleChars = Array.from(idleText).map(function (ch) {
+        return { ch: ch, tStart: 0, tEnd: 1 };
+      });
+      var idleStyle = FONT_STYLES[CFG.fontStyle] || FONT_STYLES.serif;
+      var isPortraitIdle = screenW < screenH;
+      var idleMaxLogicalW = (screenW * (isPortraitIdle ? 0.84 : 0.76)) / idleStyle.scaleX;
+      var idleMaxLogicalH = (screenH * (isPortraitIdle ? 0.46 : 0.48)) / idleStyle.scaleY;
+      var idleTokens = buildWrapTokens(idleChars);
+      var idleFs = clamp(
+        Math.min(screenW * (isPortraitIdle ? 0.135 : 0.105), screenH * (isPortraitIdle ? 0.135 : 0.21)),
+        24,
+        minDim * 0.26
+      );
+      var idleRows = [];
+      var idleFontStr = '';
+      for (var ii = 0; ii < 12; ii++) {
+        idleFontStr = idleStyle.weight + ' ' + Math.round(idleFs) + 'px ' + idleStyle.family;
+        idleRows = wrapTokens(idleTokens, idleFontStr, idleMaxLogicalW);
+        var idleTotalH = idleRows.length * idleFs * idleStyle.lineGap;
+        var idleMaxRowW = 0;
+        for (var ir = 0; ir < idleRows.length; ir++) {
+          if (idleRows[ir].width > idleMaxRowW) idleMaxRowW = idleRows[ir].width;
+        }
+        if ((idleRows.length <= 3 && idleTotalH <= idleMaxLogicalH && idleMaxRowW <= idleMaxLogicalW * 1.01) || idleFs <= 18) {
+          break;
+        }
+        idleFs = Math.max(18, idleFs * 0.88);
+      }
+
+      var idleLineH = idleFs * idleStyle.lineGap;
+      var idleBlockH = idleRows.length * idleLineH;
+      var idleStartY = -idleBlockH * 0.5 + idleLineH * 0.5;
+
+      var rIdle = 0.62 + 0.28 * breath;
+      var gIdle = 0.72 + 0.24 * breath;
+      var bIdle = 0.34 + 0.30 * breath;
+
+      textCtx.save();
+      textCtx.translate(cx, cy);
+      textCtx.scale(idleStyle.scaleX, idleStyle.scaleY);
+      textCtx.font = idleFontStr;
+      textCtx.lineJoin = 'round';
+      textCtx.lineCap = 'round';
+
+      for (var rIdx = 0; rIdx < idleRows.length; rIdx++) {
+        var rowText = '';
+        for (var cIdx = 0; cIdx < idleRows[rIdx].items.length; cIdx++) {
+          rowText += idleRows[rIdx].items[cIdx].ch;
+        }
+        var ry = idleStartY + rIdx * idleLineH;
+
+        textCtx.strokeStyle = 'rgba(0, 255, 0, ' + gIdle.toFixed(3) + ')';
+        textCtx.lineWidth = Math.max(1.5, idleFs * 0.022);
+        textCtx.strokeText(rowText, 0, ry);
+
+        textCtx.fillStyle = 'rgba(255, 0, 0, ' + rIdle.toFixed(3) + ')';
+        textCtx.fillText(rowText, 0, ry);
+
+        textCtx.fillStyle = 'rgba(0, 0, 255, ' + bIdle.toFixed(3) + ')';
+        textCtx.fillText(rowText, 0, ry);
+        textCtx.strokeStyle = 'rgba(0, 0, 255, ' + (bIdle * 0.75).toFixed(3) + ')';
+        textCtx.lineWidth = Math.max(2.0, idleFs * 0.040);
+        textCtx.strokeText(rowText, 0, ry);
+      }
+      textCtx.restore();
+
+      var dotR = Math.max(2.5, minDim * 0.005);
+      var gap = Math.max(22, minDim * 0.052);
+      var reticleY = Math.min(screenH * 0.88, cy + (idleBlockH * idleStyle.scaleY) * 0.5 + Math.max(26, minDim * 0.06));
+
+      textCtx.strokeStyle = 'rgba(0, 255, 0, 0.72)';
+      textCtx.lineWidth = Math.max(1.2, minDim * 0.0018);
+      textCtx.beginPath();
+      textCtx.moveTo(cx - gap * 2.3, reticleY);
+      textCtx.lineTo(cx - gap * 1.45, reticleY);
+      textCtx.moveTo(cx + gap * 1.45, reticleY);
+      textCtx.lineTo(cx + gap * 2.3, reticleY);
+      textCtx.stroke();
+
+      for (var di = -1; di <= 1; di++) {
+        var dx = cx + di * gap;
+        var phase = 0.5 + 0.5 * Math.sin(sec * 1.8 - di * 0.85);
+        var rGlow = 0.35 + 0.60 * phase;
+        var bGlow = Math.pow(phase, 2.0) * (0.40 + 0.45 * breath);
+        textCtx.fillStyle = 'rgba(255, 0, 0, ' + rGlow.toFixed(3) + ')';
+        textCtx.beginPath();
+        textCtx.arc(dx, reticleY, dotR, 0, Math.PI * 2);
+        textCtx.fill();
+
+        textCtx.fillStyle = 'rgba(0, 0, 255, ' + bGlow.toFixed(3) + ')';
+        textCtx.beginPath();
+        textCtx.arc(dx, reticleY, dotR * 1.35, 0, Math.PI * 2);
+        textCtx.fill();
+      }
+    }
+
+    textCtx.restore();
+
+    gl.bindTexture(gl.TEXTURE_2D, textTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textCanvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  }
+
+  /* ============================================================
+     6. 5 套光学分镜温和呼吸运镜 + 临界阻尼弹簧 (仅 Pass 2 推焦，不糊 FBO)
+     ============================================================ */
+  var camSpring = {
+    zoom: 1, zoomV: 0,
+    panX: 0, panXV: 0,
+    panY: 0, panYV: 0,
+    roll: 0, rollV: 0
+  };
+  var songSeedOffset = 0;
+
+  function stepSpring(st, key, target, omega, dt) {
+    var x = st[key];
+    var v = st[key + 'V'];
+    var dx = x - target;
+    var exp = Math.exp(-omega * dt);
+    st[key] = target + (dx + (v + omega * dx) * dt) * exp;
+    st[key + 'V'] = (v - omega * (v + omega * dx) * dt) * exp;
+  }
+
+  function resetCameraImmediate() {
+    camSpring.zoom = 1; camSpring.zoomV = 0;
+    camSpring.panX = 0; camSpring.panXV = 0;
+    camSpring.panY = 0; camSpring.panYV = 0;
+    camSpring.roll = 0; camSpring.rollV = 0;
+  }
+
+  function computeCameraTarget(elapsed) {
+    var idx = S.idx;
+    var line = (idx >= 0 && S.lines[idx]) ? S.lines[idx] : null;
+    var shot = idx >= 0 ? ((idx + songSeedOffset) % 5) : 0;
+    S.shot = shot;
+
+    var p = 0.5;
+    if (line) {
+      p = clamp01((S.t - line.t) / Math.max(0.4, line.dur));
+    }
+    var easeIO = p * p * (3 - 2 * p);
+    var easeOut = 1 - Math.pow(1 - p, 2.4);
+
+    var tz = 1.0;
+    var tx = 0.0;
+    var ty = 0.0;
+    var tr = 0.0;
+
+    if (!line) {
+      tz = 0.99 + 0.024 * Math.sin(elapsed * 0.45);
+      tx = 0.005 * Math.sin(elapsed * 0.28);
+      ty = 0.004 * Math.cos(elapsed * 0.24);
+      tr = 0.006 * Math.sin(elapsed * 0.20);
+    } else if (shot === 0) {
+      /* 分镜 0 · 圣殿巨碑：0.97 -> 1.07 缓推 */
+      tz = 0.97 + 0.10 * easeIO;
+    } else if (shot === 1) {
+      /* 分镜 1 · 关键词焦点裂变：微距呼吸推焦 */
+      tz = 1.00 + 0.065 * easeOut + 0.008 * Math.sin(elapsed * 1.25);
+      tr = 0.009 * Math.sin(elapsed * 0.45);
+    } else if (shot === 2) {
+      /* 分镜 2 · 对角错落双栏：轻柔对角微倾角与横摇 */
+      var cycleSign = (((Math.floor((idx + songSeedOffset) / 5)) % 2) === 0) ? 1 : -1;
+      tz = 1.01 + 0.045 * easeIO;
+      tx = cycleSign * (0.014 - 0.024 * easeIO);
+      tr = cycleSign * (0.024 - 0.010 * easeIO);
+    } else if (shot === 3) {
+      /* 分镜 3 · 双层幽灵景深：轻微后撤拉深空间层次 */
+      tz = 1.04 - 0.055 * easeIO;
+      ty = 0.006 * Math.sin(p * Math.PI);
+      tr = -0.007 * Math.sin(elapsed * 0.35);
+    } else {
+      /* 分镜 4 · 竖排通天诗帘：稳态垂落微推 */
+      tz = 0.98 + 0.04 * easeIO;
+      ty = -0.008 + 0.016 * easeIO;
+      tr = 0.005 * Math.sin(elapsed * 0.30);
+    }
+
+    var amp = RM ? Math.min(0.25, CFG.camAmp) : CFG.camAmp;
+    return {
+      zoom: clamp(1.0 + (tz - 1.0) * amp, 0.86, 1.15),
+      panX: tx * amp,
+      panY: ty * amp,
+      roll: tr * amp
+    };
+  }
+
+  /* ============================================================
+     7. 尺寸 / 分层分辨率 FBO 重建
+     ============================================================ */
+  function resize() {
+    viewW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280);
+    viewH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 720);
+
+    var rawDpr = window.devicePixelRatio || 1;
+    var textDpr = Math.min(rawDpr, 2);
+    screenW = Math.max(2, Math.floor(viewW * textDpr));
+    screenH = Math.max(2, Math.floor(viewH * textDpr));
+
+    var q = qualityCfg();
+    var fboDpr = Math.min(rawDpr, q.maxFboDpr);
+    var fboW = Math.max(2, Math.floor(viewW * fboDpr * q.fboScale));
+    var fboH = Math.max(2, Math.floor(viewH * fboDpr * q.fboScale));
+
+    if (canvas.width !== screenW || canvas.height !== screenH) {
+      canvas.width = screenW;
+      canvas.height = screenH;
+    }
+
+    if (gl) {
+      try {
+        if (!fboA || fboA.width !== fboW || fboA.height !== fboH) {
+          destroyFBOs();
+          fboA = createFBO(fboW, fboH);
+          fboB = createFBO(fboW, fboH);
+        }
+        renderTypographyTexture(true);
+      } catch (eFbo) {
+        ensure2DFallback(eFbo);
+      }
+    }
+  }
+
+  window.addEventListener('resize', function () {
+    try { resize(); } catch (e) { noteErr(e); }
+  });
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      try {
+        lastLayoutKey = '';
+        lastTextSig = '';
+        renderTypographyTexture(true);
+      } catch (e) {}
+    });
+  }
+
+  /* ============================================================
+     8. 指针棱镜交互 & 宿主活动上报
+     ============================================================ */
+  var pointer = { x: 0.5, y: 0.5, vx: 0, vy: 0, down: false };
+  var lastAct = 0;
+  function postActivity() {
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (now - lastAct < 140) return;
+    lastAct = now;
+    try { parent.postMessage({ __c100: 1, type: 'activity' }, '*'); } catch (e) {}
+  }
+
+  function updatePointer(clientX, clientY) {
+    var nx = clamp01(clientX / Math.max(1, viewW));
+    var ny = clamp01(1.0 - (clientY / Math.max(1, viewH)));
+    pointer.vx = clamp((nx - pointer.x) * 1.4, -0.35, 0.35);
+    pointer.vy = clamp((ny - pointer.y) * 1.4, -0.35, 0.35);
+    pointer.x = nx;
+    pointer.y = ny;
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    pointer.down = true;
+    updatePointer(e.clientX, e.clientY);
+    postActivity();
+  });
+  window.addEventListener('pointermove', function (e) {
+    updatePointer(e.clientX, e.clientY);
+    postActivity();
+  }, { passive: true });
+  window.addEventListener('pointerup', function () {
+    pointer.down = false;
+  }, { passive: true });
+  window.addEventListener('touchstart', postActivity, { passive: true });
+  window.addEventListener('wheel', postActivity, { passive: true });
+  window.addEventListener('keydown', function (e) {
+    if (e && (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar')) {
+      try { parent.postMessage({ __c100: 1, type: 'key', payload: { key: 'Space' } }, '*'); } catch (e2) {}
+      try { e.preventDefault(); } catch (e3) {}
+    }
+  });
+
+  /* ============================================================
+     9. 音频联动 & 宿主通信协议 (__c100: 1)
+     ============================================================ */
+  var beatPulse = 0;
+  var kickPulse = 0;
+  var tLevel = 0, tBass = 0, tMid = 0, tTreble = 0;
+  var liveLevel = 0, liveBass = 0, liveMid = 0, liveTreble = 0;
+  var lastTickAt = (window.performance && performance.now) ? performance.now() : Date.now();
+  var seekSnap = false;
+
+  function hashSongSeed(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0) % 5;
+  }
+
+  function onInit(p) {
+    p = p || {};
+    var song = p.song || {};
+    SONG.name = song.name == null ? '' : String(song.name);
+    SONG.artists = artistStr(song.artists);
+    songSeedOffset = hashSongSeed(SONG.name + '|' + SONG.artists + '|' + (song.id || ''));
+
+    updateAccent(p.accent);
+    S.lines = prepLines(p.lines);
+    S.idx = -1;
+    S.err = '';
+
+    var pt = Number(p.time);
+    if (isFinite(pt)) S.t = pt;
+    else S.t = 0;
+    if (typeof p.playing === 'boolean') S.playing = p.playing;
+
+    lastTickAt = (window.performance && performance.now) ? performance.now() : Date.now();
+    lastLayoutKey = '';
+    lastTextSig = '';
+    resetCameraImmediate();
+    refreshMetaUI();
+    renderTypographyTexture(true);
+  }
+
+  function onTick(p, now) {
+    var incoming = Number(p.time);
+    if (isFinite(incoming)) {
+      if (Math.abs(incoming - S.t) > 0.55) {
+        seekSnap = true;
+      }
+      S.t = incoming;
+    }
+    if (typeof p.playing === 'boolean') {
+      S.playing = p.playing;
+    }
+    lastTickAt = now;
+  }
+
+  function onBeat(p) {
+    var lvl = clamp01(num(p && p.level, 0));
+    /* 尊重宿主 level === 0 不震设置 */
+    if (lvl <= 0) return;
+    beatPulse = Math.max(beatPulse, lvl);
+  }
+
+  function onKick(p) {
+    var lvl = clamp01(num(p && p.level, 0));
+    var en = (p && typeof p.energy === 'number') ? clamp01(p.energy) : lvl;
+    var k = Math.max(lvl, en);
+    if (k > 0) kickPulse = Math.max(kickPulse, k);
+  }
+
+  function onLive(p) {
+    if (!p) return;
+    var lv = Number(p.level);
+    var ba = Number(p.bass);
+    var mi = Number(p.mid);
+    var tr = Number(p.treble);
+    if (isFinite(lv)) tLevel = clamp01(lv);
+    if (isFinite(ba)) tBass = clamp01(ba);
+    if (isFinite(mi)) tMid = clamp01(mi);
+    if (isFinite(tr)) tTreble = clamp01(tr);
+    if (typeof p.playing === 'boolean') S.playing = p.playing;
+  }
+
+  function applySetting(key, value) {
+    var item = ITEM_BY_KEY[key];
+    if (!item) return;
+
+    if (item.type === 'switch') {
+      CFG[key] = truthy(value, item.def);
+      if (key === 'showMeta' || key === 'useAccent') {
+        refreshMetaUI();
+      }
+      return;
+    }
+
+    if (item.type === 'range') {
+      var n = (typeof value === 'string' && value.trim() === '') ? NaN : Number(value);
+      CFG[key] = isFinite(n) ? clamp(n, item.min, item.max) : item.def;
+      return;
+    }
+
+    if (item.type === 'segment' || item.type === 'select') {
+      var sv = value == null ? '' : String(value);
+      var valid = false;
+      for (var i = 0; i < item.options.length; i++) {
+        if (String(item.options[i].v) === sv) {
+          valid = true;
+          break;
+        }
+      }
+      var nextVal = valid ? sv : item.def;
+      if (CFG[key] === nextVal) return;
+      CFG[key] = nextVal;
+
+      if (key === 'fontStyle') {
+        lastLayoutKey = '';
+        renderTypographyTexture(true);
+      } else if (key === 'entryFx') {
+        lastTextSig = '';
+        renderTypographyTexture(true);
+      } else if (key === 'quality') {
+        resize();
+      }
+    }
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.__c100 !== 1) return;
+    var p = d.payload || {};
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    try {
+      if (d.type === 'init') onInit(p);
+      else if (d.type === 'tick') onTick(p, now);
+      else if (d.type === 'beat') onBeat(p);
+      else if (d.type === 'kick') onKick(p);
+      else if (d.type === 'live') onLive(p);
+      else if (d.type === 'setting') applySetting(p.key, p.value);
+    } catch (eMsg) {
+      noteErr(eMsg);
+    }
+  });
+
+  /* ============================================================
+     10. 主循环 & 多 Pass WebGL1 渲染
+     ============================================================ */
+  var startTime = (window.performance && performance.now) ? performance.now() : Date.now();
+  var lastNow = 0;
+  var rafId = 0;
+  var stopped = false;
+
+  function bindQuad(progLoc) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(progLoc.a_pos);
+    gl.vertexAttribPointer(progLoc.a_pos, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  function render2DFallback(now) {
+    var ctx = ensure2DFallback();
+    if (!ctx) return;
+    if (canvas.width !== screenW || canvas.height !== screenH) {
+      canvas.width = screenW;
+      canvas.height = screenH;
+    }
+
+    var sec = (now || performance.now()) * 0.001;
+    var breath = 0.5 + 0.5 * Math.sin(sec * 1.45);
+    var dpr = screenW / Math.max(1, viewW);
+    var cx = screenW * 0.5;
+    var cy = screenH * 0.5;
+    var minDim = Math.min(screenW, screenH);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#020204';
+    ctx.fillRect(0, 0, screenW, screenH);
+
+    /* 柔和光晕背景 */
+    var ac = CFG.useAccent ? ACCENT.rgb01 : [0.58, 0.65, 1.0];
+    var ar = Math.round(clamp(ac[0] * 255, 60, 255));
+    var ag = Math.round(clamp(ac[1] * 255, 60, 255));
+    var ab = Math.round(clamp(ac[2] * 255, 60, 255));
+    var glowR = minDim * (0.42 + 0.06 * breath + beatPulse * 0.08);
+    var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
+    grad.addColorStop(0, 'rgba(' + ar + ',' + ag + ',' + ab + ',' + (0.16 + 0.08 * breath + beatPulse * 0.12).toFixed(3) + ')');
+    grad.addColorStop(0.55, 'rgba(' + ar + ',' + ag + ',' + ab + ',0.04)');
+    grad.addColorStop(1, 'rgba(2,2,4,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, screenW, screenH);
+
+    /* 当前歌词或歌名/主标题光晕文字 */
+    var line = (S.idx >= 0 && S.lines[S.idx]) ? S.lines[S.idx] : null;
+    var displayTxt = (line && line.text) ? line.text : ((SONG.name && SONG.name.trim()) ? SONG.name.trim() : '光栅字境');
+    var style = FONT_STYLES[CFG.fontStyle] || FONT_STYLES.serif;
+    var isPortrait = screenW < screenH;
+    var maxLogicalW = (screenW * (isPortrait ? 0.80 : 0.72)) / style.scaleX;
+    var fs = clamp(Math.min(screenW * (isPortrait ? 0.105 : 0.082), screenH * 0.15), 20, minDim * 0.22);
+    var chars = Array.from(displayTxt).map(function (ch) { return { ch: ch, tStart: 0, tEnd: 1 }; });
+    var tokens = buildWrapTokens(chars);
+    var rows = [];
+    var fontStr = '';
+    for (var it = 0; it < 12; it++) {
+      fontStr = style.weight + ' ' + Math.round(fs) + 'px ' + style.family;
+      rows = wrapTokens(tokens, fontStr, maxLogicalW);
+      var maxRW = 0;
+      for (var ri = 0; ri < rows.length; ri++) {
+        if (rows[ri].width > maxRW) maxRW = rows[ri].width;
+      }
+      if ((rows.length <= 4 && maxRW <= maxLogicalW * 1.01) || fs <= 16) break;
+      fs = Math.max(16, fs * 0.88);
+    }
+
+    var lineH = fs * style.lineGap;
+    var startY = -(rows.length * lineH) * 0.5 + lineH * 0.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(style.scaleX, style.scaleY);
+    ctx.font = fontStr;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(' + ar + ',' + ag + ',' + ab + ',0.82)';
+    ctx.shadowBlur = Math.max(10, fs * 0.28);
+    ctx.fillStyle = 'rgba(244, 246, 255, ' + (0.78 + 0.18 * breath).toFixed(3) + ')';
+    for (var r = 0; r < rows.length; r++) {
+      var rStr = '';
+      for (var c = 0; c < rows[r].items.length; c++) rStr += rows[r].items[c].ch;
+      ctx.fillText(rStr, 0, startY + r * lineH);
+    }
+    ctx.restore();
+
+    /* 右上角小字提示 WebGL 降级状态 */
+    ctx.shadowBlur = 0;
+    ctx.font = Math.max(10, Math.round(11 * dpr)) + 'px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(244, 244, 248, 0.38)';
+    ctx.fillText('WEBGL FALLBACK · 2D', screenW - 18 * dpr, 16 * dpr);
+    ctx.restore();
+  }
+
+  function frame(now) {
+    if (stopped) return;
+    rafId = requestAnimationFrame(frame);
+    var js0 = (window.performance && performance.now) ? performance.now() : Date.now();
+
+    try {
+      var curVW = window.innerWidth || document.documentElement.clientWidth || 0;
+      var curVH = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (curVW > 0 && curVH > 0 && (curVW !== viewW || curVH !== viewH)) {
+        resize();
+      }
+
+      if (!lastNow) lastNow = now;
+      var rawDt = (now - lastNow) * 0.001;
+      lastNow = now;
+      if (!isFinite(rawDt) || rawDt < 0) rawDt = 0.016;
+      rawDt = Math.min(0.065, rawDt);
+
+      var stalled = (now - lastTickAt) > 450;
+      var dt = stalled ? 0 : rawDt;
+      if (!stalled && S.playing) S.t += dt;
+
+      /* 平滑音频包络 */
+      var lerpA = Math.min(1, rawDt * 4.5);
+      liveLevel += (tLevel - liveLevel) * lerpA;
+      liveBass += (tBass - liveBass) * lerpA;
+      liveMid += (tMid - liveMid) * lerpA;
+      liveTreble += (tTreble - liveTreble) * lerpA;
+      beatPulse *= Math.exp(-rawDt * 5.2);
+      kickPulse *= Math.exp(-rawDt * 6.8);
+      if (beatPulse < 0.001) beatPulse = 0;
+      if (kickPulse < 0.001) kickPulse = 0;
+
+      pointer.vx *= 0.88;
+      pointer.vy *= 0.88;
+
+      var ni = idxAt(S.t);
+      if (ni !== S.idx) {
+        S.idx = ni;
+      }
+
+      if (gl && fboA && fboB && feedbackProg && compositeProg) {
+        renderTypographyTexture(false);
+
+        var elapsed = (now - startTime) * 0.001;
+        var camTarget = computeCameraTarget(elapsed);
+        var omega = seekSnap ? 14.0 : 4.2;
+        var omegaRoll = seekSnap ? 14.0 : 3.5;
+        seekSnap = false;
+
+        stepSpring(camSpring, 'zoom', camTarget.zoom, omega, rawDt);
+        stepSpring(camSpring, 'panX', camTarget.panX, omega, rawDt);
+        stepSpring(camSpring, 'panY', camTarget.panY, omega, rawDt);
+        stepSpring(camSpring, 'roll', camTarget.roll, omegaRoll, rawDt);
+
+        var tpl = PRESET_TEMPLATES[CFG.preset] || PRESET_TEMPLATES.curtain;
+        var rmMul = RM ? 0.25 : 1.0;
+        var effDispersion = clamp(CFG.dispersion * tpl.dispMul + beatPulse * 0.24 + liveBass * 0.10, 0, 2.6);
+        var effStar = clamp(CFG.star * tpl.starMul + beatPulse * 0.34 + kickPulse * 0.22 + liveTreble * 0.12, 0, 2.8);
+        var effSilk = clamp(CFG.silk * tpl.silkMul * (1.0 + liveMid * 0.16 + liveLevel * 0.10), 0, 2.4);
+        var effFlow = clamp(CFG.flow * tpl.flowMul * (1.0 + liveBass * 0.20) * rmMul, 0, 2.6);
+        var audioSparkle = clamp01(liveTreble * 0.50 + liveLevel * 0.30 + beatPulse * 0.45 + kickPulse * 0.30);
+
+        var aspect = screenW / Math.max(1, screenH);
+        var accentMix = CFG.useAccent ? ACCENT.mix : 0.0;
+        var q = qualityCfg();
+        var curLine = (S.idx >= 0 && S.lines[S.idx]) ? S.lines[S.idx] : null;
+        var slitPhase = curLine
+          ? clamp01((S.t - curLine.t) / Math.max(0.8, curLine.dur))
+          : ((elapsed * 0.22) % 1.0);
+
+        /* 将屏幕指针映射至 Pass 1 物理纹理空间，确保推焦微倾时拖拽光丝依然跟手 */
+        var pmx = (pointer.x - 0.5) * aspect / Math.max(camSpring.zoom, 0.25);
+        var pmy = (pointer.y - 0.5) / Math.max(camSpring.zoom, 0.25);
+        var cr = Math.cos(-camSpring.roll);
+        var sr = Math.sin(-camSpring.roll);
+        var fbMouseX = clamp01((pmx * cr - pmy * sr) / Math.max(aspect, 0.2) + 0.5 + camSpring.panX);
+        var fbMouseY = clamp01((pmx * sr + pmy * cr) + 0.5 + camSpring.panY);
+
+        /* --- PASS 1: 固定像素网格 Ping-Pong 平流（零帧间重采样糊屏） --- */
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboB.fbo);
+        gl.viewport(0, 0, fboB.width, fboB.height);
+        gl.useProgram(feedbackProg);
+        bindQuad(fbLoc);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboA.tex);
+        gl.uniform1i(fbLoc.u_prevTex, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, textTex);
+        gl.uniform1i(fbLoc.u_textTex, 1);
+
+        gl.uniform2f(fbLoc.u_res, fboB.width, fboB.height);
+        gl.uniform2f(fbLoc.u_cssRes, viewW, viewH);
+        gl.uniform1f(fbLoc.u_aspect, aspect);
+        gl.uniform1f(fbLoc.u_time, elapsed * rmMul);
+        gl.uniform2f(fbLoc.u_mouse, fbMouseX, fbMouseY);
+        gl.uniform2f(fbLoc.u_mouseVel, pointer.vx, pointer.vy);
+        gl.uniform1f(fbLoc.u_mouseDown, pointer.down ? 1.0 : 0.0);
+        gl.uniform1f(fbLoc.u_dispersion, effDispersion);
+        gl.uniform1f(fbLoc.u_silk, effSilk);
+        gl.uniform1f(fbLoc.u_flow, effFlow);
+        gl.uniform1f(fbLoc.u_decay, tpl.decay);
+        gl.uniform1f(fbLoc.u_verticalPull, tpl.verticalPull);
+        gl.uniform1f(fbLoc.u_slitScan, tpl.slitScan * rmMul);
+        gl.uniform1f(fbLoc.u_slitPhase, slitPhase);
+        gl.uniform1f(fbLoc.u_audioSparkle, audioSparkle);
+        gl.uniform3f(fbLoc.u_accentCol, ACCENT.rgb01[0], ACCENT.rgb01[1], ACCENT.rgb01[2]);
+        gl.uniform1f(fbLoc.u_accentHue, ACCENT.hue01);
+        gl.uniform1f(fbLoc.u_accentMix, accentMix);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        /* --- PASS 2: 最终光学合成 + 温和呼吸推焦 --- */
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, screenW, screenH);
+        gl.useProgram(compositeProg);
+        bindQuad(cpLoc);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboB.tex);
+        gl.uniform1i(cpLoc.u_feedbackTex, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, textTex);
+        gl.uniform1i(cpLoc.u_textTex, 1);
+
+        gl.uniform2f(cpLoc.u_res, screenW, screenH);
+        gl.uniform2f(cpLoc.u_cssRes, viewW, viewH);
+        gl.uniform1f(cpLoc.u_aspect, aspect);
+        gl.uniform1f(cpLoc.u_time, elapsed * rmMul);
+        gl.uniform2f(cpLoc.u_mouse, pointer.x, pointer.y);
+        gl.uniform1f(cpLoc.u_dispersion, effDispersion);
+        gl.uniform1f(cpLoc.u_star, effStar);
+        gl.uniform1f(cpLoc.u_silk, effSilk);
+        gl.uniform1f(cpLoc.u_coreMode, CFG.coreMode === 'crystal' ? 1.0 : 0.0);
+        gl.uniform1f(cpLoc.u_taps, q.taps);
+        gl.uniform1f(cpLoc.u_slitPhase, slitPhase);
+        gl.uniform3f(cpLoc.u_accentCol, ACCENT.rgb01[0], ACCENT.rgb01[1], ACCENT.rgb01[2]);
+        gl.uniform1f(cpLoc.u_accentHue, ACCENT.hue01);
+        gl.uniform1f(cpLoc.u_accentMix, accentMix);
+        gl.uniform1f(cpLoc.u_camZoom, camSpring.zoom);
+        gl.uniform2f(cpLoc.u_camPan, camSpring.panX, camSpring.panY);
+        gl.uniform1f(cpLoc.u_camRoll, camSpring.roll);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        /* 交换 Ping-Pong 缓冲 */
+        var tmp = fboA;
+        fboA = fboB;
+        fboB = tmp;
+      } else if (!gl) {
+        render2DFallback(now);
+      }
+
+      S.frames++;
+      S.js = ((window.performance && performance.now) ? performance.now() : Date.now()) - js0;
+    } catch (eFrame) {
+      noteErr(eFrame);
+      S.js = ((window.performance && performance.now) ? performance.now() : Date.now()) - js0;
+    }
+  }
+
+  canvas.addEventListener('webglcontextlost', function (e) {
+    e.preventDefault();
+    destroyFBOs();
+  });
+  canvas.addEventListener('webglcontextrestored', function () {
+    try {
+      initWebGLResources();
+      resize();
+    } catch (eRest) {
+      noteErr(eRest);
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    stopped = true;
+    try { cancelAnimationFrame(rafId); } catch (e1) {}
+    rafId = 0;
+    destroyFBOs();
+    if (gl) {
+      try {
+        if (textTex) gl.deleteTexture(textTex);
+        if (quadBuf) gl.deleteBuffer(quadBuf);
+        if (feedbackProg) gl.deleteProgram(feedbackProg);
+        if (compositeProg) gl.deleteProgram(compositeProg);
+      } catch (e2) {}
+    }
+    textCanvas.width = 1;
+    textCanvas.height = 1;
+  });
+
+  try {
+    resize();
+    rafId = requestAnimationFrame(frame);
+  } catch (eBoot) {
+    noteErr(eBoot);
+  }
+})();
+</script>
+</body>
+</html>
